@@ -250,13 +250,13 @@ static func code_char(code: int) -> String:
 
 # draw the CELL glyph of `action` into `rect` on `canvas` (returns false when there is nothing to draw). The rect is the 48 px cell size: a wider cell
 # (LB / RB, labels, keycaps) keeps the rect's scale (rect.x / 48) and is centred in it.
-static func draw_glyph(canvas: CanvasItem, action: StringName, rect: Rect2) -> bool:
+static func draw_glyph(canvas: CanvasItem, action: StringName, rect: Rect2, tint := Color.WHITE) -> bool:
 	var g := glyph(action)
 	if g.texture == null:
 		return false
 	var k := rect.size.x / 48.0
 	var sz: Vector2 = g.region.size * k
-	canvas.draw_texture_rect_region(g.texture, Rect2(rect.position + (rect.size - sz) * 0.5, sz), g.region)
+	canvas.draw_texture_rect_region(g.texture, Rect2(rect.position + (rect.size - sz) * 0.5, sz), g.region, tint)
 	return true
 
 # like MenuList.draw_text for a convsym string, with the private-use characters of code_char drawn as glyph textures

@@ -30,7 +30,7 @@ func _init() -> void:
 	await process_frame
 	_eq("rows (16/434, 237, 236, 52, 7)", h.list.rows.map(func(r): return r.text), ["How to Play", "Controls", "Settings", "Monster Compendium", "Item Compendium"])
 	_eq("hints (16/537, 193, 538, 573, 574)", h.list.rows.map(func(r): return r.hint), ["View instructions on how to play.", "View the game's controls.", "Change various game options.", "View a list of monsters you have encountered in the game.", "View a list of items you have obtained."])
-	_eq("cursor starts on the first enabled row (Settings; ours while rows 0 / 1 are greyed)", [h.list.index, h.hint_label.text], [2, "Change various game options."])
+	_eq("cursor starts on the first enabled row (Controls; ours while row 0 is greyed)", [h.list.index, h.hint_label.text], [1, "View the game's controls."])
 	_near("row 0 text x (1300 x 2/3)", h.list.position.x + h.list.text_x, 866.67)
 	_near("row 0 text bottom (470 x 2/3)", h.list.position.y + h.list.row_y(0) + h.list.row_h * 0.5 + 13.3, 313.33)
 	_near("row 4 text bottom (726 x 2/3)", h.list.position.y + h.list.row_y(4) + h.list.row_h * 0.5 + 13.3, 484.0)
@@ -47,7 +47,27 @@ func _init() -> void:
 	h.list.handle("menu_down")
 	h.list.handle("menu_down")
 	h.list.handle("menu_down")
-	_eq("down from row 4 wraps to an enabled row", h.list.index in [0, 2], true)
+	_eq("down from row 4 wraps to an enabled row", h.list.index in [0, 1], true)
+	# Controls overlay (0x825a8570, docs/menus/controls.md)
+	h.list.index = 1
+	h.list.confirm()
+	_eq("Controls: overlay at once, list waits", [h.controls != null, h.list.active], [true, false])
+	var o: ControlsOverlay = h.controls
+	_eq("default labels: X Attack 1, Y Attack 2, B Hunter Skills, A Jump, RB Personal Skill, RT Confirm action, LT Use item, LB Back-dash, Back Phrases",
+		[o.label_text(4), o.label_text(5), o.label_text(3), o.label_text(10), o.label_text(12), o.label_text(13), o.label_text(8), o.label_text(9), o.label_text(6)],
+		["Attack 1", "Attack 2", "Hunter Skills", "Jump", "Personal Skill", "Confirm action", "Use item", "Back-dash", "Phrases"])
+	_near("title anchor (459, 54) x 1.5 + (448, 118), x 2/3", ControlsOverlay.label_at(11), Vector2(757.67, 132.67), 0.02)
+	_near("Back anchor", ControlsOverlay.label_at(14), Vector2(973.67, 668.67), 0.02)
+	Controls.assign_pad(SaveData.current(), 0, 0)   # Attack 1 -> A (Jump takes X)
+	_eq("remap moves the texts: A says Attack 1, X says Jump", [o.label_text(10), o.label_text(4)], ["Attack 1", "Jump"])
+	Controls.assign_pad(SaveData.current(), 0, 2)
+	o.advance(0.1)
+	_near("fade in: alpha after 0.1 s (1328.125 / s)", o.alpha, 1328.125 * 0.1 / 255.0, 0.001)
+	o.advance(0.1)
+	_eq("shown after 0.19 s", o.st, ControlsOverlay.St.SHOWN)
+	o.close()
+	o.advance(0.25)
+	_eq("B: fades out, then gone, the list takes input again", [h.controls, h.list.active], [null, true])
 	var closed := []
 	h.closed.connect(func(): closed.append(1))
 	h._on_back()

@@ -11,14 +11,14 @@
 # 0x35 How to Play, 0x37 (row 1 spawns the in-game controls overlay 0x825a8570 instead), 0x38 Settings, 0x19 / 0x1d the compendiums; B: SE kind 0
 # + 6, back to the main menu (0x27) or, in a stage, page 1 = the book closes. Trial only (S+0x4b50, DECISIONS: no trial): compendium rows grey,
 # refused with "Not available in the trial." (type 3).
-# Ours (DECISIONS.md 2026-11-28 minimal build): How to Play and Controls are greyed until their pages exist (M3/08); the Settings list (page
+# Ours (DECISIONS.md 2026-11-28 minimal build): How to Play is greyed until its pages exist (M3/08); Controls = `ControlsOverlay`; the Settings list (page
 # 0x38, no Opus pass) runs in this frame with the same row layout (INFERRED).
 class_name HelpOptions extends MenuFrame
 signal closed
 enum Mode { TOP, SETTINGS }
 const TOP_ROWS := [
 	{"id": "how_to_play", "text": "How to Play", "hint": "View instructions on how to play.", "enabled": false},
-	{"id": "controls", "text": "Controls", "hint": "View the game's controls.", "enabled": false},
+	{"id": "controls", "text": "Controls", "hint": "View the game's controls.", "no_check": true},   # SE kind 4 + the overlay, no page turn
 	{"id": "settings", "text": "Settings", "hint": "Change various game options."},
 	{"id": "monsters", "text": "Monster Compendium", "hint": "View a list of monsters you have encountered in the game."},
 	{"id": "items", "text": "Item Compendium", "hint": "View a list of items you have obtained."},
@@ -82,7 +82,7 @@ func _draw_title() -> void:
 func _enter(m: Mode, row := 0) -> void:
 	mode = m
 	set_rows((TOP_ROWS if m == Mode.TOP else SETTINGS_ROWS).duplicate(true))
-	while row < list.rows.size() - 1 and not list.is_enabled(row):   # ours: rows 0 / 1 are greyed until their pages exist; the exe starts on row 0
+	while row < list.rows.size() - 1 and not list.is_enabled(row):   # ours: row 0 is greyed until How to Play exists; the exe starts on row 0
 		row += 1
 	list.index = row
 	list._place_pen()
@@ -98,10 +98,20 @@ func _on_back() -> void:
 func _on_confirm(i: int) -> void:
 	var id: String = list.rows[i].id
 	match id:
+		"controls": _open_controls()
 		"settings": _enter(Mode.SETTINGS)
 		"monsters": _open(MonsterCompendium.create(save))
 		"items": _open(ItemCompendium.create(save))
 		"controller": _open(ControllerSettings.create(save, in_stage))
+
+var controls: ControlsOverlay = null
+func _open_controls() -> void:   # 0x82427100 row 1: the overlay object 0x825a8570; the list waits until it is gone (sub-state 1)
+	list.set_active(false)
+	controls = ControlsOverlay.create(save)
+	controls.closed.connect(func():
+		controls = null
+		list.set_active(true))
+	add_child(controls)
 
 func _open(f: MenuFrame) -> void:
 	list.set_active(false)

@@ -189,7 +189,7 @@ func confirm() -> void:
 		refused.emit(index)
 		return
 	var kind := int(rows[index].get("confirm_se", SE_OK))   # per-row confirm sound kind (Start the Game = 5; -1 = none)
-	if not check_on_confirm:
+	if not check_on_confirm or bool(rows[index].get("no_check", false)):   # "no_check": this row acts at once (Help & Options Controls overlay)
 		if kind >= 0:
 			sfx(kind)
 		confirmed.emit(index)
