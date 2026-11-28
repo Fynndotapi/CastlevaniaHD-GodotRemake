@@ -1,6 +1,6 @@
 # godot/: project layout
 
-Godot 4.7 project of ReCastlevaniaHD. Open this folder (`project.godot`) in the editor. The main scene is `res://main/flow.tscn` (title, menus, lobby, stage). Docs live in `../docs/`: start with [docs/README.md](../docs/README.md); the character plug-in architecture is in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
+Godot 4.7 project of CastlevaniaHD-GodotRemake. Open this folder (`project.godot`) in the editor. The main scene is `res://main/flow.tscn` (title, menus, lobby, stage).
 
 Code conventions: one folder per thing (`enemies/<name>/`, `characters/<name>/`), `class_name` scripts, tests mirror the source folders. After adding a `class_name`, run the editor import once (`--import`).
 
@@ -28,19 +28,17 @@ Code conventions: one folder per thing (`enemies/<name>/`, `characters/<name>/`)
 ## characters/
 - `common/`: the shared base. `player.gd` (the player body), `character_attack.gd` (X / Y weapons), `character_spells.gd` (B spells / souls), `character_skill.gd` (RB), `character_def.gd`, `character_kit.gd` + `character_registry.gd` (one registry of characters), `player_damage.gd`, `target_rehit.gd`, `weapons/` (shared weapon swing / thrown / cast objects).
 - One folder per character: `soma`, `alucard`, `jonathan`, `charlotte`, `shanoa` (base cast), `belmont` (shared Belmont whip and subweapons), `richter`, `simon`, `julius`, `maria`, `yoko`, `fuma` (DLC). Each holds its `<name>_kit.gd`, attack / spells scripts, its spell objects, and a `.tres` definition. Soma also has `souls/` (bullet / enchant / guardian souls) and `weapons/`.
-- Adding a character: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) "How to add a character".
 
 ## enemies/
 - `common/`: `enemy_base.gd` (the base class: state, boxes, hit / death, drops) and `shot_sprite.gd`. Things used by several enemies live here.
 - One folder per enemy, `enemies/<name>/enemy_<name>.gd`, plus the shots and effects only that enemy uses (for example `dullahan/` has the Ghost Chaser and the ground blade).
-- Per-enemy docs: `../docs/enemies/<asset>.md` (asset id = the game's class name, for example `nirus` = Fleaman). Progress: [docs/roadmap/M4/ENEMY_ROUTINES.md](../docs/roadmap/M4/ENEMY_ROUTINES.md).
 
 ## assets/ (generated)
-Created by `node tools/rebuild_assets.mjs` from the game files in `../game/`; never committed (see [docs/REBUILD.md](../docs/REBUILD.md)).
+Created by `node tools/rebuild_assets.mjs` from the game files in `../game/`; never committed (see `CONTRIBUTING.md` at the repo root).
 - `json/`: decoded data tables (`EnemyParam_named.json`, spell / glyph / item sets, DLC tables, stage data).
 - `enemies/`, `enemies_dlc/`: baked enemy sprites (`<asset>/` with indexed frames, palette, `enemy.json`) and `index.json`.
 - `players/`, `soma/`: character sprites and `animmap.json` (DLL anim id -> OPD anim).
-- `stage00` ... `stage00_11` (+ `gimmicks`, `gimmicks_arc`): per-stage maps, collision, set.dat content, backgrounds. Chapter 1 = `stage00`; the others follow the game's stage numbers (docs/STAGES.md).
+- `stage00` ... `stage00_11` (+ `gimmicks`, `gimmicks_arc`): per-stage maps, collision, set.dat content, backgrounds. Chapter 1 = `stage00`; the others follow the game's stage numbers.
 - `fx/`: effect and weapon sprites (`common`, `glyph`, `skill`, `surface`, `weapon`).
 - `items/`, `ui/`, `audio/` (music and sound files), `stage_bgm.json`, `stage_chapters_dlc.json`.
 
@@ -62,7 +60,7 @@ tools_ext/godot/Godot_v4.7.2-stable_win64_console.exe --path godot -- --stage te
 
 Test: `res://tests/stage/test_level_test.gd`.
 
-Online prototype (two computers on one LAN, docs/COOP.md "Prototype"; add `--char <id>` to pick the character: 1 Soma, 2 Alucard, 3 Jonathan, 4 Julius, 5 Richter, 6 Shanoa, 7 Charlotte, 8 Yoko, 9 Maria, 10 Simon, 11 Fuma): the host starts with `--host`, the other with `--join <host IP>`; the level loads when both are connected. Test: `res://tests/net/net_session_test.gd`.
+Online prototype (two computers on one LAN, add `--char <id>` to pick the character: 1 Soma, 2 Alucard, 3 Jonathan, 4 Julius, 5 Richter, 6 Shanoa, 7 Charlotte, 8 Yoko, 9 Maria, 10 Simon, 11 Fuma): the host starts with `--host`, the other with `--join <host IP>`; the level loads when both are connected. Test: `res://tests/net/net_session_test.gd`.
 
 ```bash
 tools_ext/godot/Godot_v4.7.2-stable_win64_console.exe --path godot -- --stage test_mp --host

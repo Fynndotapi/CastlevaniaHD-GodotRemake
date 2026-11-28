@@ -35,5 +35,6 @@ A test prints `FAIL ...` lines and exits non-zero on failure. Some tests expect 
 ## 6. How the code is written
 - **Faithful, not guessed.** Behaviour comes from the original game (its code, data, or careful observation), not from other Castlevania games or memory. Comments like `# 0x822be200` point at the original routine a piece of code was taken from; keep them.
 - **No game assets in git**: no extracted art, sound, text dumps, or game files. Only code.
+- Comments that cite `docs/...` (for example `docs/AUDIO.md "..."`) point at the original author's research notes, which are not part of this repository. Leave them in place; they keep the code traceable.
 - Keep the existing style: state machines that mirror the original (`match state` / `match sub`), named constants, short comments.
 - One change per pull request, with the tests of the touched area passing. Describe what you changed and how you checked it (test, or what you saw in play).
