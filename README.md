@@ -2,7 +2,7 @@
 
 A **remake** of **Castlevania: Harmony of Despair** (Xbox 360 XBLA) in **Godot 4.7**, aiming to behave like the original as closely as possible.
 
-**This is a remake, not a recompilation or decompilation.** The game is written from scratch in GDScript, as a new Godot project. No code of the original game is included or converted: no recompiled binary, no decompiled source. The original's behaviour (movement, enemy patterns, timings, damage) was studied and rebuilt by hand in new code. The only thing taken from the original is its art, sound and data, and those are not in this repository: they are generated on your machine from your own copy of the game.
+**This is a full remake: a native Godot project.** The whole game (characters, enemies, bosses, stages, menus, online play) is reimplemented in GDScript, following the original's behaviour as closely as possible. It does not contain or run the original game's code: there is no recompiled binary and no decompiled source in this repository. The original's art, sound and data are not included either; they are generated on your machine from your own copy of the game.
 
 This repository holds **our code only**. It contains no game assets. You need **your own copy** of the game: the asset tool in `tools/` reads your game files and generates the art, sound and data the project loads (`godot/assets/`, git-ignored).
 
