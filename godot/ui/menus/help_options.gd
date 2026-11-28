@@ -14,7 +14,7 @@
 # How to Play = `HowToPlay` / `HowToPlayTopic`; Controls = `ControlsOverlay`. Page 0x38 (layout 0x82429270, input 0x82428e28) = this class in
 # SETTINGS mode: the 0x34 layout with title "Settings" 16/236 at y 570, pictures play1_L0 / play1_R0, rows Controller / Sound / Window / Screen /
 # Camera Settings (hints 12/45, 12/42, 16/329, 16/354, 16/333), A = SE 4 + turn to 0x17 / 0x15 / 0x16 / 0x39 / 0x3a, B = SE 0 + 6 back to 0x34.
-# Ours: Sound / Window / Screen / Camera Settings are greyed until their pages exist (M3/08).
+# Ours: Window / Screen / Camera Settings are greyed until their pages exist (M3/08).
 class_name HelpOptions extends MenuFrame
 signal closed
 enum Mode { TOP, SETTINGS }
@@ -27,7 +27,7 @@ const TOP_ROWS := [
 ]
 const SETTINGS_ROWS := [   # texts / hints as the Grimoire's settings rows (grimoire.gd TOP_PAGES)
 	{"id": "controller", "text": "Controller Settings", "hint": "Change your button settings."},
-	{"id": "sound", "text": "Sound Settings", "hint": "Change sound settings.", "enabled": false},
+	{"id": "sound", "text": "Sound Settings", "hint": "Change sound settings."},
 	{"id": "window", "text": "Window Settings", "hint": "Change window color and transparency.", "enabled": false},
 	{"id": "screen", "text": "Screen Settings", "hint": "Change screen settings.", "enabled": false},
 	{"id": "camera", "text": "Camera Settings", "hint": "Customize zoom and transition time.", "enabled": false},
@@ -103,6 +103,7 @@ func _on_confirm(i: int) -> void:
 		"monsters": _open(MonsterCompendium.create(save))
 		"items": _open(ItemCompendium.create(save))
 		"controller": _open(ControllerSettings.create(save, in_stage))
+		"sound": _open(SoundSettings.create(save, in_stage))
 
 # How to Play: topic list (page 0x35) <-> topic pages (0x36); each new page turns from the one it replaces
 var htp: MenuFrame = null

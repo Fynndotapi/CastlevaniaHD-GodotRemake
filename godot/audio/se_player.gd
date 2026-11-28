@@ -133,7 +133,8 @@ static func play_cue(cue_name: String, pos = null) -> void:
 	var host := _get_host()
 	if s == null or host == null or host.get_child_count() >= MAX_VOICES:
 		return
-	var db := float(_load()["cues"][cue_name].get("db", 0.0))
+	var c: Dictionary = _load()["cues"][cue_name]
+	var db := float(c.get("db", 0.0)) + SoundVolume.offset_db(SoundVolume.Group.VOICE if c.get("voice", false) else SoundVolume.Group.SFX)   # Sound Settings
 	var pl: Node
 	if pos is Vector2:
 		var p2 := AudioStreamPlayer2D.new()
@@ -184,7 +185,7 @@ static func play_loop_cue(cue_name: String, pos = null) -> AudioStreamPlayer2D:
 	p2.position = pos if pos is Vector2 else Vector2.ZERO
 	p2.max_distance = 4000.0
 	p2.stream = s
-	p2.volume_db = float(c.get("db", 0.0))
+	p2.volume_db = float(c.get("db", 0.0)) + SoundVolume.offset_db(SoundVolume.Group.VOICE if c.get("voice", false) else SoundVolume.Group.SFX)
 	host.add_child(p2)
 	p2.play()
 	_loops = _loops.filter(func(h) -> bool: return is_instance_valid(h))

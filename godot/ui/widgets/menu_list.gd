@@ -91,7 +91,11 @@ func _pen_offset() -> void:
 func _place_pen() -> void:
 	if pen:
 		pen.visible = active and is_enabled(index) and index >= top and index < top + visible_rows
-		pen.position = Vector2(pen_x, row_y(index) + row_h * 0.5 + text_dy + pen_dy)
+		pen.position = Vector2(pen_x + _row_dx(index), row_y(index) + row_h * 0.5 + text_dy + pen_dy)
+
+# per-row x shift ("dx": Sound Settings Defaults / Done sit right of the other rows) and tracking ("track")
+func _row_dx(i: int) -> float:
+	return float(rows[i].get("dx", 0.0)) if i >= 0 and i < rows.size() else 0.0
 
 # y of row i inside the list; a row with "gap" (px) leaves that much room above it (the lobby separator before Start the Game)
 func row_y(i: int) -> float:
@@ -296,12 +300,14 @@ func _draw() -> void:
 			col = rows[i].color
 		var base := y + row_h * 0.5 + font_size * 0.35 + text_dy
 		var txt := str(rows[i].get("text", ""))
-		if text_scale != Vector2.ONE or tracking != 0.0 or red_offset != Vector2.ZERO:
+		var tx := text_x + _row_dx(i)
+		var tr := float(rows[i].get("track", tracking))
+		if text_scale != Vector2.ONE or tracking != 0.0 or red_offset != Vector2.ZERO or rows[i].has("track"):
 			if red_offset != Vector2.ZERO and on_cursor:
-				_draw_text(f, Vector2(text_x, base), txt, Color(0.1, 0.07, 0.05))
-				_draw_text(f, Vector2(text_x, base) + red_offset, txt, col)
+				MenuList.draw_text(self, f, Vector2(tx, base), txt, font_size, Color(0.1, 0.07, 0.05), text_scale, tr)
+				MenuList.draw_text(self, f, Vector2(tx, base) + red_offset, txt, font_size, col, text_scale, tr)
 			else:
-				_draw_text(f, Vector2(text_x, base), txt, col)
+				MenuList.draw_text(self, f, Vector2(tx, base), txt, font_size, col, text_scale, tr)
 		else:
 			draw_string(f, Vector2(text_x, base), txt, HORIZONTAL_ALIGNMENT_LEFT, size.x - 60, font_size, col)
 		if rows[i].has("right"):   # right-aligned column (shop cost)

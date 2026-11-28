@@ -76,4 +76,4 @@ func watch(nodes: Array) -> void:
 
 # the cue's XACT gain (cue volume + category chain, StageBgm.gain_db); -80 while muted
 func _level() -> float:
-	return -80.0 if muted else StageBgm.gain_db(cue_name)
+	return -80.0 if muted else StageBgm.gain_db(cue_name) + SoundVolume.offset_db(SoundVolume.Group.MUSIC)   # + Sound Settings Music
