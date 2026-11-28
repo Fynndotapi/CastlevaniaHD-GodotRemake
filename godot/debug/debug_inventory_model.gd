@@ -10,6 +10,7 @@ const ACCESSORY_CLASS := 5
 const WEAPON_KIND := 3
 const HAND2_KEY := 200   # `equipped` key of the second hand (Y, equip word 1) when it holds its own one-handed weapon; a two-hander sits under WEAPON_KIND only
 const USE_KIND := 13
+const BARE_KNUCKLES := 172   # global id (weapon 121): an empty hand's word when the hand's slot-enable bit is set (0x822248a8, EQUIP_RULES.md 5)
 const BULLET_KINDS := [5, 7, 8]   # slot class 8 = bullet words 8..11 (0x823c96c8: subweapon, dark magic, learning spell; EQUIP_RULES.md 3)
 
 var save: SaveData
@@ -57,12 +58,22 @@ func _load() -> void:
 	guardian = save.equip(char_id, 12)
 	enchant = save.equip(char_id, 13)
 
-# Model -> save equip words (the debug-only keys with no original slot, like a subweapon of kind 5, are not saved).
+# The value of an emptied hand (0x822248a8): Bare Knuckles when the hand's record +0x28 bit is set, else 0. (The exe tests the bit of the
+# current player object, not of the character argument; the menus only edit the current player, so the character's own bits are used.)
+func hand_fallback(h: int) -> int:
+	var kit = CharacterRegistry.kit(char_id)
+	var d: CharacterDef = kit.player_def() if kit != null else null
+	var bits := d.slot_bits if d != null else 0x4ffc
+	return BARE_KNUCKLES if h <= 1 and (bits >> h) & 1 == 1 else 0
+
+# Model -> save equip words (the debug-only keys with no original slot, like a subweapon of kind 5, are not saved). An empty hand is written
+# as its fallback (unequip 0x82224a50 and the two-hander reset write 0x822248a8, never a bare 0).
 func _store() -> void:
 	var w: int = equipped.get(WEAPON_KIND, 0)
 	var d := ItemDef.of(w) if w != 0 else null
-	save.set_equip(char_id, 0, w)
-	save.set_equip(char_id, 1, w if d != null and d.weapon_two_handed() else equipped.get(HAND2_KEY, 0))
+	save.set_equip(char_id, 0, w if w != 0 else hand_fallback(0))
+	var w2: int = w if d != null and d.weapon_two_handed() else equipped.get(HAND2_KEY, 0)
+	save.set_equip(char_id, 1, w2 if w2 != 0 else hand_fallback(1))
 	for s in range(2, 8):
 		save.set_equip(char_id, s, equipped.get(99 + s, 0))
 	for i in SomaSouls.SLOT_COUNT:
@@ -322,7 +333,7 @@ func equip_slot(id: int, slot: int) -> bool:
 	return false
 
 func unequip_slot(slot: int) -> bool:
-	if word(slot) == 0:
+	if word(slot) == 0 or (slot <= 1 and word(slot) == hand_fallback(slot)):   # nothing to take off (an emptied hand already holds its fallback)
 		return false
 	match slot:
 		0, 1:
