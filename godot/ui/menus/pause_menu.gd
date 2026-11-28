@@ -4,13 +4,14 @@
 # 0x825abb20); every element's y offset from the screen centre follows p. Layout = exe 1080p x 2/3 (docs/menus/pause.md "Layout").
 # Input only when fully open. B or Start closes (SE kind 0, menu mode 0 at the first frame of the close). Row 5 asks "Any unsaved
 # data will be lost. Are you sure?" (0x825ab918); Yes -> `exit_game` (stage result -3). Rows 2..4 behave as signed out
-# (DECISIONS: no Xbox services): Achievements SE kind 3, Leaderboards / Download Content the "must sign in" box. Help & Options: the
-# in-stage book page 0x34 does not exist yet (help-options.md), so it plays SE kind 3 (INFERRED stand-in).
+# (DECISIONS: no Xbox services): Achievements SE kind 3, Leaderboards / Download Content the "must sign in" box. Help & Options: SE kind 4,
+# the panel shrinks at 24 / s (0x821cba90, state 5) to p = 0, then the in-stage book opens on page 0x34 (`HelpOptions`, state 6); when that
+# book closes the panel grows back at 24 / s and takes input again (help-options.md).
 class_name PauseMenu extends CanvasLayer
 signal resume
 signal exit_game
 signal late_row_chosen            # rows 2..5 were chosen: the pen turns to anim 6 for the rest of the stage (+0x89)
-enum State { OPENING, OPEN, CLOSING }
+enum State { OPENING, OPEN, CLOSING, BOOK_OUT, BOOK, BOOK_IN }
 const ROWS := ["Resume Game", "Help & Options", "Achievements", "Leaderboards", "Download Content", "Exit Game"]
 const EXIT_TEXT := "Any unsaved data will be lost. Are you sure?"
 const SIGN_IN_TEXT := "You must sign in to Xbox LIVE\nto choose this mode."
@@ -19,6 +20,7 @@ const FONT_STYLE0 := "res://assets/ui/fonts/mlscv.fnt"
 const FONT_STYLE2 := "res://assets/ui/fonts/garricob.fnt"
 const K := 2.0 / 3.0                          # 1080p -> 720p
 const OPEN_RATE := 12.0                       # p per second (0x821bf80c)
+const BOOK_RATE := 24.0                       # p per second while the panel makes way for the book (0x821cba90)
 const HALF_H := 149.33                        # panel half height at p = 1 (224 x 2/3)
 const PANEL_X := 384.0
 const PANEL_W := 512.0
@@ -35,6 +37,7 @@ const ANIM_CORNER_DR := "a002"
 const ANIM_PEN := ["a004", "a005", "a006"]
 var list := MenuList.new()
 var popup: MenuPopup = null
+var book: HelpOptions = null
 var state := State.OPENING
 var p := 0.0
 var pen_broken := false                       # a row 2..5 was chosen (this stage): pen anim 6
@@ -121,7 +124,7 @@ func _ready() -> void:
 	for t in ROWS:
 		rows.append({"text": t})
 	rows[0]["confirm_se"] = MenuList.SE_CANCEL   # Resume: SE kind 0
-	rows[1]["confirm_se"] = MenuList.SE_NG       # no in-stage Help & Options page yet (stand-in)
+	rows[1]["confirm_se"] = MenuList.SE_OK       # Help & Options: kind 4, then the book
 	rows[2]["confirm_se"] = MenuList.SE_NG       # signed out
 	rows[3]["confirm_se"] = -1                   # popup only
 	rows[4]["confirm_se"] = MenuList.SE_NG       # popup + kind 3
@@ -152,6 +155,17 @@ func advance(dt: float) -> void:
 			if p <= 0.0:
 				queue_free()
 				return
+		State.BOOK_OUT:
+			p = maxf(p - BOOK_RATE * dt, 0.0)
+			if p <= 0.0:
+				state = State.BOOK
+				_open_book()
+		State.BOOK_IN:
+			p = minf(p + BOOK_RATE * dt, 1.0)
+			if p >= 1.0 - 1e-6:
+				p = 1.0
+				state = State.OPEN
+				list.set_active(true)
 	_apply()
 
 func is_open() -> bool:
@@ -199,7 +213,20 @@ func _on_confirm(i: int) -> void:
 				popup = null
 				if yes:
 					exit_game.emit())
-		_: pass   # 1 / 2: the sound only (see the header)
+		1:
+			list.set_active(false)
+			state = State.BOOK_OUT
+		_: pass   # 2: the sound only (see the header)
+
+# Help & Options in a stage (page 0x34 in the stage book); B there closes the book, then the panel comes back
+func _open_book() -> void:
+	book = HelpOptions.create(SaveData.current(), true)
+	book.closed.connect(func():
+		book.queue_free()
+		book = null
+		if state == State.BOOK:
+			state = State.BOOK_IN)
+	add_child(book)
 
 # Close: menu mode 0 at the first frame (input returns to the player while the panel shrinks), then p -> 0. The sound (kind 0) is
 # played by the caller: the Resume row / B through the list, Start in _unhandled_input.

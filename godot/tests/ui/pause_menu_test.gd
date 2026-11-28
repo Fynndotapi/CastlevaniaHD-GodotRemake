@@ -72,7 +72,19 @@ func _init() -> void:
 	SePlayer.played.clear()
 	pm.list.index = 1
 	pm.list.confirm()
-	_eq("Help & Options (no in-stage page yet): SE kind 3", [SePlayer.played, is_instance_valid(pm)], [["SE_SYS_NG"], true])
+	_eq("Help & Options: SE kind 4, the panel makes way (24 / s), no input", [SePlayer.played, pm.state, pm.list.active], [["SE_SYS_CURSOL2", "SE_SYS_OK2"], PauseMenu.State.BOOK_OUT, false])
+	pm.advance(1.0 / 60.0)
+	_near("p after 1 frame at 24 / s", pm.p, 0.6, 0.001)
+	pm.advance(1.0 / 60.0)
+	pm.advance(1.0 / 60.0)
+	_eq("p 0: the in-stage book on page 0x34", [pm.state, pm.book != null, pm.book.in_stage if pm.book else false], [PauseMenu.State.BOOK, true, true])
+	await process_frame
+	_eq("book rows", pm.book.list.rows.map(func(r): return r.text), ["How to Play", "Controls", "Settings", "Monster Compendium", "Item Compendium"])
+	pm.book._on_back()   # B in the book: it closes, the panel grows back
+	_eq("book gone, panel coming back", [pm.book, pm.state], [null, PauseMenu.State.BOOK_IN])
+	for i in 3:
+		pm.advance(1.0 / 60.0)
+	_eq("panel open again with input", [pm.state, pm.p, pm.list.active], [PauseMenu.State.OPEN, 1.0, true])
 	# Resume: SE kind 0, menu mode 0 on the close frame, then the 1/12 s slide
 	SePlayer.played.clear()
 	pm.list.index = 0
