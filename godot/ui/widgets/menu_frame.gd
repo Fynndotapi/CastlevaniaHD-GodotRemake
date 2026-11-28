@@ -103,9 +103,17 @@ func _ready() -> void:
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		return
+	if has_popup():   # the flat popup above the book takes the input (its list listens in the main viewport); the page gets none
+		return
 	vp.push_input(e, false)
 	if vp.is_input_handled():
 		get_viewport().set_input_as_handled()
+
+func has_popup() -> bool:
+	for c in get_children():
+		if c is MenuPopup and not c.is_queued_for_deletion():
+			return true
+	return false
 
 # ---- page change (factory 0x82417e48): link to the newest live frame (a stacked page stays, a replaced one is only queued for deletion)
 func _open_book() -> void:

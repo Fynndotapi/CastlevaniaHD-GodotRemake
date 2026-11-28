@@ -122,7 +122,8 @@ func request(method: int, path: String, body = null) -> Dictionary:
 	var h := HTTPRequest.new()
 	h.timeout = HTTP_TIMEOUT_S
 	add_child(h)
-	var headers := PackedStringArray(["Content-Type: application/json"])
+	# Content-Type only with a body: on a GET it would make the browser send a CORS preflight (OPTIONS) first
+	var headers := PackedStringArray(["Content-Type: application/json"]) if body != null else PackedStringArray()
 	var e := h.request(base + path, headers, method as HTTPClient.Method, JSON.stringify(body) if body != null else "")
 	if e != OK:
 		h.queue_free()

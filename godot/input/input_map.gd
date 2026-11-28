@@ -46,8 +46,11 @@ static func axis(neg: StringName, pos: StringName) -> float:
 		return float(forced_side) if (neg == &"left" and pos == &"right") else 0.0
 	return Input.get_axis(neg, pos) if menu_mode == 0 else 0.0
 
+# default keys (ours: the original has no keyboard); Keyboard Settings (Controls, M3/17) replaces them per action and its Defaults restores these
+const DEFAULT_KEYS := {"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "jump": [KEY_UP, KEY_Z, KEY_SPACE], "down": [KEY_DOWN, KEY_S], "up": [KEY_W], "attack": [KEY_X, KEY_J, KEY_CTRL], "attack2": [KEY_P, KEY_K], "soul": [KEY_APOSTROPHE], "guardian": [KEY_Q], "backdash": [KEY_SHIFT], "interact": [KEY_E], "item": [KEY_R], "pause": [KEY_ENTER], "phrases": [KEY_BACKSPACE]}
+
 static func setup() -> void:
-	var keys := {"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "jump": [KEY_UP, KEY_Z, KEY_SPACE], "down": [KEY_DOWN, KEY_S], "up": [KEY_W], "attack": [KEY_X, KEY_J, KEY_CTRL], "attack2": [KEY_P, KEY_K], "soul": [KEY_APOSTROPHE], "guardian": [KEY_Q], "backdash": [KEY_SHIFT], "interact": [KEY_E], "item": [KEY_R], "pause": [KEY_ENTER], "phrases": [KEY_BACKSPACE]}
+	var keys := DEFAULT_KEYS
 	var btns := {"left": [JOY_BUTTON_DPAD_LEFT], "right": [JOY_BUTTON_DPAD_RIGHT], "jump": [JOY_BUTTON_A], "down": [JOY_BUTTON_DPAD_DOWN], "up": [JOY_BUTTON_DPAD_UP], "attack": [JOY_BUTTON_X], "attack2": [JOY_BUTTON_Y], "soul": [JOY_BUTTON_B], "guardian": [JOY_BUTTON_RIGHT_SHOULDER], "backdash": [JOY_BUTTON_LEFT_SHOULDER], "interact": [], "item": [], "pause": [JOY_BUTTON_START], "phrases": [JOY_BUTTON_BACK]}
 	var axes := {"left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0], "down": [JOY_AXIS_LEFT_Y, 1.0], "up": [JOY_AXIS_LEFT_Y, -1.0], "interact": [JOY_AXIS_TRIGGER_RIGHT, 1.0], "item": [JOY_AXIS_TRIGGER_LEFT, 1.0]}   # interact = RT contextual action (chests); up/soul: CONTROLS.md, B = soul (keyboard ' per ORIGINAL_OBSERVATIONS)
 	for a in keys:
@@ -67,3 +70,4 @@ static func setup() -> void:
 			m.axis = axes[a][0]
 			m.axis_value = axes[a][1]
 			InputMap.action_add_event(a, m)
+	Controls.apply()   # the player's remap: pad map from the save block, keys from user://controls.cfg (M3/17)

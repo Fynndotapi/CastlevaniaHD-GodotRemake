@@ -83,8 +83,8 @@ func _rows(p: Page) -> Array:
 				{"text": "Quick Match", "hint": "Join a Quick Match team.", "id": "quick"},        # server (NET_SERVER.md), teams of this mode only
 				{"text": "Custom Match", "hint": "Join a Custom Match team.", "id": "custom"},
 				{"text": "Create a Team", "hint": "Create a team.", "id": "create"},
-				{"text": "Join by Code", "hint": "Join a team with its invite code.", "id": "code"},   # ours (internet play)
-				{"text": "Join by IP", "hint": "Join a team by its IP address.", "id": "join"},
+				# {"text": "Join by Code", "hint": "Join a team with its invite code.", "id": "code"},   # ours (internet play) # hidden from the list (V 2026-11-28); page and handlers kept
+				# {"text": "Join by IP", "hint": "Join a team by its IP address.", "id": "join"},
 				{"text": "Nickname", "hint": "Choose the name other players see.", "id": "nick", "kind": "text"},   # ours: one place for every way in (V 2026-11-17); the name shows on the left page
 			]
 		Page.CREATE:   # exe page 7: Player Max, [Private Slots, Country: hidden], Difficulty, Chapter, [+ our Port], Create Team

@@ -465,6 +465,20 @@ func _pass3_tests(hit: StageHit, p: Node2D) -> void:
 	for i in 40:
 		hu._physics_process(DT)
 	_check("human death: 3 puff batches over 0.5 s (0, 0.2, 0.4 s) = 6 puffs, then removed", hu.puffs == 6 and hu.dead, str(hu.puffs))
+	# walls: a corpse that walks into a wall dies (0x83892120, no turn-around) and frees itself, so the count stays bounded
+	var fl := func(q: Vector2) -> bool: return q.y >= 200.0 or q.x >= 300.0 or q.x <= 0.0
+	var walkers: Array = []
+	for i in 6:
+		var w := DllShotRegionHuman.make({"pos": Vector2(100.0 + i * 30.0, 100.0), "power": 36.0, "flags": 0x40000042, "coin": i % 2})
+		w.is_solid = fl
+		w.on_se = func(_id: int, _at: Vector2) -> void: pass
+		root.add_child(w)
+		walkers.append(w)
+	for i in 60 * 14:   # 14 s: 30 px/s covers the 300 px room several times over
+		for w in walkers:
+			if is_instance_valid(w):
+				w._physics_process(DT)
+	_check("humans die at a wall and free themselves (no endless walking): none left alive", walkers.all(func(w) -> bool: return not is_instance_valid(w) or w.dead), "")
 	# debris: 2.0 s life, full alpha to 1.0 s, linear to 0, v then a
 	var zd := _boss(hit, p)
 	zd.awake = true

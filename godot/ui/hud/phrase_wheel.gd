@@ -21,17 +21,17 @@ const PANEL_X1 := 1082.67
 const PANEL_HALF := 176.0            # 264 x 2/3
 const PANEL_COLOR := Color(0, 0, 0, 192.0 / 255.0)
 const ORNAMENT_POS := Vector2(442.67, 248.0)
-const ORNAMENT_SIZE := Vector2(213.33, 181.33)
+const ORNAMENT_SIZE := Vector2(373.33, 234.67)   # teikei_card1.dds 560 x 352 x 2/3
 const TEXT_PX := 38.0 * 1.2 * K      # 30.4
 const RED_OFFSET := Vector2(-0.67, -0.67)
-# direction pointer cells of teikei_card1.dds (u, v, w, h) and their 1080p positions (t + (296, 276)); none for index 4
+# direction pointer cells of teikei_karsol.dds (u, v, w, h) and their 1080p positions (t + (296, 276)); none for index 4
 const POINTER_CELL := {0: Rect2(0, 0, 96, 96), 1: Rect2(224, 0, 96, 96), 2: Rect2(112, 0, 112, 96), 3: Rect2(0, 96, 112, 92),
 	5: Rect2(112, 96, 112, 92), 6: Rect2(0, 192, 112, 84), 7: Rect2(224, 96, 96, 96), 8: Rect2(112, 192, 112, 84)}
 const POINTER_T := {0: Vector2(448, 128), 1: Vector2(600, 108), 2: Vector2(744, 124), 3: Vector2(368, 208), 5: Vector2(824, 204),
 	6: Vector2(432, 320), 7: Vector2(592, 320), 8: Vector2(760, 316)}
 const CARD_TEX := "res://assets/ui/menu/teikei_card0.png"
-const POINTER_TEX := "res://assets/ui/menu/teikei_card1.png"
-const ORNAMENT_TEX := "res://assets/ui/menu/teikei_karsol.png"
+const POINTER_TEX := "res://assets/ui/menu/teikei_karsol.png"   # the 8 bright arrows (cells below fit its 320 x 272)
+const ORNAMENT_TEX := "res://assets/ui/menu/teikei_card1.png"   # the faint ring of 8 arrows, centred on the wheel
 var index := START_INDEX
 var t := 0.0                 # open clock (+0x40), capped at OPEN_TIME
 var saved_mode := 0

@@ -1,12 +1,12 @@
 # DLL shot (type 0xb, id 0x65) = `dllshotRegionHuman` (base 0x83880000, descriptor 0x838919c0; docs/enemies/DLL_Region.md "Shots"): a corpse a broken shell region drops.
 # p_region.opd anim 0 `a_dwalk` (frames 104..111, boxes (-8, -14, 16 x 32) ...). Falls with gravity 588.01 px/s^2 (cap 300), walks at 30 px/s along its facing, lands,
-# a tile contact (0x83892120) turns it around, or kills it at the room edge; any hit that carries attack flags (the slot vt+0x3c, `& 0x10` or `& 7`) sets the death state:
+# a wall tile contact (0x83892120: contact normal x > 0.9 or < -0.9, y < 0.1) kills it, it never turns around; any hit that carries attack flags (the slot vt+0x3c, `& 0x10` or `& 7`) sets the death state:
 # a fade of 0.5 s with two puff records and SE 0x38, then removed.
 # Rule 9: BREAKABLE YES (INFERRED slot meaning: vt+0x3c receives the attacker's flag struct, the only evidence): hurt_rect + take_player_hit.
 # Pass 3 (2026-11-13): SE 0x128 on the first landing; death state: alpha = 255 - 510 t (0.5 s) and every 0.2 s (the first at once) 2 p_com00 anim 0 puffs at +-12 / -24..0 + SE 0x38.
 # INFERRED: "anim by rand % 3" is not mapped (a_dwalk is the only anim; the spec word 8 is the coin = the flip).
 # A corpse OUTLIVES the boss (CONFIRMED 2026-11-13): its Update reads no owner pointer, and the host shot shell (0x8248faf8 / 0x82490cf0) uses the owner handle
-# only for the base point, the hit credit and child spawns; it dies only by an attack, the room edge or a wall turn into the edge.
+# only for the base point, the hit credit and child spawns; it dies only by an attack or a wall contact (+0xa4 / +0xa8 are the contact normal, DLC_ENEMIES.md shell tile test; fix 2026-11-28: it used to turn around and walk forever).
 class_name DllShotRegionHuman extends DllShotBase
 const DIR := "res://assets/enemies_dlc/04/dll_region/region"
 const GRAVITY := 588.01
@@ -148,10 +148,9 @@ func _physics_process(dt: float) -> void:
 		vel.x = dir * WALK
 	else:
 		vel.y = minf(vel.y + GRAVITY * dt, FALL_CAP)
-	if _solid(position + Vector2(dir * 8.0, -8.0)):   # 0x83892120: a tile in the way turns it around (tested at the final position)
-		dir = -dir
-		vel.x = dir * WALK
-		_place()
+	if _solid(position + Vector2(dir * 8.0, -8.0)):   # 0x83892120: a wall contact (host normal (+-1, 0): x > 0.9 / < -0.9 with y < 0.1) sets state 2 (death); the DLL has no turn-around
+		_die()
+		return
 	if on_floor and _solid(position + Vector2(0.0, FOOT)):
 		position.y -= 1.0
 	if room_at.is_valid() and room_at.call(position) != home_room:   # the room edge kills it

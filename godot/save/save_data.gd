@@ -83,6 +83,7 @@ static func boot() -> SaveData:
 		s.write_file(path)
 	_current = s
 	_booted = true
+	Controls.apply_pad(s)   # the loaded button map drives the pad from now on (Controller Settings, M3/17)
 	var last := s.block[O_LAST_CHAR]   # V 2026-10-26: the last picked character stays selected (0x32c8, read at boot by 0x822244b0)
 	if last >= 1 and last <= CHARS:
 		sel_char = last

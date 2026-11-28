@@ -166,14 +166,8 @@ func _ready() -> void:
 		top_grid.append(_guid_icon(GUID_FRAMES[k], Vector2(832 + 96.0 * (k / 3), 341.33 + 32.0 * (k % 3))))
 	for k in 8:
 		slot_icons_l.append(_icon(11, Vector2.ZERO, Vector2(64, 48) * S))
-	for k in 11:
-		var gi := _icon(-1, Vector2(826 + 105.0 * (k / 3), 340 + 34.0 * (k % 3)), Vector2(30, 30))
-		var at := AtlasTexture.new()
-		var gp := ICON_PAL + "/frames/%03d.png" % GRID_FRAME
-		at.atlas = load(gp) if ResourceLoader.exists(gp) else null
-		at.region = Rect2(16 + 144 * (k / 3), 48 * (k % 3), 48, 48)
-		gi.texture = at if at.atlas else null
-		grid_icons.append(gi)
+	for k in 11:   # list page: the same ui_guid00 icons as the top page covering the cells baked into frame 60 (V 2026-11-28 "icons doubled": the old 30 px cut sat half an icon off that frame's own icons)
+		grid_icons.append(_guid_icon(GUID_FRAMES[k], _grid_pos(k)))
 	face = TextureRect.new()
 	var fp := FACE % (char_id - 1)
 	face.texture = load(fp) if ResourceLoader.exists(fp) else null
@@ -262,7 +256,7 @@ func tab_slots() -> Array:
 # resist / bonus grid cell k (column-wise, 3 per column): right page on the main page, left page in the equipment list (Xenia 2026-10-30)
 func _grid_pos(k: int) -> Vector2:
 	if mode == Mode.PICK:
-		return Vector2(336 + 99.0 * (k / 3), 332 + 33.0 * (k % 3))
+		return Vector2(330.67 + 96.0 * (k / 3), 330.67 + 32.0 * (k % 3))   # exactly over the icon cells baked into frame 60 (frame offset (16 + 144 c, 48 r) x 2/3, 32 x 32)
 	return Vector2(826 + 105.0 * (k / 3), 340 + 34.0 * (k % 3))
 
 func _set_deco() -> void:
@@ -561,6 +555,8 @@ func _on_confirm(i: int) -> void:
 				_open_compendium(id)
 			elif id == "martial_arts":
 				_open_martial_arts()
+			elif id == "controller":
+				_open_controller_settings()
 			elif open_page.get_connections().is_empty():
 				MenuList.sfx(MenuList.SE_NG)   # screen not built yet (M3/06, M3/08)
 			else:
@@ -591,6 +587,16 @@ func _open_martial_arts() -> void:
 	var c := MartialArtsPage.create(save, char_id)
 	list.set_active(false)
 	c.closed.connect(func():
+		compendium = null
+		list.set_active(true))
+	compendium = c
+	add_child(c)
+
+# Controller Settings (page 0x17, M3/17): a MenuFrame on top; Done closes it and returns to this list (it saves itself, never in a stage).
+func _open_controller_settings() -> void:
+	var c := ControllerSettings.create(save, in_stage)
+	list.set_active(false)
+	c.closed.connect(func(_changed):
 		compendium = null
 		list.set_active(true))
 	compendium = c
@@ -853,7 +859,7 @@ func _on_refused(_i: int) -> void:
 	p.under = list
 	p.ok_only = true
 	p.open_se = -1
-	add_child(p)
+	MenuPopup.attach(p, self)
 
 # resist / bonus columns of the equipped armour (the shop's columns: guard o14..o28)
 func _resist_sum(words := {}) -> Array:

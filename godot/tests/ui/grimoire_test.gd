@@ -263,6 +263,9 @@ func _screen_tests() -> void:
 	_eq("portrait (821.33, 165.33) 213.33 x 160", [tg.face.position, tg.face.size], [Vector2(821.33, 165.33), Vector2(213.33, 160)])
 	_eq("frames 0 / 1 at (334, 330.67) 370 x 312.67 / (820, 473.33) 386 x 59.33", [tg.top_frames[0].position, snappedf(tg.top_frames[0].size.x, 0.01), snappedf(tg.top_frames[0].size.y, 0.01), tg.top_frames[1].position, snappedf(tg.top_frames[1].size.x, 0.01), snappedf(tg.top_frames[1].size.y, 0.01)], [Vector2(334, 330.67), 370.0, 312.67, Vector2(820, 473.33), 386.0, 59.33])
 	_eq("grid icon 0 / 10 at (832, 341.33) / (1120, 373.33), 32 x 32; 11 icons", [tg.top_grid[0].position, tg.top_grid[10].position, tg.top_grid[0].size, tg.top_grid.size()], [Vector2(832, 341.33), Vector2(1120, 373.33), Vector2(32, 32), 11])
+	tg.mode = Grimoire.Mode.PICK
+	_eq("list page grid icon 0 / 10 = ui_guid00 frames 15 / 22, 32 x 32, over the frame 60 cells (330.67, 330.67) / (618.67, 362.67)", [tg._grid_pos(0), tg._grid_pos(10), tg.grid_icons[0].size, tg.grid_icons[0].texture == tg.top_grid[0].texture, tg.grid_icons[10].texture == tg.top_grid[10].texture], [Vector2(330.67, 330.67), Vector2(618.67, 362.67), Vector2(32, 32), true, true])
+	tg.mode = Grimoire.Mode.TOP
 	_eq("glyph cells A (400, 651.33) / B (560, 651.33) 32 px, legend drawn with the widgets", [Grimoire.GLYPH_A_AT, Grimoire.GLYPH_B_AT, Grimoire.GLYPH_PX, tg.legend], [Vector2(400, 651.33), Vector2(560, 651.33), 32.0, []])
 	var okw := tg.top_widget(cur, "ok")
 	_eq("OK / Back labels (436, 676) / (596, 676) mlscv 25.33", [snappedf(okw.x, 0.01), snappedf(okw.y, 0.01), snappedf(okw.sx * 38.0, 0.01), snappedf(tg.top_widget(cur, "back").x, 0.01)], [436.0, 676.0, 25.33, 596.0])

@@ -50,6 +50,7 @@ func go(scene: String, args := {}) -> void:
 			m.to_title.connect(func(): go("title"))
 			m.single_player.connect(func(): go("lobby"))
 			m.online_play.connect(func(): go("online"))
+			m.help_options.connect(func(): go("help"))
 			m.exit_game.connect(quit_game)
 			current = m
 		"online":
@@ -59,6 +60,10 @@ func go(scene: String, args := {}) -> void:
 			ls.start_game.connect(func(): go("loading"))
 			ls.team_left.connect(_team_left)
 			current = ls
+		"help":   # Help & Options (page 0x34, minimal, M3/17); B returns to the main menu on its row
+			var h := HelpOptions.new()
+			h.closed.connect(func(): go("main_menu", {"from": "help"}))
+			current = h
 		"lobby":
 			var s := SoloLobby.new()
 			s.start_game.connect(func(): go("loading"))

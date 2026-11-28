@@ -52,28 +52,22 @@ func _init() -> void:
 	m.list.check_on_confirm = false
 	m.list.handle("menu_ok")
 	_eq("Co-op Mode -> Match Setup", m.page, OnlineMenu.Page.MATCH)
-	_eq("Match Setup rows (+ Nickname, one place for every way in)", m.list.rows.map(func(r): return r.text), ["Quick Match", "Custom Match", "Create a Team", "Join by Code", "Join by IP", "Nickname"])
+	_eq("Match Setup rows (Join by Code / Join by IP hidden 2026-11-28; Nickname last)", m.list.rows.map(func(r): return r.text), ["Quick Match", "Custom Match", "Create a Team", "Nickname"])
 	_eq("left page shows the current name", m.nick_text(), OnlineConfig.player_name())
-	_eq("Quick / Custom enabled (M5/32; the server does the matching)", [m.list.is_enabled(0), m.list.is_enabled(1), m.list.is_enabled(2), m.list.is_enabled(3), m.list.is_enabled(4)], [true, true, true, true, true])
+	_eq("Quick / Custom enabled (M5/32; the server does the matching)", [m.list.is_enabled(0), m.list.is_enabled(1), m.list.is_enabled(2), m.list.is_enabled(3)], [true, true, true, true])
 	_eq("cursor starts on Quick Match", m.list.index, 0)
 	_eq("hint Quick Match", m.hint_label.text, "Join a Quick Match team.")
 	m.list.move(1)
 	m.list.move(1)
 	_eq("hint Create a Team", m.hint_label.text, "Create a team.")
-	m.list.move(1)
-	_eq("hint Join by Code", m.hint_label.text, "Join a team with its invite code.")
-	m.list.move(1)
-	_eq("hint Join by IP", m.hint_label.text, "Join a team by its IP address.")
-	m.list.move(-1)
-	m.list.move(-1)
 	m.list.move(-1)
 	m.list.move(-1)
 	m.list.move(-1)   # wraps to Nickname
-	_eq("wrap", m.list.index, 5)
+	_eq("wrap", m.list.index, 3)
 	_eq("hint Nickname", m.hint_label.text, "Choose the name other players see.")
 	# Nickname on Match Setup: typed with spaces (shown in the row while typing), saved, 16 characters at most
 	m.list.handle("menu_ok")
-	_eq("A on Nickname starts typing", m.edit_row, 5)
+	_eq("A on Nickname starts typing", m.edit_row, 3)
 	m.edit_text("Count Dracula the Third")
 	_eq("left page shows the text being typed", [m.nick_editing(), m.nick_text()], [true, "Count Dracula th_"])
 	m.edit_commit()
@@ -83,10 +77,8 @@ func _init() -> void:
 	m.edit_text("Nobody")
 	m.edit_cancel()
 	_eq("cancel keeps the old name", [OnlineConfig.player_name(), m.nick_text()], ["Count Dracula th", "Count Dracula th"])
-	m.list.move(-1)
-	_eq("up to Join by IP", m.list.index, 4)
-	# Join by IP
-	m.list.handle("menu_ok")
+	# Join by IP (not listed any more: the page is entered directly)
+	m._enter(OnlineMenu.Page.JOIN)
 	_eq("-> Join by IP", m.page, OnlineMenu.Page.JOIN)
 	_eq("Join rows", m.list.rows.map(func(r): return r.text), ["Address", "Port", "Join"])
 	m.join_addr = ""
@@ -176,8 +168,7 @@ func _init() -> void:
 	_eq("Back from Create -> Match Setup", m.page, OnlineMenu.Page.MATCH)
 	_eq("the cursor returns to Create a Team", m.list.index, 2)
 	# Join by Code
-	m.list.index = 3
-	m.list.handle("menu_ok")
+	m._enter(OnlineMenu.Page.CODE)   # Join by Code is not listed any more
 	_eq("-> Join by Code", m.page, OnlineMenu.Page.CODE)
 	_eq("Code rows", m.list.rows.map(func(r): return r.text), ["Invite Code", "Join"])
 	var codes := []
@@ -241,20 +232,14 @@ func _init() -> void:
 	var web_rows := {}
 	for k in m.list.rows.size():
 		web_rows[m.list.rows[k].id] = k
-	m._on_confirm(web_rows["join"])
-	_eq("web build: join shows the notice, stays on Match Setup", [m.popup != null, m.page], [true, OnlineMenu.Page.MATCH])
-	if m.popup != null:
-		m.popup.list.handle("menu_ok")
+	_eq("web build: no Join by IP / Join by Code rows", [web_rows.has("join"), web_rows.has("code")], [false, false])
 	OnlineConfig.webrtc = false   # switched off (or no WebRTC): internet rows give the notice in a browser
-	for id in ["quick", "custom", "create", "code"]:
+	for id in ["quick", "custom", "create"]:
 		m._on_confirm(web_rows[id])
 		_eq("web build, WebRTC off: " + id + " shows the notice", [m.popup != null, m.page], [true, OnlineMenu.Page.MATCH])
 		if m.popup != null:
 			m.popup.list.handle("menu_ok")
 	OnlineConfig.webrtc = true   # switched on (needs the extension in this desktop test, as the browser has it built in)
-	m._on_confirm(web_rows["code"])
-	_eq("web build: Join by Code opens its page", [m.popup == null, m.page], [true, OnlineMenu.Page.CODE])
-	m._on_back()
 	m._on_confirm(web_rows["custom"])
 	_eq("web build: Custom Match opens its page", [m.popup == null, m.page], [true, OnlineMenu.Page.CUSTOM])
 	m._on_back()

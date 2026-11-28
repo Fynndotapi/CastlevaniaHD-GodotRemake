@@ -2,7 +2,10 @@
 # no title, buttons "Yes" "No" (text 11/10, 11/11) or "OK" (11/4), focus on the first button (Yes), warning icon; B cancels
 # (result -1), which every caller treats like No (pause Exit Game 0x825AB918: 0 = Yes, 1 = No, -1 = B). Ours draws it in-game
 # (DECISIONS.md) in the display-window colours from the save (SaveData.window_color 2 / 3) with the menu font. While open it
-# takes all menu input; the list under it is set inactive. Result: signal `answered(yes)` (OK-only: always true, B too).
+# takes all menu input; the list under it is set inactive. Under a MenuFrame it is drawn flat on screen ABOVE the book (child of
+# the frame after the book, outside the page SubViewport): the book shows its page only through the two curled half-page meshes, so a
+# popup on the page was warped / notched along the spine (V 2026-11-28). The frame then stops pushing input into the page (MenuFrame._input),
+# the popup's list takes it from the main viewport, and the popup is freed with its owner page. Result: signal `answered(yes)` (OK-only: always true, B too).
 class_name MenuPopup extends Control
 signal answered(yes: bool)
 var list := MenuList.new()
@@ -20,8 +23,20 @@ static func ask(parent: Node, text: String, under_list: MenuList = null, ok_butt
 	p.message = text
 	p.under = under_list
 	p.ok_only = ok_button
-	parent.add_child(p)
+	attach(p, parent)
 	return p
+
+# Add `p` flat above the book when `owner_node` is inside a MenuFrame (else a plain child of owner_node, e.g. in-game pause)
+static func attach(p: MenuPopup, owner_node: Node) -> void:
+	var f := owner_node
+	while f != null and not (f is MenuFrame):
+		f = f.get_parent()
+	if f == null:
+		owner_node.add_child(p)
+		return
+	p.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR   # the page root's filter, which the popup no longer inherits
+	f.add_child(p)
+	owner_node.tree_exiting.connect(p._owner_gone, CONNECT_ONE_SHOT)   # a freed popup drops the connection by itself
 
 func _ready() -> void:
 	size = Vector2(640, 260)
@@ -38,6 +53,9 @@ func _ready() -> void:
 		under.set_active(false)
 	if open_se >= 0:
 		MenuList.sfx(open_se)
+
+func _owner_gone() -> void:   # the page that asked left the tree (freed or turned): no orphan popup
+	queue_free()
 
 func _close(yes: bool) -> void:
 	if under:
