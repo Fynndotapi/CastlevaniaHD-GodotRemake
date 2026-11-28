@@ -115,7 +115,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not open:
 		return
 	var a := MenuInput.action_of(e)
-	if a != "" and handle(a, not (e is InputEventKey and e.echo)):
+	if a != "" and handle(a, not MenuInput.is_repeat(e)):
 		get_viewport().set_input_as_handled()
 
 func _text(f: Font, at: Vector2, txt: String, px: int, col: Color, centre := false) -> void:

@@ -254,7 +254,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
 	var a := MenuInput.action_of(e)
-	if a != "" and handle(a, not e.is_echo()):
+	if a != "" and handle(a, not MenuInput.is_repeat(e)):
 		get_viewport().set_input_as_handled()
 
 # text with glyph scale and tracking (px after each glyph, before scaling); `at` = left end (or centre when `centre`) on the baseline

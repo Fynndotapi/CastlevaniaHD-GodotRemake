@@ -664,7 +664,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	var a := MenuInput.action_of(e)
 	if a != "":
 		if popup_open:
-			color_input(a, not e.is_echo())
+			color_input(a, not MenuInput.is_repeat(e))
 		else:
 			bio_input(a)
 		get_viewport().set_input_as_handled()

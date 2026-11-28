@@ -39,6 +39,10 @@ var static_cards: Array = []   # the six crest textures (the online lobby hides 
 # Book (MN-shared-1 / 3): the page content (`root`) is rendered into its own target (`vp`) and shown only through the two curled half-page meshes of `book`
 # (shared-widgets.md section 1); wall, background and crests are the book's backdrop, drawn below it. Frames link like the exe's page factory 0x82417e48.
 static var _stack: Array = []   # live frames, oldest first
+
+# the book is open (some frame lives): the pad hold repeat runs at 100 ms instead of 20 ms (MenuInput.rate_ms, 0x82416fc8 / 0x82417208)
+static func book_open() -> bool:
+	return _stack.any(func(f): return is_instance_valid(f))
 var vp := SubViewport.new()
 var backdrop := Control.new()
 var book := BookView.new()
