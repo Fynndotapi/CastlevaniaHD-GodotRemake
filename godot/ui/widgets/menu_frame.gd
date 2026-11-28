@@ -1,0 +1,255 @@
+# Shared menu frame: dark background, the book (left and right page, placed as in the results screen), a top-bar hint, the
+# bottom button hints, and the main MenuList on the right page. Every M3 screen is a MenuFrame filled with rows and page content.
+# Look is from MENU_REFERENCE.md "Shared frame": the wooden border, the six player cards and the page paper texture are not drawn
+# yet (gap; the page line art is res://assets/ui/menu/left_page00.png / right_page00.png). Font: menu text style 0 = mlscv
+# (exe 0x82370628, English build); the bottom button legend size is placed by eye.
+class_name MenuFrame extends CanvasLayer
+signal back
+const PAGE_L := Vector2(313, 89)
+const PAGE_R := Vector2(781, 89)
+const PAGE_SCALE := 0.665   # Xenia capture: pages x 245-975 of 1000 (V compare 2026-10-24)
+const WALL := "res://assets/ui/menu/wallTest2.png"   # border + red book cover, 1920x1080
+const CARD := "res://assets/ui/menu/mem_card.png"   # top 134 px = the lion-crest card
+const CARD_X := 64.0
+const CARD_Y0 := 128.0
+const CARD_PITCH := 96.0
+const CARD_SIZE := Vector2(221, 90)
+const BUTTON_COLORS := {"A": Color(0.3, 0.65, 0.2), "B": Color(0.8, 0.12, 0.1), "X": Color(0.2, 0.4, 0.8), "Y": Color(0.9, 0.7, 0.1)}
+var root := Control.new()
+var list := MenuList.new()
+var hint_label := Label.new()
+# Frame hint style (0x823dc740 / 0x823dc8b8, docs/menus/shared-widgets.md section 2): white, 1 px black outline, mlscv 38 px scaled 0.8333 x 0.9333 (31.67 x 35.47),
+# centred on x 640, text bottom y 58 (one line) or 68 (more lines, pitch 37.33 = 40 x 0.9333 INFERRED), applied to every page.
+const HINT_SCALE := Vector2(0.8333, 0.9333)
+const HINT_BOTTOM := [58.0, 68.0]
+const HINT_PITCH := 40.0   # unscaled line pitch (37.33 px on screen)
+# Book background fade (0x82417bb0, book state 4 / 5 / 6 = opening / open / closing, INFERRED): wallTest2 alpha = 255 x clamp(4 tau, 0, 1), tau = time since the open (4),
+# 0.25 (5), 0.25 - time since the close (6): a 0.25 s fade
+const WALL_FADE := 0.25
+var wall: TextureRect = null
+var _wall_tween: Tween = null
+var _hint_seen := ""
+var buttons := Control.new()   # legend: coloured circle + text, stacked at the bottom of the right page
+var legend: Array = [["A", "OK"], ["B", "Back"]]
+var legend_layout := "row_left"
+var legend_glyphs := true   # legend entries are the real ranktex cells (ButtonPrompts); cell = text position - (36, 24.67), 32 px (Results rule, INFERRED for the screens whose doc gives only the text position)
+var legend_size := 30   # legend text px (main menu 25.33, MN-main-menu-1)
+var font: Font = null
+var static_cards: Array = []   # the six crest textures (the online lobby hides them and draws its own LobbyCards)
+# Book (MN-shared-1 / 3): the page content (`root`) is rendered into its own target (`vp`) and shown only through the two curled half-page meshes of `book`
+# (shared-widgets.md section 1); wall, background and crests are the book's backdrop, drawn below it. Frames link like the exe's page factory 0x82417e48.
+static var _stack: Array = []   # live frames, oldest first
+var vp := SubViewport.new()
+var backdrop := Control.new()
+var book := BookView.new()
+var turn_back := false           # opened by a backward turn (default forward)
+var _linked_from := false        # a newer frame took this page's picture and leaves (its exit then turns nothing back)
+
+func _ready() -> void:
+	layer = 30
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	vp.size = Vector2i(1280, 720)
+	vp.transparent_bg = true
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR   # project default is nearest (pixel-art game); menu art and the bitmap font are smooth in the original
+	vp.add_child(root)
+	var bg := ColorRect.new()
+	bg.color = Color(0.25, 0.12, 0.05)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.add_child(bg)
+	_tex(WALL, Vector2.ZERO, Vector2(1280, 720))
+	if backdrop.get_child_count() > 1 and backdrop.get_child(backdrop.get_child_count() - 1) is TextureRect:
+		wall = backdrop.get_child(backdrop.get_child_count() - 1)
+	for i in 6:   # six player cards; empty ones show the lion crest (MENU_REFERENCE "Shared frame")
+		_tex(CARD, Vector2(CARD_X, CARD_Y0 + CARD_PITCH * i), CARD_SIZE, Rect2(0, 0, 336, 136))
+		if backdrop.get_child_count() > 0 and backdrop.get_child(backdrop.get_child_count() - 1) is TextureRect:
+			static_cards.append(backdrop.get_child(backdrop.get_child_count() - 1))
+	if ResourceLoader.exists("res://assets/ui/fonts/mlscv.fnt"):
+		font = load("res://assets/ui/fonts/mlscv.fnt")
+	_page("res://assets/ui/menu/left_page00.png", PAGE_L)
+	_page("res://assets/ui/menu/right_page00.png", PAGE_R)
+	hint_label.add_theme_color_override("font_color", Color.WHITE)
+	hint_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	hint_label.add_theme_constant_override("outline_size", 1)
+	hint_label.add_theme_font_size_override("font_size", 38)
+	if font:
+		hint_label.add_theme_font_override("font", font)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	hint_label.scale = HINT_SCALE
+	root.add_child(hint_label)
+	hint_label.minimum_size_changed.connect(layout_hint)   # a new text may change the line count
+	layout_hint()
+	buttons.draw.connect(_draw_buttons)
+	ButtonPrompts.bind_redraw(buttons)
+	root.add_child(buttons)
+	list.position = Vector2(798, 99)
+	list.size = Vector2(420, 520)
+	list.font = font
+	list.moved.connect(_on_moved)
+	list.cancelled.connect(func(): back.emit())
+	root.add_child(list)
+	book.base_tex = vp.get_texture()
+	add_child(book)
+	_open_book()
+	tree_exiting.connect(_leave_book)
+
+# the book owns the input of its page: the page's widgets live in the sub viewport, so key / pad events are pushed into it (unhandled ones fall through to the frame)
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouse:
+		return
+	vp.push_input(e, false)
+	if vp.is_input_handled():
+		get_viewport().set_input_as_handled()
+
+# ---- page change (factory 0x82417e48): link to the newest live frame (a stacked page stays, a replaced one is only queued for deletion)
+func _open_book() -> void:
+	var prev: MenuFrame = null
+	for i in range(_stack.size() - 1, -1, -1):
+		if is_instance_valid(_stack[i]):
+			prev = _stack[i]
+			break
+	_stack = _stack.filter(func(f): return is_instance_valid(f))
+	_stack.append(self)
+	if prev == null:
+		book.open(vp.get_texture(), null, turn_back)
+		wall_fade(true)
+		return
+	prev._linked_from = true
+	book.open(vp.get_texture(), prev.book.snapshot(prev._grab()), turn_back)
+
+func _leave_book() -> void:
+	_stack.erase(self)
+	if _linked_from:
+		return
+	var below: MenuFrame = null
+	for i in range(_stack.size() - 1, -1, -1):
+		if is_instance_valid(_stack[i]):
+			below = _stack[i]
+			break
+	if below == null or below.is_queued_for_deletion():
+		return
+	below._linked_from = false
+	below.book.open(below.vp.get_texture(), book.snapshot(_grab()), true)
+
+# picture of this page for a neighbour's turn (the live target is gone with the frame); null without a renderer
+func _grab() -> Texture2D:
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return null
+	var img := vp.get_texture().get_image()
+	if img == null or img.is_empty():
+		return null
+	return ImageTexture.create_from_image(img)
+
+# Wall / card texture (optionally a source region) on the root
+func _tex(path: String, pos: Vector2, sz: Vector2, region := Rect2()) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var t := TextureRect.new()
+	var tex: Texture2D = load(path)
+	if region.size != Vector2.ZERO:
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = region
+		tex = at
+	t.texture = tex
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.position = pos
+	t.size = sz
+	backdrop.add_child(t)
+
+# legend: [[letter, text], ...] drawn as coloured circles with the text beside them, bottom of the right page (Xenia: A OK, B Exit Game)
+# layout: "" = row on the left page (default for every two-page screen),  "stack" = stacked on the right page (main menu only), "row_right" / "row_left" = side by side along the bottom of that page (Xenia lobby /
+# chapter select); with three or more hints the default is a row on the left page so every hint fits on the book.
+func set_buttons(l: Array, layout := "") -> void:
+	legend = l
+	legend_layout = layout if layout != "" else "row_left"
+	buttons.queue_redraw()
+
+func _draw_buttons() -> void:
+	var f: Font = font if font else ThemeDB.fallback_font
+	for i in legend.size():
+		var c := Vector2(864, 622 + 33 * i)
+		if legend_layout != "stack":
+			var x0 := 416.0 if legend_layout == "row_left" else 883.0
+			c = Vector2(x0 + 167.0 * (i % 3), 664 + 33 * (i / 3))
+		if legend[i].size() > 2:   # [key, label, centre]: a screen with its own placement (Select Character: Y Next on the right page)
+			c = legend[i][2]
+		if legend_glyphs:
+			ButtonPrompts.draw_glyph(buttons, ButtonPrompts.MENU_ACTION.get(legend[i][0], &""), Rect2(c + Vector2(-12, -14.67), Vector2(32, 32)))
+		buttons.draw_string(f, c + Vector2(24, 10), legend[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, legend_size, Color(0.1, 0.07, 0.05))
+
+func _page(path: String, pos: Vector2) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var t := TextureRect.new()
+	t.texture = load(path)
+	t.position = pos
+	t.scale = Vector2(PAGE_SCALE, PAGE_SCALE)
+	root.add_child(t)
+
+# rows: [{text, enabled, hint, value}]. The top-bar hint follows the cursor row's `hint`.
+func set_rows(rows: Array) -> void:
+	list.set_rows(rows)
+	_on_moved(list.index)
+
+# page pictures of a page (book +0x78 / +0x7c; docs/menus/shared-widgets.md section 6): left at (464, 144), right at (1168, 144) 1080p, own size x 2/3, below the page's widgets
+const PIC_L := Vector2(309.33, 96.0)
+const PIC_R := Vector2(778.67, 96.0)
+const PAGE_PIC_FILE := "res://assets/ui/menu/%s.png"
+var pic_l: TextureRect = null
+var pic_r: TextureRect = null
+
+func set_page_pictures(left_name: String, right_name: String, right_at := PIC_R) -> void:
+	for k in 2:
+		var n := left_name if k == 0 else right_name
+		var t: TextureRect = pic_l if k == 0 else pic_r
+		if t != null:
+			t.queue_free()
+			t = null
+		if n != "" and ResourceLoader.exists(PAGE_PIC_FILE % n):
+			t = TextureRect.new()
+			t.texture = load(PAGE_PIC_FILE % n)
+			t.position = PIC_L if k == 0 else right_at
+			t.scale = Vector2(2.0 / 3.0, 2.0 / 3.0)
+			t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			root.add_child(t)
+			root.move_child(t, list.get_index())
+		if k == 0:
+			pic_l = t
+		else:
+			pic_r = t
+
+static func wall_alpha(state: int, t: float) -> float:   # 0..1 of the exe's 0..255; t = the state's time
+	var tau := t if state == 4 else (WALL_FADE if state == 5 else WALL_FADE - t)
+	return clampf(4.0 * tau, 0.0, 1.0)
+
+# fade the wall in (opening) or out (closing) over 0.25 s
+func wall_fade(opening: bool) -> void:
+	if wall == null:
+		return
+	if _wall_tween != null:
+		_wall_tween.kill()
+	wall.modulate.a = wall_alpha(4 if opening else 6, 0.0)
+	_wall_tween = create_tween()
+	_wall_tween.tween_property(wall, "modulate:a", 1.0 if opening else 0.0, WALL_FADE)
+
+# place the hint for its current text: bottom y 58 / 68, centred on x 640 (the label scales about its bottom centre)
+func layout_hint() -> void:
+	_hint_seen = hint_label.text
+	var lines := hint_label.text.count("
+") + 1
+	var h := 48.0 + HINT_PITCH * (lines - 1)
+	var f: Font = hint_label.get_theme_font("font")
+	hint_label.add_theme_constant_override("line_spacing", int(round(HINT_PITCH - f.get_height(38))))
+	hint_label.size = Vector2(1280, h)
+	hint_label.pivot_offset = Vector2(640, h)
+	hint_label.position = Vector2(0, HINT_BOTTOM[1 if lines > 1 else 0] - h)
+
+func _on_moved(i: int) -> void:
+	hint_label.text = str(list.rows[i].get("hint", "")) if i < list.rows.size() else ""

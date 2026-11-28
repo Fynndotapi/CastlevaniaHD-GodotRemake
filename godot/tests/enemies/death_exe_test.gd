@@ -1,0 +1,476 @@
+# Headless test: godot --headless --path godot --script res://tests/enemies/death_exe_test.gd   (docs/enemies/death.md, built 2026-11-09)
+# Picker deck (n - 1 per cycle, 1.0 s retry), the 666 cap and the wake, home-room hit gate, S4 side point, S5 ground scythe pairs, the ground scythe's timeline, S8 slam range
+# and the r 58 circle, the crescent life, S9 heading, box flags, rule 9 (what the player's attacks break), the death timeline and the effects freeing themselves with the boss.
+extends SceneTree
+var fails := 0
+const DIR := "res://assets/enemies/boss_sgami00"
+const STUB := """extends Node2D
+var dead := false
+func target_point() -> Vector2: return position + Vector2(0, -20.5)
+func body_rect() -> Rect2: return Rect2(position + Vector2(-4, -39), Vector2(8, 39))
+"""
+
+func _check(name: String, ok: bool, info := "") -> void:
+	if not ok: fails += 1
+	print("PASS " if ok else "FAIL ", name, " ", info)
+
+func _frames(n: int) -> void:
+	for i in n: await physics_frame
+
+func _stub(pos: Vector2) -> Node2D:
+	var gs := GDScript.new()
+	gs.source_code = STUB
+	gs.reload()
+	var p: Node2D = gs.new()
+	p.position = pos
+	root.add_child(p)
+	return p
+
+var shots: Array = []
+
+func _make(target: Node2D, hard := false, bounded := true) -> EnemyDeath:
+	var m := EnemyDeath.new()
+	m.position = Vector2(600, 400)
+	m.facing = 1
+	root.add_child(m)
+	m.is_solid = func(p: Vector2) -> bool: return p.y >= 700.0
+	m.players = [target]
+	m.stage_size = Vector2(1200, 800)
+	m.spawn_shot = func(n: Node) -> void:
+		shots.append(n)
+		root.add_child(n)
+	m.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target, hard)
+	m._ensure_init()
+	m.set_arena(Rect2(100, 150, 1000, 550))   # L, T, R = 1100, B = 700
+	m.bounded = bounded
+	m._pick_target()
+	return m
+
+func _init() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	SePlayer.enabled = false
+	var tg := _stub(Vector2(650, 480))
+	var m := _make(tg)
+	await _frames(2)
+	_check("stats: HP 1999, ATK 42 (boss row 49), art faces LEFT (0x822c57d8: flip mode 2 when f = 1)", is_equal_approx(m.max_hp, 1999.0) and is_equal_approx(m.atk, 42.0) and m.art_dir == -1, "%s %s" % [m.max_hp, m.atk])
+	# ---- picker deck: n - 1 attacks per cycle, deck[0] never used
+	m._deal()
+	_check("deck: 5 values dealt, count n - 1 = 4 (Hard or HP <= 50 %: 6 / 5)", m.deck.size() == 5 and m.deck_n == 4)
+	var first0: int = m.deck[0]
+	var seen := []
+	var tries := 0
+	while seen.size() < 4 and tries < 4000:
+		tries += 1
+		m.state = EnemyDeath.S_FLY
+		m.phase = 3
+		m.ptimer = 2.0
+		m.position = Vector2(600, 400)
+		m.vel = Vector2.ZERO
+		tg.position = Vector2(650, 480)   # in front, 80 px below, 50 px away
+		m.facing = 1
+		var before: int = m.deck_n
+		m._try_attack()
+		if m.state != EnemyDeath.S_FLY:
+			seen.append(m.state)
+			_check("  attack %d consumed one deck slot" % seen.size(), m.deck_n == before - 1)
+	var set := {}
+	for s in seen: set[s] = true
+	var deck_states := {}
+	for i in range(1, 5): deck_states[[EnemyDeath.S_DANMAKU, EnemyDeath.S_PATIN, EnemyDeath.S_BOUREI, EnemyDeath.S_TATEGIRI, EnemyDeath.S_OOGAMA][m.deck[i]]] = true
+	_check("deck[0] is never played, deck[1..4] each once", seen.size() == 4 and set.size() == 4 and set.keys().all(func(k): return deck_states.has(k)), "%s deck %s" % [seen, m.deck])
+	_check("  deck[0] = %d absent" % first0, not set.has([EnemyDeath.S_DANMAKU, EnemyDeath.S_PATIN, EnemyDeath.S_BOUREI, EnemyDeath.S_TATEGIRI, EnemyDeath.S_OOGAMA][first0]))
+	m.deck = [0, 1, 2, 3, 4]
+	m.deck_n = 3   # next value = deck[3] = 3: needs |dx| < 128
+	m.state = EnemyDeath.S_FLY
+	m.phase = 3
+	m.ptimer = 2.0
+	m.position = Vector2(600, 400)
+	tg.position = Vector2(740, 480)
+	var rr := 0
+	for i in 400:
+		m.ptimer = 2.0
+		m.state = EnemyDeath.S_FLY
+		m._try_attack()
+		if m.ptimer == 0.0: rr += 1
+	_check("refused attack gate: the timer restarts at 0 (next try 1.0 s later, not next frame)", rr > 0 and m.state == EnemyDeath.S_FLY and m.deck_n == 3)
+	m.ptimer = 0.5
+	var st0: int = m.deck_n
+	m._try_attack()
+	_check("  a try within 1.0 s of the last is skipped", m.deck_n == st0 and m.state == EnemyDeath.S_FLY)
+	# ---- 666 cap + wake
+	var g := _make(tg, false, false)
+	var hp0: float = g.init_hp
+	g.hp = hp0 - 600.0
+	g.receive_hit(150.0, 0)
+	_check("ghost phase: the crossing hit leaves exactly initial - 666 (1333 here)", is_equal_approx(g.hp, hp0 - 666.0), str(g.hp))
+	var gd: float = g.ghost_dmg
+	g.receive_hit(150.0, 0)
+	_check("  a later ghost hit takes 0 HP", is_equal_approx(g.hp, hp0 - 666.0) and is_equal_approx(g.ghost_dmg, gd))
+	g.phase = 1
+	g.state = EnemyDeath.S_FLY
+	g._picker(0.016)
+	_check("  the next pick wakes him (state 14)", g.state == EnemyDeath.S_WAKE)
+	var g2 := _make(tg, false, false)
+	g2.receive_hit(10.0, 0x80000)
+	_check("flag 0x80000 sets the wake latch once; a second such hit is ignored", g2.wake and g2.receive_hit(10.0, 0x80000) == 0.0)
+	g2.queue_free()
+	g.queue_free()
+	# ---- home room hit gate
+	var h := _make(tg)
+	h.room_at = func(p: Vector2) -> int: return 1 if p.x < 1000.0 else 2
+	h.home_room = 1
+	var outsider := _stub(Vector2(1500, 480))
+	var insider := _stub(Vector2(500, 480))
+	_check("bounded: a hit from a player outside the home room is refused", not h.hittable_by(outsider) and h.hittable_by(insider))
+	h.bounded = false
+	_check("  ghost phase: everyone can hit", h.hittable_by(outsider))
+	h.queue_free()
+	outsider.queue_free()
+	insider.queue_free()
+	# ---- S4 side point
+	m.state = EnemyDeath.S_DANMAKU
+	m.sub = 1
+	m.position = Vector2(600, 400)
+	m.facing = -1
+	tg.position = Vector2(300, 480)   # in front (left)
+	m._pick_target()
+	m._s_danmaku(0.016)
+	_check("S4 facing left: side point = (min(x + 80, R - 80), B - 48)", m.store_pt.is_equal_approx(Vector2(680, 652)), str(m.store_pt))
+	m.state = EnemyDeath.S_DANMAKU
+	m.sub = 1
+	m.facing = 1
+	tg.position = Vector2(900, 480)
+	m._s_danmaku(0.016)
+	_check("S4 facing right: side point = (max(x - 80, L + 64), B - 48)", m.store_pt.is_equal_approx(Vector2(520, 652)), str(m.store_pt))
+	m.position = Vector2(1090, 400)
+	m.state = EnemyDeath.S_DANMAKU
+	m.sub = 1
+	m.facing = -1
+	tg.position = Vector2(300, 480)
+	m._s_danmaku(0.016)
+	_check("  clamped at R - 80", is_equal_approx(m.store_pt.x, 1020.0), str(m.store_pt))
+	# ---- S5 pairs
+	shots.clear()
+	m.store_pt = Vector2(600, 480)
+	for n in 3: m._ground_pair(n)
+	var okv := shots.size() == 6
+	var delays := []
+	for s in shots:
+		delays.append(s.delay)
+	var want := []
+	for n in 3:
+		for sg in [1.0, -1.0]:
+			want.append(Vector2(600.0 + sg * (64.0 + 32.0 * n), 684.0 - (24.0 + 32.0 * n)))
+	var pos_ok := true
+	for i in 6:
+		if not shots[i].position.is_equal_approx(want[i]): pos_ok = false
+	_check("S5: 6 ground scythes at (X +- (64 + 32 n), Y - (24 + 32 n)) (bounded Y = B - 16)", okv and pos_ok, str(shots.map(func(s): return s.position)))
+	_check("  delays 0 / 0.4 / 0.8 (x2), aim (Q.x, B - 16)", is_equal_approx(delays[0], 0.0) and is_equal_approx(delays[2], 0.4) and is_equal_approx(delays[4], 0.8) and shots[0].aim.is_equal_approx(Vector2(600, 684)), str(delays))
+	_check("  ground scythe is NOT breakable (rule 9) and flags 0x40000021", not shots[0].has_method("take_player_hit") and shots[0].flags == 0x40000021)
+	for s in shots: s.queue_free()
+	shots.clear()
+	# ---- ground scythe sprite sense (P5-3): aimed right -> exe angle +pi/2 -> Godot rotation -pi/2
+	var gr := DeathGroundScythe.new()
+	gr.position = Vector2(300, 300)
+	gr.aim = Vector2(900, 300)
+	gr.boss = m
+	gr.target = tg
+	root.add_child(gr)
+	await _frames(3)
+	_check("ground scythe aimed right has rotation -pi/2", is_instance_valid(gr) and absf(gr.part.rotation + PI / 2.0) < 0.01, str(gr.part.rotation if is_instance_valid(gr) else "-"))
+	# RE pass 7: +0xc1 = 1 -> the frame box is registered as a quad turned with the sprite (a quarter turn swaps the box's width and height)
+	if is_instance_valid(gr):
+		gr.part.show_frame(22)   # kama2, the held frame with the blade box
+	var gfb: Array = HitCheck.frame_boxes(gr.part.sprite_frames, gr.part.animation, gr.part.frame).map(func(fb) -> Rect2: return SpriteFlip.box(fb, gr.position, gr.flipped, 0.0)) if is_instance_valid(gr) else []
+	var grr: Array = gr.hit_rects() if is_instance_valid(gr) else []
+	var g_ok := gfb.size() > 0 and grr.size() == gfb.size() and absf(grr[0].size.x - gfb[0].size.y) < 0.01 and absf(grr[0].size.y - gfb[0].size.x) < 0.01
+	_check("  ground scythe box rotates with the sprite (quad, exact hits_rect)", g_ok and gr.hits_rect(grr[0].grow(-0.5)) and not gr.hits_rect(Rect2(gr.position + Vector2(500, 500), Vector2(4, 4))), "%s %s" % [gfb, grr])
+	gr.queue_free()
+	# RE pass 7: shared scythe spin: exe angle += w (unflipped), Godot rotation = -angle -> decreasing
+	var sp := DeathScythe.make(2, Vector2(300, 300), Vector2.RIGHT, false, 10.0, m)
+	root.add_child(sp)
+	await _frames(90)
+	_check("  shared scythe (unflipped) spins counter-clockwise: rotation < 0", is_instance_valid(sp) and sp.part.rotation < 0.0, str(sp.part.rotation if is_instance_valid(sp) else "-"))
+	if is_instance_valid(sp): sp.queue_free()
+	# RE pass 7: wisp ribbon offsets 0x823d7ff0: half width 4, inner points (d_in + d_out) x 0.5 (not renormalised)
+	var ro: Array = DeathFx.ribbon_offsets([Vector2(0, 0), Vector2(0, 10), Vector2(10, 10)])
+	_check("  wisp ribbon: end offsets 4 px, a right-angle joint 4 x 0.7071", absf(ro[1][0].length() - 4.0) < 0.001 and absf(ro[1][2].length() - 4.0) < 0.001 and absf(ro[1][1].length() - 4.0 * sqrt(0.5)) < 0.001 and ro[1][0].is_equal_approx(Vector2(-4, 0)), str(ro[1]))
+	# ---- ground scythe timeline
+	var gs := DeathGroundScythe.new()
+	gs.position = Vector2(300, 300)
+	gs.aim = Vector2(900, 300)
+	gs.boss = m
+	gs.target = tg
+	root.add_child(gs)
+	var f := 0
+	var t3 := -1
+	var t4 := -1
+	var sp_max := 0.0
+	while is_instance_valid(gs) and f < 900:
+		await physics_frame
+		f += 1
+		if not is_instance_valid(gs): break
+		if gs.state == 3 and t3 < 0: t3 = f
+		if gs.state == 4 and t4 < 0: t4 = f
+		sp_max = maxf(sp_max, gs.speed)
+	_check("ground scythe: waits 2.8 s after its appear anim, then speeds up (2 + 6 per 0.02 s, cap 512)", t3 > 0 and (t3 / 60.0) > 3.0 and (t3 / 60.0) < 3.8 and is_equal_approx(sp_max, 512.0), "t3 %.2f s max %s" % [t3 / 60.0, sp_max])
+	_check("  homing ends 5.0 s after it starts (state 4), then it is removed", t4 > 0 and absf((t4 - t3) / 60.0 - 5.0) < 0.1 and not is_instance_valid(gs), "t4-t3 %.2f" % ((t4 - t3) / 60.0))
+	# ---- S8 slam
+	m.queue_free()
+	await _frames(1)
+	m = _make(tg)
+	await _frames(2)
+	tg.position = Vector2(700, 640)
+	m.position = Vector2(600, 600)
+	m.facing = 1
+	m.state = EnemyDeath.S_OOGAMA
+	m.sub = 5
+	m.vel = Vector2(100, 0)
+	m.store_pt = Vector2(700, 600)   # 100 px away: charge continues
+	m._s_oogama(0.016)
+	_check("S8 charge: no slam while |Q.x - x| >= 54; v.x += 240 dt", m.sub == 5 and not m.slam_on and m.vel.x > 100.0, "sub %d v %s" % [m.sub, m.vel])
+	m.store_pt = Vector2(640, 600)   # 40 px: slam
+	m._s_oogama(0.016)
+	_check("S8 slam within 54 px: sub 6, slam region on, crescent made", m.sub == 6 and m.slam_on and m.slam_pt.is_equal_approx(m.position))
+	var cre = null
+	for c in root.get_children():
+		if c is DeathCrescent: cre = c
+	_check("  crescent object exists, no box (N/A)", cre != null and not cre.has_method("hit_rects"))
+	var rect := Rect2(m.slam_pt + Vector2(40, -24), Vector2(8, 39))
+	var dmg_on := m.contact_damage(Rect2(m.slam_pt + Vector2(50, -40), Vector2(8, 39)), 0.0, 0.0, 100.0)
+	m.slam_on = false
+	var dmg_off := m.contact_damage(Rect2(m.slam_pt + Vector2(50, -40), Vector2(8, 39)), 0.0, 0.0, 100.0)
+	_check("slam circle r 58 hurts only while sub 6 (region flag 0x40000021)", dmg_on > 0.0 and dmg_off == 0.0, "%s %s" % [dmg_on, dmg_off])
+	var f0 := 0
+	while is_instance_valid(cre) and f0 < 40:
+		await physics_frame
+		f0 += 1
+	_check("crescent lives 0.18 s (11 frames)", not is_instance_valid(cre) and f0 >= 10 and f0 <= 13, str(f0))
+	# ---- S9 heading
+	shots.clear()
+	m.position = Vector2(300, 600)
+	m.counter = 0
+	m._sweep_scythe(true)
+	var sc: DeathScythe = shots[0]
+	var mid := (m._L() + m._R()) * 0.5
+	var a := 2.0 * mid - 300.0
+	var want_h := Vector2(a - 300.0, (m._B() - 24.0) - 600.0).normalized()
+	_check("S9 going right, x < M: aims at (M + x - (L + 64), B - 24) (first half mirror rule)", sc.heading.is_equal_approx(want_h) or sc.heading.is_equal_approx(Vector2(mid + 300.0 - (m._L() + 64.0) - 300.0, (m._B() - 24.0) - 600.0).normalized()), str(sc.heading))
+	_check("  kind 4 scythe: breakable YES (take_player_hit), flags 0x40000029, power ATK x 0.75", sc.kind == 4 and sc.has_method("take_player_hit") and sc.flags == 0x40000029 and is_equal_approx(sc.atk, m.atk * 0.75))
+	# ---- shared scythe: breakable, passes walls, timeline
+	var s2 := DeathScythe.make(2, Vector2(300, 300), Vector2.RIGHT, false, 30.0, m)
+	root.add_child(s2)
+	await _frames(40)
+	_check("shared scythe: appear anim over -> harmful, hurt rect exists", s2.state >= 1 and s2.hurt_rect().size.x > 0.0)
+	var hr := s2.hurt_rect()
+	s2.take_player_hit(10.0, 0, Vector2.ZERO)
+	_check("  a player hit pops it (rule 9)", s2.dead)
+	await _frames(2)
+	var s3 := DeathScythe.make(2, Vector2(300, 300), Vector2.RIGHT, false, 30.0, m)
+	root.add_child(s3)
+	var fr := 0
+	var tw := -1
+	var tf2 := -1
+	while is_instance_valid(s3) and fr < 1100:
+		await physics_frame
+		fr += 1
+		if is_instance_valid(s3):
+			if s3.state == 2 and tw < 0: tw = fr
+			if s3.state == 3 and tf2 < 0: tf2 = fr
+	_check("  kind 2: waits 1.0 s spinning, flies 10 s at 96 px/s, then vanishes", tw > 0 and tf2 > 0 and absf((tf2 - tw) / 60.0 - 10.0) < 0.2 and not is_instance_valid(s3), "wait->fly at %.2f s, fly %.2f s" % [tw / 60.0, (tf2 - tw) / 60.0])
+	# ---- ghost
+	var gh := DeathGhost.new()
+	gh.centre = Vector2(500, 300)
+	gh.angle = 0.0
+	gh.boss = m
+	root.add_child(gh)
+	await _frames(40)
+	_check("ghost: no hit region during the fade-in, none breakable", gh.hit_rects().is_empty() and not gh.has_method("take_player_hit"))
+	await _frames(110)
+	_check("  orbit (state 2): four quads, flags 0x40001001", gh.state == 2 and gh.hit_rects().size() == 4 and gh.flags == 0x40001001, "state %d" % gh.state)
+	_check("  skull stays at its Load offset (a0 = 0: straight above), full scale", gh.skull.position.is_equal_approx(Vector2(500, 252)) and is_equal_approx(gh.skull_scale, 1.0), str(gh.skull.position))
+	var q0: PackedVector2Array = gh.hit_rects()[0].pts
+	var phi0: float = gh.angle + PI + gh.tail * 0.5   # side 0: the quads start half a ribbon on
+	_check("  hit quads on (-cos phi, sin phi) from a + pi + tail / 2", q0[0].distance_to(gh.centre + Vector2(-cos(phi0), sin(phi0)) * q0[0].distance_to(gh.centre)) < 0.01)
+	# P5: ribbon UV per side, state-3 row factor (0x823d46c8 / 0x821d4808, 0x824adc38)
+	_check("  ribbon side 0: row 0 v = 1, row 8 v = 0, inner u 0 / outer u 1", gh.row_v(0) == 1.0 and gh.row_v(8) == 0.0 and gh.row_u(false) == 0.0 and gh.row_u(true) == 1.0)
+	gh.side = true
+	_check("  ribbon side 1: row 0 v = 0, inner u = 1, outer u = 0", gh.row_v(0) == 0.0 and gh.row_u(false) == 1.0 and gh.row_u(true) == 0.0)
+	gh.side = false
+	var qa0 := gh.quad_alpha(4)
+	gh.state = 3
+	gh.t = 0.75
+	_check("  state 3 at t = 0.75 s: quad alpha is half (x 0.5, truncated)", absi(gh.quad_alpha(4) - qa0 / 2) <= 1 and gh.quad_alpha(4) < qa0, "%d -> %d" % [qa0, gh.quad_alpha(4)])
+	gh.t = 1.5
+	_check("  state 3 end: quad alpha 0", gh.quad_alpha(4) == 0)
+	gh.state = 2
+	gh.t = 0.0
+	await _frames(100)
+	_check("  skull faded out and hidden after 3 s", not gh.skull.visible, str(gh.clock))
+	gh.queue_free()
+	# ---- boxes
+	m.set_arena(Rect2(100, 150, 1000, 550))
+	m.active = false   # no Think: the frames below are set by hand
+	m.position = Vector2(600, 400)
+	m.facing = 1
+	m.contact_on = true
+	m.slam_on = false
+	m.spr.play("a000")
+	m.spr.frame = 2
+	var bs: Array = m.boxes()
+	var b0: Rect2 = bs[0]
+	var b1: Rect2 = bs[1]
+	var pr0 := Rect2(b0.position + b0.size * 0.5 - Vector2(2, 2), Vector2(4, 4))
+	var d0 := m.contact_damage(pr0, 0.0, 0.0, 100.0)
+	var cf0: int = m._cf
+	var pr1 := Rect2(b1.position + b1.size * 0.5 - Vector2(1, 1), Vector2(2, 2))
+	var d1 := m.contact_damage(pr1, 0.0, 0.0, 100.0)
+	_check("boxes: 2+ boxes -> box 0 = 0x40001009 (hurt + dark contact), box 1 = 0x40000021 (blade)", d0 > 0.0 and cf0 == 0x40001009 and d1 > 0.0 and m._cf == 0x40000021 and m.hurt_boxes().size() == 1, "%x %x" % [cf0, m._cf])
+	m.spr.play(m.ensure_frame_anim(99))
+	await _frames(1)
+	var one: Array = m.boxes()
+	var pr2 := Rect2(one[0].position + one[0].size * 0.5 - Vector2(2, 2), Vector2(4, 4))
+	m.contact_damage(pr2, 0.0, 0.0, 100.0)
+	_check("  1-box frame -> 0x40001029", one.size() == 1 and m._cf == 0x40001029, "%x" % m._cf)
+	m.contact_on = false
+	m.spr.play("a000")
+	m.spr.frame = 2
+	_check("  ghost phase (+0x1d0 = 0): still hittable, no contact damage", m.hurt_boxes().size() == 1 and m.contact_damage(pr0, 0.0, 0.0, 100.0) == 0.0)
+	m.contact_on = true
+	m.active = true
+	# ---- death timeline
+	m.queue_free()
+	await _frames(1)
+	m = _make(tg)
+	await _frames(3)
+	m.position = Vector2(600, 400)
+	m.hp = 1.0
+	m.kill()
+	var df := 0
+	var dis_at := -1
+	var scy_hidden := -1
+	var finished_at := -1
+	var th_rot := 0.0
+	var mir_ok := false
+	while not m.removed and df < 1100:
+		await physics_frame
+		df += 1
+		if df == 20: th_rot = m.f_scythe.rotation
+		if dis_at > 0 and df == dis_at + 3: mir_ok = m.fx.dis_mirror and m.fx.wisp_flip and m.fx.wisps.size() > 0
+		if m.sub == 4 and dis_at < 0: dis_at = df
+		if m.finished and finished_at < 0: finished_at = df
+	_check("death: ~13 s from the kill (2 s + landing, 1 s cross-fade, 5 s dissolve, 5 s scythe fade)", m.removed and df / 60.0 > 12.9 and df / 60.0 < 14.5, "%.2f s" % (df / 60.0))
+	_check("  thrown scythe facing right (f = 1): exe angle > 0 (counter-clockwise) -> Godot rotation < 0", th_rot < 0.0, str(th_rot))
+	_check("  facing right: dissolve image mirrored and wisp u swapped (flip mode 2)", mir_ok)
+	_check("  boss clear byte +0x1d3 set after the 5 s dissolve", finished_at > 0 and absf((finished_at - dis_at) / 60.0 - 5.0) < 0.2, "%.2f s" % ((finished_at - dis_at) / 60.0))
+	# ---- RE pass 3
+	var r3 := _make(tg)
+	await _frames(2)
+	r3.active = false
+	r3.vel = Vector2(50, 0)
+	r3.state = EnemyDeath.S_TURN
+	r3.sub = 0
+	r3.t = 0.0
+	r3.saved_v = r3.vel
+	r3._s_turn(0.016)
+	r3._s_turn(0.016)
+	_check("S3 holds v (no ease over the turn)", r3.vel.is_equal_approx(Vector2(50, 0)))
+	r3.position = Vector2(600, 900)
+	r3.vel = Vector2(0, 50)
+	r3.state = EnemyDeath.S_FLY
+	r3._limit(0.016)
+	_check("clamp: bounded y <= B - 24 = 676, the axis velocity is lost", is_equal_approx(r3.position.y, 676.0) and r3.vel.y == 0.0, str(r3.position))
+	r3.vel = Vector2(500, -500)
+	r3._limit(0.0)
+	_check("  cap 160 per axis (240 in S8, none in S7)", r3.vel.is_equal_approx(Vector2(160, -160)))
+	r3.state = EnemyDeath.S_OOGAMA
+	r3.vel = Vector2(500, 0)
+	r3._limit(0.0)
+	_check("  S8 cap 240", is_equal_approx(r3.vel.x, 240.0))
+	r3.state = EnemyDeath.S_TATEGIRI
+	r3.vel = Vector2(500, 0)
+	r3._limit(0.0)
+	_check("  S7 no cap", is_equal_approx(r3.vel.x, 500.0))
+	r3.state = EnemyDeath.S_FLY
+	r3.position = Vector2(600, 400)
+	r3.facing = 1
+	r3.vel = Vector2.ZERO
+	tg.position = Vector2(200, 480)
+	r3.wander = Vector2.ZERO
+	r3._pick_target()
+	r3._steer(0.016)
+	_check("steering: aim left of him with f = right -> state 3 (turn) at once", r3.state == EnemyDeath.S_TURN and r3.wander.x < 0.0, "wander %s" % r3.wander)
+	r3.state = EnemyDeath.S_FLY
+	r3.facing = -1
+	r3.fvec = Vector2.LEFT
+	r3.vel = Vector2.ZERO
+	r3.wander = Vector2.ZERO
+	tg.position = Vector2(900, 480)
+	r3._steer(0.016)
+	_check("  the wander x is negated when the target is left of him (far side)", r3.wander.x < 0.0 or r3.state == EnemyDeath.S_TURN)
+	var ys_ok := true
+	r3.facing = 1
+	r3.position = Vector2(600, 400)
+	shots.clear()
+	for i in 60:
+		r3._stream_scythe()
+	for sc2 in shots:
+		var dy: float = sc2.position.y - 400.0
+		if dy > 0.0 or dy < -48.0: ys_ok = false
+	_check("S4 / S12 kind-2 spawn y = -rand(0, 48)", ys_ok and shots.size() == 60)
+	for sc2 in shots: sc2.queue_free()
+	r3.position = Vector2(600, 400)
+	r3.store_pt = Vector2.ZERO
+	r3.state = EnemyDeath.S_REPOS
+	r3.sub = 0
+	tg.position = Vector2(650, 480)
+	r3._s_repos(0.016)
+	_check("S13: Q is one of M + (+-200, +-200) kept inside 200 < x < W - 200, 200 < y < H - 200", r3.sub == 2 and r3.store_pt.x > 200.0 and r3.store_pt.x < 1000.0 and r3.store_pt.y > 200.0 and r3.store_pt.y < 600.0, str(r3.store_pt))
+	r3.state = EnemyDeath.S_WAKE
+	r3.sub = 0
+	r3.home_pt = Vector2(700, 300)
+	r3._s_wake(0.016)
+	_check("S14: Q = home - (48, 48)", r3.store_pt.is_equal_approx(Vector2(652, 252)) and r3.sub == 1)
+	r3.position = Vector2(652, 260)
+	r3.vel = Vector2.ZERO
+	r3.facing = 1
+	r3.bounded = false
+	for i in 140:
+		r3._s_wake(0.016)
+		if r3.state != EnemyDeath.S_WAKE: break
+	_check("  ends bounded = 1, contact on, phase 0 timer 0, state 1", r3.bounded and r3.contact_on and r3.state == EnemyDeath.S_FLY and r3.phase == 0 and r3.vel == Vector2.ZERO)
+	r3.contact_on = true
+	r3.state = EnemyDeath.S_GHOST
+	r3.sub = 0
+	r3._s_ghost(0.016)
+	r3._s_ghost(0.25)
+	_check("S11: alpha timer starts at 0 (blinks in), contact off, caps at 0.5", r3.ghost_alpha_t > 0.2 and not r3.contact_on)
+	r3._s_ghost(1.0)
+	_check("  alpha = timer capped at 0.5", is_equal_approx(r3.modulate.a, 0.5))
+	var gp := DeathGhost.new()
+	gp.centre = Vector2.ZERO
+	_check("ghost angle 0 is straight above, clockwise on screen", gp._pt(0.0, 48.0).is_equal_approx(Vector2(0, -48)) and gp._pt(PI / 2.0, 48.0).is_equal_approx(Vector2(48, 0)))
+	gp.free()
+	r3.queue_free()
+	# ---- effects free themselves with the owner
+	var m2 := _make(tg)
+	await _frames(2)
+	shots.clear()
+	m2._make_scythe(2, Vector2(300, 300), Vector2.RIGHT, false)
+	m2._make_scythe(3, Vector2(300, 300), Vector2.RIGHT, false, 0.5, tg, 0.5)
+	m2.store_pt = Vector2(600, 480)
+	m2._ground_pair(0)
+	m2._trio()
+	var cre2 := DeathCrescent.make(Vector2(500, 500), true)
+	root.add_child(cre2)
+	m2.fx.add_wisp(Vector2(0, 0), 1.0, 0.1)
+	await _frames(3)
+	var n_alive := shots.filter(func(s): return is_instance_valid(s)).size()
+	m2.queue_free()
+	await _frames(20)
+	var left := shots.filter(func(s): return is_instance_valid(s)).size()
+	_check("owner removed: scythes, ground scythes, ghosts, crescent and wisps all free themselves", n_alive >= 6 and left == 0 and not is_instance_valid(cre2), "%d -> %d %s" % [n_alive, left, shots.filter(func(s): return is_instance_valid(s)).map(func(s): return s.get_script().resource_path.get_file())])
+	print("---- ", fails, " failures")
+	quit(1 if fails > 0 else 0)

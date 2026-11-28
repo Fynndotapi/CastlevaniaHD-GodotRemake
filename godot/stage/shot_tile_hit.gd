@@ -1,0 +1,88 @@
+## Element tile-hit effect of the shell's tile contact (`0x82482d38`, DLC_ENEMIES.md "Tile-hit effect byte", SO-P6-3). Called when a shot with the tile-hit byte (+0x15b)
+## has a passed tile contact: element group from the flags (fire 0x100 wins over ice 0x200, lightning 0x400, physical 0x20 / 0x40 / 0x80); once-only / done bytes
+## (+0x15c / +0x15d) are the shot's `once` / `done` arguments (a Dictionary with keys once, done; missing keys = false).
+## Fire: SE 0x17b + a burst emitter (radius 7, 0.3 s, 2 p_com00 anim-0 objects, v (0, -rand(1, 5)), accel (0, -rand(100, 300)), layer 5).
+## Ice: SE 0x17c + p_com00 anim 0x0e; lightning: SE 0x17a + anim 0x0f; physical only: SE 0x2a + anim 0x3f. Hit object: rotation rand(0, pi/2), scale 0.5 with any physical bit.
+class_name ShotTileHit extends RefCounted
+
+const FIRE := 0x100
+const ICE := 0x200
+const LIGHTNING := 0x400
+const PHYSICAL := 0xe0
+
+## The effect plan for `flags`: {group, se, anim} or an empty dict (no element group).
+static func plan(flags: int) -> Dictionary:
+	if flags & FIRE:
+		return {"group": "fire", "se": 0x17b, "anim": 0}
+	if flags & ICE:
+		return {"group": "ice", "se": 0x17c, "anim": 0x0e}
+	if flags & LIGHTNING:
+		return {"group": "lightning", "se": 0x17a, "anim": 0x0f}
+	if flags & PHYSICAL:
+		return {"group": "physical", "se": 0x2a, "anim": 0x3f}
+	return {}
+
+## One p_com00 effect object (hit spark or fire puff): plays its anim once, frees itself at the end; `accel` is added to the velocity every frame.
+class Puff extends ArtSparkle:
+	var accel := Vector2.ZERO
+	var scl := 1.0
+	var vel := Vector2.ZERO
+	func _ready() -> void:
+		super._ready()
+		if part.pivot != null:
+			part.pivot.scale = Vector2(scl, scl)
+	func _update(dt: float) -> void:
+		vel += accel * dt
+		position += vel * dt
+		super._update(dt)
+
+## The burst emitter: first object at once, the next every duration / (count - 1), positions uniform in a disc of `radius`.
+class Emitter extends Node2D:
+	var radius := 7.0
+	var duration := 0.3
+	var count := 2
+	var made := 0
+	var t := 0.0
+	var dead := false
+	func _ready() -> void:
+		_spawn.call_deferred()   # the first object at once (the parent is still busy adding this node)
+	func _spawn() -> void:
+		made += 1
+		var a := randf() * TAU
+		var p := Puff.new()
+		p.setup_cast(1, Callable(), Vector2(cos(a), sin(a)) * sqrt(randf() * radius * radius))
+		p.anim = 0
+		p.vel = Vector2(0.0, -randf_range(1.0, 5.0))
+		p.accel = Vector2(0.0, -randf_range(100.0, 300.0))
+		p.position += position
+		get_parent().add_child(p)
+	func _physics_process(dt: float) -> void:
+		t += dt
+		while made < count and t >= duration / float(maxi(count - 1, 1)) * float(made):
+			_spawn()
+		if made >= count:
+			dead = true
+			queue_free()
+
+## Spawns the effect at `pos` under `parent`. `state` = {once: bool, done: bool} of the shot (updated: done = true after an effect). Returns the plan used ({} = nothing).
+static func spawn(parent: Node, pos: Vector2, flags: int, state: Dictionary = {}) -> Dictionary:
+	if state.get("once", false) and state.get("done", false):
+		return {}
+	var pl := plan(flags)
+	if pl.is_empty() or parent == null:
+		return {}
+	state["done"] = true
+	SePlayer.play(pl.se, pos)
+	if pl.group == "fire":
+		var e := Emitter.new()
+		e.position = pos
+		parent.add_child(e)
+	else:
+		var p := Puff.new()
+		p.setup_cast(1, Callable(), pos)
+		p.anim = pl.anim
+		if flags & PHYSICAL:
+			p.scl = 0.5
+		p.start_rot = -randf_range(0.0, PI / 2.0)
+		parent.add_child(p)
+	return pl

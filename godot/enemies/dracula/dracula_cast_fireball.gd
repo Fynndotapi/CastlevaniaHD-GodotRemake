@@ -1,0 +1,99 @@
+# Dracula form 2 cast fireball (ctor 0x824baec8, vtable 0x821eb290, update 0x824bb1a0, tile hit 0x824bb568; docs/enemies/x1dr01.md "Shots"; also form 3 S9) and its flame
+# chain (Final Guard's flame pillar chain 0x824c99b0 = FinalGuardShot). At P + (30 d, 0), direction (+-1, 1) (not normalized; (0, 1) from form 3), speed 200, +100 px/s^2,
+# SE_EN_EVIL_MAHO_1SHOT, a flame blob every update; a tile contact bursts it, snaps the point to the floor (64 px ray) and starts the chain there (type 0 left / 2 right).
+# Power ATK x 1.25. Rule 9: NOT breakable (flags 0xd-row | 0x100, no bit 8). Sprite: p_x1dr01 anim 13 looped, additive (CONFIRMED, pass 4). INFERRED: the burst objects
+# 0x824bbae8: pass 7 B read them = 5 p_com00 smoke puffs (smoke_puff).
+class_name DraculaCastFireball extends Node2D
+
+const ANIM := 13   # pass 4: Load 0x824baff8 adds p_x1dr01 anim 13 (frames 71..78, 2 ticks) looped, additive (layer 5)
+const SPEED0 := 200.0
+const ACCEL := 100.0
+const SE_SHOT := "SE_EN_EVIL_MAHO_1SHOT"
+
+var boss: Node = null
+var kind := 2                      # 2 right / 0 left (the chain type)
+var dirv := Vector2(1, 1)
+var atk := 0.0
+var flags := 0x40000102
+var harmful := true
+var dead := false
+var speed := SPEED0
+var is_solid: Callable = Callable()
+var spawn_shot: Callable = Callable()
+var spr: AnimatedSprite2D = null
+
+func _ready() -> void:
+	z_index = DrawOrder.FRONT
+	spr = AnimatedSprite2D.new()
+	spr.sprite_frames = DraculaFx.frames2()
+	spr.material = DraculaFx.mat2_add()
+	spr.centered = false
+	spr.frame_changed.connect(_place)
+	add_child(spr)
+	var an := "a%03d" % ANIM
+	if spr.sprite_frames.has_animation(an):
+		spr.sprite_frames.set_animation_loop(an, true)
+		spr.play(an)
+	_place()
+	SePlayer.play_cue(SE_SHOT, position)
+
+func _place() -> void:
+	if spr != null and spr.sprite_frames.has_animation(spr.animation):
+		var o: Vector2 = spr.sprite_frames.get_meta("offsets")[spr.animation][spr.frame]
+		SpriteFlip.place(spr, o, kind == 2)
+
+func hit_rects() -> Array:
+	return [] if dead else [Rect2(position - Vector2(6, 6), Vector2(12, 12))]
+
+func _solid(p: Vector2) -> bool:
+	return is_solid.is_valid() and bool(is_solid.call(p))
+
+func _physics_process(delta: float) -> void:
+	var dt := minf(delta, Player.DT_MAX)
+	if dead:
+		return
+	if boss == null or not is_instance_valid(boss) or boss.get("removed") == true:
+		dead = true
+		queue_free()
+		return
+	position += dirv * speed * dt
+	speed += ACCEL * dt
+	var p := get_parent()
+	if p != null:   # flame blob trail every update (radius 10, 0.1 s, 1 blob)
+		var a := randf() * TAU
+		var r := sqrt(randf()) * 10.0
+		FxBlob.spawn(p, position + Vector2(cos(a), sin(a)) * r, Vector2(randf_range(-1.0, 1.0), -randf_range(0.5, 2.0)), Vector2.ONE * randf_range(0.85, 0.95), Color(1.0, 0.8, 127.0 / 255.0), 0.4, 127.0)
+	if _solid(position):
+		_hit_tile()
+
+func _hit_tile() -> void:
+	dead = true
+	var p := get_parent()
+	var at := position
+	for i in 64:   # snap the point to the floor (64 px ray down)
+		if _solid(at + Vector2(0, i)):
+			at = at + Vector2(0, i)
+			break
+	if p != null:
+		FxBurst.start(p, position, 15.0, 0.3, 5, func(q: Vector2) -> void: DraculaCastFireball.smoke_puff(p, q))
+		var s := FinalGuardShot.make(at, kind, atk)
+		s.is_solid = is_solid
+		s.spawn_shot = spawn_shot
+		if spawn_shot.is_valid():
+			spawn_shot.call(s)
+		else:
+			p.add_child(s)
+	queue_free()
+
+# Burst object 0x8222dd18 via the emitter 0x824bb9e8 (RE pass 7 B): p_com00 ani_smoke02 (anim 0x21), life 0.5 s, scale s = frand(1.6, 2.0) -> s x 1.2, colour 0xccccccff
+# (grey 0.8, alpha fading over the life), velocity (sin a, -cos a) x frand(30, 70), a = frand(-pi/4, pi/4), rotation a.
+static func smoke_puff(parent: Node, at: Vector2) -> FxSprite:
+	var sc := randf_range(1.6, 2.0)
+	var n := FxSprite.smoke(parent, at, 0.5, sc, sc * 1.2, 0.0, 255)
+	if n == null:
+		return null
+	var a := randf_range(-PI / 4.0, PI / 4.0)
+	n.vel = Vector2(sin(a), -cos(a)) * randf_range(30.0, 70.0)
+	n.rotation = a
+	n.modulate = Color(0.8, 0.8, 0.8, 1.0)
+	return n

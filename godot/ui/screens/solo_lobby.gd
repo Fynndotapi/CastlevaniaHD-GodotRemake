@@ -1,0 +1,822 @@
+# Solo lobby (scene 3 of the root switcher; MENU_REFERENCE.md "Single Player lobby", "Change Characters", "Select a Chapter").
+# One MenuFrame with three modes: LOBBY (Change Characters, Select a Chapter, Main Menu, Shop, Start the Game), CHARS (character
+# list, Kills and Play Time on the left page; A opens the colour popup) and CHAPTERS (open chapters only, High Score / Best Time of
+# the shown difficulty; LB / RB Normal <-> Hard once Chapter 6 is cleared on Normal, LT / RT page). Choices live in the
+# SaveData.sel_* statics (original: menu record +0x931 / save +0xfc0..0xfc4); the colour is saved per character (B+0x32c8+id).
+# Main Menu opens the Grimoire (M3/05), Shop the Shop (M3/07). Characters without an M2 build are greyed. Card 1 and the colour popup show the
+# character's own portrait (g_faceNN, NN = id - 1) and idle sprite (CharacterDef). Gap: Y biography page not built.
+class_name SoloLobby extends MenuFrame
+signal start_game
+signal to_main_menu
+signal open_grimoire
+signal open_shop
+enum Mode { LOBBY, CHARS, CHAPTERS, BIO }
+# Level list (number, title, stage id, unlock rule, provenance of the inferred values): LevelDef resources in res://stage/levels/, read by LevelRegistry.
+const CHARACTERS := [   # id = character record id (DATA_TABLES.md), playable = Soma, Alucard (M2/06), Jonathan (M2/07), Shanoa (M2/09), Charlotte (M2/08), DLC Julius (M2/15), Richter (M2/16), Simon (M2/19) and Fuma (M2/20); the others with their M2 tasks
+	{"id": 1, "name": "Soma Cruz", "short": "Soma", "playable": true, "key": "Soma", "def": "res://characters/soma/soma.tres"},
+	{"id": 2, "name": "Alucard", "short": "Alucard", "playable": true, "key": "Alucard", "def": "res://characters/alucard/alucard.tres"},
+	{"id": 3, "name": "Jonathan Morris", "short": "Jonathan", "playable": true, "key": "Jonathan", "def": "res://characters/jonathan/jonathan.tres"},
+	{"id": 6, "name": "Shanoa", "short": "Shanoa", "playable": true, "key": "Shanoa", "def": "res://characters/shanoa/shanoa.tres"},
+	{"id": 7, "name": "Charlotte Aulin", "short": "Charlotte", "playable": true, "key": "Charlotte", "def": "res://characters/charlotte/charlotte.tres"},
+	# DLC Julius (M2/15): same placeholder as Richter (unlock rule / position open)
+	{"id": 4, "name": "Julius Belmont", "short": "Julius", "playable": true, "key": "Julius", "def": "res://characters/julius/julius.tres"},
+	# DLC Richter (M2/16): selectable once built; the DLC unlock rule and list position are open (roadmap "Questions for V"), placeholder: last row, always enabled
+	{"id": 5, "name": "Richter Belmont", "short": "Richter", "playable": true, "key": "Richter", "def": "res://characters/richter/richter.tres"},
+	# DLC Simon (M2/19): same placeholder as Richter (unlock rule / position open)
+	{"id": 10, "name": "Simon Belmont", "short": "Simon", "playable": true, "key": "Simon", "def": "res://characters/simon/simon.tres"},
+	# DLC Fuma (M2/20): same placeholder as Richter (unlock rule / position open)
+	{"id": 11, "name": "Getsu Fuma", "short": "Fuma", "playable": true, "key": "Fuma", "def": "res://characters/fuma/fuma.tres"},
+	# DLC Yoko (M2/18): same placeholder as Richter (unlock rule / position open)
+	{"id": 8, "name": "Yoko Belnades", "short": "Yoko", "playable": true, "key": "Yoko", "def": "res://characters/yoko/yoko.tres"},
+	# DLC Maria (M2/17): same placeholder as Richter (unlock rule / position open)
+	{"id": 9, "name": "Maria Renard", "short": "Maria", "playable": true, "key": "Maria", "def": "res://characters/maria/maria.tres"},
+]
+const COLOR_COUNT := 8
+# Select Character per-character data of the exe record (player_default.def / player_*.def): +0x10 float (feet y of the popup sprites),
+# +0x290 idle anim, +0x292 anim played once on the chosen colour, select voice code (VX_<code>_SELECT; ids >= 10 none), biography text index in category 7
+# (text_en.json; Fuma and Simon have their text in a DLC package that is not extracted: no biography text, open).
+const SEL_DATA := {
+	1: {"f10": 1, "idle": 0, "sel": 25, "voice": "SOM", "bio": 0}, 2: {"f10": -24, "idle": 47, "sel": 5, "voice": "ALC", "bio": 1},
+	3: {"f10": 1, "idle": 0, "sel": 19, "voice": "JON", "bio": 2}, 4: {"f10": 1, "idle": 0, "sel": 25, "voice": "JUL", "bio": 6},
+	5: {"f10": -24, "idle": 0, "sel": 38, "voice": "RIC", "bio": 5}, 6: {"f10": 1, "idle": 0, "sel": 17, "voice": "SHA", "bio": 4},
+	7: {"f10": 1, "idle": 0, "sel": 17, "voice": "CHA", "bio": 3}, 8: {"f10": 1, "idle": 0, "sel": 22, "voice": "YOK", "bio": 7},
+	9: {"f10": -22, "idle": 0, "sel": 38, "voice": "MAR", "bio": 8}, 10: {"f10": 1, "idle": 0, "sel": 0, "voice": "", "bio": -1},
+	11: {"f10": 1, "idle": 1, "sel": 0, "voice": "", "bio": -1},
+}
+const SELECT_UI := "res://assets/ui/opd_menu/p_ui_select0"   # anims 0 / 1 = A / B glyph, 4 = frame waku0, 5 / 6 = arrows
+const ARRAB := "res://assets/ui/fonts/arrab.fnt"
+const SE_COLOUR_MOVE := 2    # SE_SYS_CURSOL
+const SE_COLOUR_OK := 8      # SE_SYS_OK2
+const CHARS_ROW0_BOTTOM := 260.67
+const CHARS_PITCH := 120.0
+const CHARS_NAME_X := 362.67
+const CH_ROW0_BOTTOM := 334.67   # Select a Chapter (exe 0x824153b0, 720p): name bottoms 334.67 / 505.33, x 373.33, mlscv 35.47 px
+const CH_PITCH := 170.67
+const CH_X := 373.33
+const CH_ARRAB_TRACK := -1.6     # arrab tracking -100 (x 0.001 x 24 x 2/3)
+const CH_MAP_POS := Vector2(842.67, 266.67)
+const BIO_PITCH := 30.0      # 720p line pitch of the biography (1080p 45 at scale 1.5)
+const POPUP_RECT := Rect2(423.33, 275.33, 744, 276)   # col_card banner (1120 x 416 incl. shadow) at 0.664 = parchment 717 px wide, V's Xenia capture 2026-10-25 (x1.28 from a 1000 px shot)
+# Select Character (V capture 2026-10-25): left page = ui_charaF_L0 (banner "Select Character" + frame), three rows of name / Kills / Play Time,
+# scrollbar, down arrow; right page = ui_charaF_R0 corners + chara_SELNN art of the cursor row; A OK, B Back on the left page, Y Next on the right.
+const CHARS_LIST := Vector2(320, 210)
+const CHARS_ROW_H := 122.0
+const GLYPH_SCALE := 2.0 / 3.0   # popup A / B glyph frames drawn at their own 24 px size x 2/3 (f1 = 1.1 of the draw helper is not a scale)
+const CHARS_PIC_L := Vector2(309.33, 96.0)
+const CHARS_PIC_R := Vector2(778.67, 162.67)
+const SEL_ART := "chara_SEL%02d"   # NN = character id - 1
+const COLOR_WAIT := 1.0   # A on a colour waits 1.0 s before it is stored (0x82411980)
+const INK := Color(0.1, 0.07, 0.05)
+var mode := Mode.LOBBY
+var left := Control.new()
+var cmk_up: MenuMarker
+var cmk_down: MenuMarker
+var smk_up: MenuMarker
+var smk_down: MenuMarker
+var stats := Control.new()   # Select Character row stats (under the colour banner, like the list)
+var popup_open := false
+var popup_sel := 0
+var popup_wait := -1.0
+var color_char := 1
+var _msg: MenuPopup = null
+var arrab: Font = null
+var rt_test := -1   # tests: 1 = RT held, 0 = not held, -1 = read the pad
+var sel_sprite: AnimatedSprite2D = null   # the chosen colour sprite while its select anim plays
+var waku: AnimatedSprite2D = null
+var arrows: Array = [null, null]
+var glyphs: Array = [null, null]
+var bio_char := 1
+var _prev_mode := Mode.LOBBY   # mode we came from: the lobby start row follows it (exe 0x8243ce40; MN-solo-lobby-3)
+const ROW_X := 842.67
+const ROW_BOTTOMS := [297.33, 344.67, 392.0, 439.33, 534.0]   # text bottoms (exe y x 2/3); Start the Game after the separator
+const ROW_PITCH := 47.33
+const BASE_TO_CENTER := 13.3   # MenuList baseline = row centre + 0.35 x 38
+const CX := 550.67             # left page text centre
+var boss_icon: AnimatedSprite2D = null   # boss marker on the chapter map: ui_guid00 anim boss_bat (frames bat0-3)
+var face := TextureRect.new()
+var map := TextureRect.new()
+var banner := TextureRect.new()   # colour popup banner (under the popup text on `left`)
+var swatches: Array = []   # colour popup previews (Soma idle, palette k)
+var art: Array = []        # page overlay textures of the current mode (single_L0/R0, map1_l/r)
+var card := Control.new()  # card 1 = the chosen character (portrait + name, "V" = player marker)
+const ART_DIR := "res://assets/ui/menu/"
+const FACE := "res://assets/ui/menu/g_face%02d.png"   # portrait per character, NN = character id - 1
+const MAP_DIR := "res://assets/stage00/map00_00.png"   # chapter 1 map (parchment, red rooms)
+const GUID_DIR := "res://assets/ui/opd_menu/ui_guid00"
+# Boss-room marker per chapter: the stage record's u32 words 2 / 3 (exe table 0x821040f8 / stageNN_def.dat), a point on the 512 x 400 map picture, emitted by
+# tools/stagebgm.mjs / rebuild_assets.mjs into stage_bgm.json as `marker` (stages/00_00.md step 11, CONFIRMED data; the lobby draw point is CONFIRMED too (0x82415010: map + marker, ui_guid00 anim 0),
+# map point x 2/3 on the 720p map). Vector2.INF = no marker (no record / asset not rebuilt).
+static func boss_marker(chapter: int) -> Vector2:
+	return StageBgm.marker(LevelRegistry.stage_of(chapter))
+static var _map_tex := {}
+
+# Parchment map picture of a chapter (stage_id -> assets/stage<id>/map<id>.png, extracted from mapNN_MM.dds), null when missing.
+static func map_texture(chapter: int) -> Texture2D:
+	if LevelRegistry.stage_of(chapter) == "":
+		return null
+	if not _map_tex.has(chapter):
+		var id: String = LevelRegistry.stage_of(chapter)
+		var p := "res://assets/%s/map%s.png" % ["stage00" if id == "00_00" else "stage" + id, id]
+		_map_tex[chapter] = load(p) if ResourceLoader.exists(p) else null
+	return _map_tex[chapter]
+var grimoire: Grimoire = null
+var shop: Shop = null
+
+func _ready() -> void:
+	super()
+	if ResourceLoader.exists(ARRAB):
+		arrab = load(ARRAB)
+	if not bool(char_info(SaveData.sel_char).get("playable", false)):
+		SaveData.sel_char = SaveData.SOMA   # a remembered character that is not playable yet falls back to Soma
+	left.set_anchors_preset(Control.PRESET_FULL_RECT)
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.draw.connect(_draw_left)
+	cmk_up = MenuMarker.make(MenuMarker.UP, Vector2(512.67, 272), left)   # Select a Chapter markers (MN-select-character-7 / MN-shared-6)
+	cmk_down = MenuMarker.make(MenuMarker.DOWN, Vector2(512.67, 605.33), left)
+	stats.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats.draw.connect(_draw_stats)
+	smk_up = MenuMarker.make(MenuMarker.UP, Vector2(523.33, 195.33), stats)   # Select Character markers
+	smk_down = MenuMarker.make(MenuMarker.DOWN, Vector2(523.33, 595.33), stats)
+	root.add_child(stats)
+	_pic(banner, ART_DIR + "col_card.png", POPUP_RECT, root)
+	banner.visible = false
+	root.add_child(left)
+	card.position = Vector2(CARD_X, CARD_Y0)
+	card.size = CARD_SIZE
+	card.draw.connect(_draw_card)
+	root.add_child(card)
+	_pic(face, FACE % (SaveData.sel_char - 1), Rect2(CARD_X + 8, CARD_Y0 + 24, 60, 60), root)
+	_pic(map, MAP_DIR, Rect2(842, 270, 340, 266), root)
+	if FileAccess.file_exists(GUID_DIR + "/object.json"):
+		boss_icon = AnimatedSprite2D.new()
+		boss_icon.sprite_frames = OpdLoader.load_object(GUID_DIR)
+		boss_icon.material = OpdLoader.make_material(GUID_DIR)
+		var offs: Array = boss_icon.sprite_frames.get_meta("offsets")["a000"]
+		boss_icon.centered = false
+		boss_icon.offset = offs[0]
+		boss_icon.scale = Vector2(2.0 / 3.0, 2.0 / 3.0)   # own size x 2/3 (the 1.2 in f1 is not a scale)
+		boss_icon.position = map.position
+		boss_icon.visible = false
+		root.add_child(boss_icon)
+	list.confirmed.connect(_on_confirm)
+	list.tab.connect(_on_tab)
+	list.button.connect(_on_button)
+	back.connect(_on_back)
+	_enter(Mode.LOBBY)
+
+# ---- state
+static func chapter_rows(save: SaveData, hard: bool) -> Array:
+	var rows := []
+	for c in LevelRegistry.open_numbers(save, hard):
+		rows.append({"text": "Chapter %d" % c, "value": c, "hint": "Select the chapter you want to take on."})
+	return rows
+
+func _pic(t: TextureRect, path: String, r: Rect2, parent: Node) -> void:
+	if ResourceLoader.exists(path):
+		t.texture = load(path)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.position = r.position
+	t.size = r.size
+	parent.add_child(t)
+
+# page overlays for a mode (art drawn above the page paper, below the list)
+func _set_art(files: Array, at: Array = [], sc := PAGE_SCALE) -> void:
+	for a in art:
+		a.queue_free()
+	art.clear()
+	for k in files.size():
+		var path: String = ART_DIR + files[k] + ".png"
+		if files[k] == "" or not ResourceLoader.exists(path):
+			continue
+		var t := TextureRect.new()
+		t.texture = load(path)
+		t.position = at[k] if k < at.size() else (PAGE_L if k == 0 else PAGE_R)
+		t.scale = Vector2(sc, sc)
+		root.add_child(t)
+		root.move_child(t, list.get_index())
+		art.append(t)
+
+func _enter(m: Mode) -> void:
+	_prev_mode = mode
+	mode = m
+	list.text_x = 44.0   # per-mode list styling is reset here; the LOBBY layout sets its own (MN-solo-lobby-1)
+	list.text_scale = Vector2.ONE
+	list.tracking = 0.0
+	list.red_offset = Vector2.ZERO
+	list.pen_x = 28.0
+	list.pen_dy = 0.0
+	list.middle_scroll = false
+	list.wrap_fresh_only = false
+	list.check_page_se = true
+	list.scroll_up_row = 1
+	list.tab_se = MenuList.SE_PAGE
+	list.bone_y = 0.0
+	list.bone_len = -1.0
+	list.visible = true
+	legend_size = 30
+	map.visible = false
+	if boss_icon:
+		boss_icon.visible = false
+	list.row_h = 48.0
+	list.text_dy = 0.0
+	list.visible_rows = 9
+	list.position = Vector2(798, 99)
+	list.size = Vector2(420, 520)
+	list.font_size = 38
+	_set_art([])
+	match m:
+		Mode.LOBBY:
+			_enter_lobby()
+		Mode.CHARS:
+			_set_art(["ui_charaF_L0", "ui_charaF_R0"], [CHARS_PIC_L, CHARS_PIC_R], 2.0 / 3.0)   # +0x210 / +0x214 at (464, 144) / (1168, 244) (MN-shared-9 / -10)
+			# exe widgets 2..17 (MN-select-character-1): names x 362.67 bottoms 260.67 + 120 k, mlscv 0.8 (30.4 px), tracking -2.4, red copy, nib (356.67, bottom - 10)
+			list.row_h = CHARS_PITCH
+			list.position = Vector2(CHARS_NAME_X - list.text_x, CHARS_ROW0_BOTTOM - BASE_TO_CENTER - CHARS_PITCH * 0.5)
+			list.size = Vector2(417.33, 3 * CHARS_PITCH)
+			list.visible_rows = 3
+			list.text_scale = Vector2(0.8, 0.8)
+			list.tracking = -2.4
+			list.red_offset = Vector2(-0.67, -0.67)
+			list.pen_x = 356.67 - list.position.x
+			list.pen_dy = BASE_TO_CENTER - 10.0
+			list.bone_y = 213.33 - list.position.y   # skull scrollbar at (718, 213.33), 384 long
+			list.bone_len = 384.0
+			list.middle_scroll = true
+			list.wrap_fresh_only = true
+			list.check_page_se = false   # A opens the colour popup (no page turn): kind 4 only
+			_exe_hint_box()
+			_chars_buttons()
+			var rows := []
+			var sel := 0
+			for i in CHARACTERS.size():
+				var c: Dictionary = CHARACTERS[i]
+				rows.append({"text": c.name, "enabled": c.playable, "value": c.id, "hint": "Select a character to play as."})
+				if c.id == SaveData.sel_char:
+					sel = i
+			set_rows(rows)
+			list.index = sel
+			list.top = clampi(sel - 1, 0, maxi(rows.size() - 3, 0))   # exe init: top = clamp(cursor - 1, 0, count - 3)
+			list._place_pen()
+			_on_moved(sel)
+		Mode.CHAPTERS:
+			_set_art(["map1_l", "map1_r"])
+			# exe widgets 4..17 (MN-select-chapter-1): names x 373.33 bottoms 334.67 + 170.67 k, mlscv 35.47 px, tracking -2.4, red copy, nib (360, bottom - 12.67)
+			list.row_h = CH_PITCH
+			list.position = Vector2(CH_X - list.text_x, 272.0)
+			list.text_dy = CH_ROW0_BOTTOM - 272.0 - CH_PITCH * 0.5 - BASE_TO_CENTER
+			list.size = Vector2(384.0, 2 * CH_PITCH)
+			list.visible_rows = 2
+			list.text_scale = Vector2(0.9333, 0.9333)
+			list.tracking = -2.4
+			list.red_offset = Vector2(-0.67, -0.67)
+			list.pen_x = 360.0 - list.position.x
+			list.pen_dy = (CH_ROW0_BOTTOM - 12.67) - (272.0 + CH_PITCH * 0.5 + list.text_dy)
+			list.bone_y = 288.0 - list.position.y   # skull scrollbar at (695.33, 288), 320 long
+			list.bone_len = 320.0
+			list.middle_scroll = true
+			list.scroll_up_row = 0   # exe: up keeps the cursor on the top row, down on the bottom row while scrolling
+			list.wrap_fresh_only = true
+			list.tab_se = -1   # LB / RB: kind 2 only, played by _on_tab
+			_exe_hint_box()
+			legend_size = 25
+			set_buttons([["A", "OK", Vector2(412, 665.33)], ["B", "Back", Vector2(572, 665.33)]], "row_left")   # no "Difficulty" legend text in the exe
+			map.position = CH_MAP_POS
+			map.size = Vector2(512.0, 400.0) * (2.0 / 3.0)
+			_chapter_rows(SaveData.sel_chapter)
+	left.queue_redraw()
+
+# hint box of the exe pages: centre x 640, text bottom 58, 35.47 px
+func _exe_hint_box() -> void:
+	pass   # the frame hint style (MN-shared-5) is the same on every page
+
+# The LOBBY mode screen (art, rows, legend). Hook: the online lobby (LobbyScreen) overrides it and the hooks below.
+func _enter_lobby() -> void:
+	_set_art(["single_L0", "single_R0"])
+	# exe widgets 5..14: rows x 842.67, bottoms ROW_BOTTOMS, glyph scale 0.9 x 1.0, tracking -2.4, red copy (-0.67, -0.67), pen nib bottom - 11.33
+	list.row_h = ROW_PITCH
+	list.position = Vector2(ROW_X - list.text_x, ROW_BOTTOMS[0] - BASE_TO_CENTER - ROW_PITCH * 0.5)
+	list.size = Vector2(420, 520)
+	list.text_scale = Vector2(0.9, 1.0)
+	list.tracking = -2.4
+	list.red_offset = Vector2(-0.67, -0.67)
+	list.pen_x = 829.33 - list.position.x
+	list.pen_dy = BASE_TO_CENTER - 11.33
+	legend_size = 25
+	set_buttons([["A", "OK", Vector2(878.67, 646.67)], ["B", "Back", Vector2(1038.67, 646.67)]], "row_right")
+	_exe_hint_box()
+	set_rows([
+		{"text": "Change Characters", "hint": "Select a character to play as.", "id": "chars"},
+		{"text": "Select a Chapter", "hint": "Select a chapter to play.", "id": "chapters"},
+		{"text": "Main Menu", "hint": "Change equipment and game options.", "id": "grimoire"},
+		{"text": "Shop", "hint": "Purchase weapons, armor, and items.", "id": "shop"},
+		{"text": "Start the Game", "hint": "Begin playing the selected chapter.", "id": "start", "gap": ROW_BOTTOMS[4] - ROW_BOTTOMS[3] - ROW_PITCH, "confirm_se": MenuList.SE_START},
+	])
+	list.index = 1 if _prev_mode == Mode.CHAPTERS else 0   # MN-solo-lobby-3: back from Select a Chapter -> row 1, else row 0
+	list._place_pen()
+	_on_moved(list.index)
+
+func _lobby_confirm(i: int) -> void:
+	match list.rows[i].id:
+		"chars": _enter(Mode.CHARS)
+		"chapters": _enter(Mode.CHAPTERS)
+		"grimoire": _open_grimoire()
+		"shop": _open_shop()
+		"start": _start()
+
+func _lobby_back() -> void:
+	to_main_menu.emit()
+
+func _chapter_picked(ch: int) -> void:   # a chapter row confirmed in the CHAPTERS mode
+	SaveData.sel_chapter = ch
+	_enter(Mode.LOBBY)
+
+func _char_picked() -> void:   # the colour popup was confirmed (character and colour stored)
+	_enter(Mode.LOBBY)   # V (Xenia): picking a character returns to the Single Player menu
+
+# Left page text of the exe widgets 1..4 (720p; every text drawn at the native 38 px with scale = px / 38; y = text bottom used as the baseline)
+func lobby_left_items() -> Array:
+	var title := LevelRegistry.title_of(SaveData.sel_chapter)
+	var lines := title.split("
+")
+	var ty := 430.0 + (13.33 if lines.size() > 1 else 0.0)   # exe: y + 20 (1080p) with more than one line
+	var items := [
+		{"text": "Single Player", "y": 162.67, "scale": Vector2(1.3333, 1.3333), "tracking": -2.4},
+		{"text": GameText.difficulty(SaveData.sel_hard), "y": 328.0, "scale": Vector2(0.8, 0.8), "tracking": -1.2},
+		{"text": "Chapter %d" % SaveData.sel_chapter, "y": 361.33, "scale": Vector2(0.8, 0.8), "tracking": -2.4},
+	]
+	for k in lines.size():
+		items.append({"text": lines[k], "y": ty + 35.47 * k, "scale": Vector2(0.8, 0.9333), "tracking": -2.4})   # line step 35.47 = text height, INFERRED
+	return items
+
+func _draw_lobby_left(c: Control, f: Font) -> void:   # "Single Player" banner, difficulty, chapter label and title centred on the page scroll
+	for it in lobby_left_items():
+		MenuList.draw_text(c, f, Vector2(CX, it.y), it.text, 38, INK, it.scale, it.tracking, true)
+
+func _chapter_rows(select: int) -> void:
+	var rows := chapter_rows(SaveData.current(), SaveData.sel_hard)
+	set_rows(rows)
+	for i in rows.size():
+		if rows[i].value == select:
+			list.index = i
+			break
+	list.top = clampi(list.index, 0, maxi(rows.size() - list.visible_rows, 0))   # exe init: top = cursor (cursor - 1 when it is the last)
+	list._place_pen()
+	_on_moved(list.index)
+
+func _on_moved(i: int) -> void:
+	super(i)
+	if mode == Mode.CHARS and i < list.rows.size():
+		_sel_art(int(list.rows[i].value))
+	left.queue_redraw()
+	stats.queue_redraw()
+
+func _chars_buttons() -> void:   # A OK (436) and B Back (596) on the left page, Y Next on the right page; text bottom 658.67
+	legend_size = 25
+	set_buttons([["A", "OK", Vector2(412, 648.67)], ["B", "Back", Vector2(572, 648.67)], ["Y", "Next", Vector2(950, 648.67)]])
+
+func _sel_art(char_id: int) -> void:   # right-page artwork of the cursor character (third overlay of the CHARS mode)
+	var path: String = ART_DIR + SEL_ART % (char_id - 1) + ".png"
+	if art.size() < 2 or not ResourceLoader.exists(path):
+		return
+	if art.size() < 3:
+		var t := TextureRect.new()
+		t.position = CHARS_PIC_R   # the character art: top-left (1168, 244) own size, above ui_charaF_R0 (MN-shared-10)
+		t.scale = Vector2(2.0 / 3.0, 2.0 / 3.0)
+		root.add_child(t)
+		root.move_child(t, list.get_index())
+		art.append(t)
+	art[2].texture = load(path)
+
+func _on_confirm(i: int) -> void:
+	match mode:
+		Mode.LOBBY:
+			_lobby_confirm(i)
+		Mode.CHARS:
+			_open_color(int(list.rows[i].value))
+		Mode.CHAPTERS:
+			_chapter_picked(int(list.rows[i].value))
+
+# Main Menu = the Grimoire (M3/05): a second MenuFrame on top; B on its top list closes it (and saves if the equipment changed).
+func _open_grimoire() -> void:
+	open_grimoire.emit()
+	grimoire = Grimoire.create(SaveData.current(), false, Callable(), SaveData.sel_char)
+	list.set_active(false)
+	grimoire.closed.connect(func(_changed: bool):
+		grimoire = null
+		list.set_active(true))
+	add_child(grimoire)
+
+# Shop (M3/07): a MenuFrame on top; Exit Shop saves only after a trade.
+func _open_shop() -> void:
+	open_shop.emit()
+	shop = Shop.create(SaveData.current(), SaveData.sel_char)
+	list.set_active(false)
+	shop.closed.connect(func(_traded: bool):
+		shop = null
+		list.set_active(true))
+	add_child(shop)
+
+func _on_back() -> void:
+	if popup_open or grimoire != null or shop != null or mode == Mode.BIO:
+		return
+	if mode == Mode.LOBBY:
+		_lobby_back()
+	else:
+		_enter(Mode.LOBBY)
+
+func _on_tab(dir: int) -> void:
+	if mode != Mode.CHAPTERS or not SaveData.current().hard_unlocked():
+		return   # LB / RB work only once Hard is unlocked (0x82414908)
+	SaveData.sel_hard = not SaveData.sel_hard
+	var open := LevelRegistry.open_numbers(SaveData.current(), SaveData.sel_hard)
+	MenuList.sfx(2)   # SE_SYS_CURSOL, no move SE
+	_chapter_rows(open[0])   # a switch moves the cursor to the first chapter and rebuilds the list
+	left.queue_redraw()
+
+func _on_button(action: String) -> void:
+	if mode == Mode.CHARS:
+		var n := list.rows.size()
+		match action:
+			"menu_lt", "menu_rt":   # exe 0x82411980: LT cursor and top - 2 (min 0), RT + 2 (max count - 1 / count - 3)
+				var d := -2 if action == "menu_lt" else 2
+				(smk_up if d < 0 else smk_down).pulse()
+				var j := clampi(list.index + d, 0, n - 1)
+				if j != list.index:
+					list.index = j
+					list.top = clampi(list.top + d, 0, maxi(n - list.visible_rows, 0))
+					list._place_pen()
+					MenuList.sfx(MenuList.SE_MOVE)
+					_on_moved(j)
+			"menu_y":   # Next -> biography page 0x1f: SE kind 4 then 6
+				MenuList.sfx(MenuList.SE_OK)
+				MenuList.sfx(MenuList.SE_PAGE)
+				_open_bio(int(list.current().value))
+		return
+	if mode == Mode.CHAPTERS and action in ["menu_lt", "menu_rt"]:   # exe: LT cursor and top - 1 (min 0), RT + 1 (max n - 1 / n - 2)
+		var d := -1 if action == "menu_lt" else 1
+		(cmk_up if d < 0 else cmk_down).pulse()
+		var n := list.rows.size()
+		var j := clampi(list.index + d, 0, n - 1)
+		if j != list.index:
+			list.index = j
+			list.top = clampi(list.top + d, 0, maxi(n - list.visible_rows, 0))
+			list._place_pen()
+			MenuList.sfx(MenuList.SE_MOVE)
+			_on_moved(j)
+
+func _start() -> void:
+	var ch := SaveData.sel_chapter
+	if LevelRegistry.stage_of(ch) == "":
+		_msg = MenuPopup.ask(root, "This chapter is not available yet.", list, true)
+		return
+	SaveData.sel_hard = SaveData.sel_hard and SaveData.current().hard_unlocked()
+	if LevelRegistry.has_records(ch):
+		SaveData.current().set_byte_at(SaveData.O_LAST_STAGE, ch)   # a save byte: chapters 1..SaveData.CHAPTERS only
+	SaveData.current().set_byte_at(SaveData.O_LAST_CHAR, SaveData.sel_char)
+	start_game.emit()
+
+# ---- colour popup (A / Y on a character; MENU_REFERENCE "Choose a character color")
+func _open_color(char_id: int) -> void:
+	color_char = char_id
+	popup_open = true
+	popup_sel = SaveData.current().char_color(char_id) % COLOR_COUNT
+	popup_wait = -1.0
+	list.set_active(false)
+	_make_swatches()
+	banner.visible = true
+	set_buttons([])   # OK / Back are drawn inside the banner (_draw_left); A on a row plays kind 4 only (MenuList), no popup SE
+	left.queue_redraw()
+
+func _make_swatches() -> void:
+	_free_swatches()
+	var d := char_def(color_char)   # the character's idle sprite (Soma: c_soma.col palettes 0-7; Alucard: C_X2BASE.COL)
+	var dir := d.sprite_dir if d != null else "res://assets/soma"
+	if not FileAccess.file_exists(dir + "/object.json"):
+		return
+	var sf := OpdLoader.load_object(dir, d != null and d.use_pivot, d.sprite_origin if d != null else Vector2.ZERO)
+	var data: Dictionary = SEL_DATA.get(color_char, SEL_DATA[1])
+	var idle := _anim_of(sf, int(data.idle))
+	var offs: Array = sf.get_meta("offsets")[idle]
+	for k in COLOR_COUNT:
+		var sp := AnimatedSprite2D.new()
+		sp.sprite_frames = sf
+		sp.material = OpdLoader.make_material(dir)
+		(sp.material as ShaderMaterial).set_shader_parameter("palette_offset", k)
+		sp.centered = false
+		sp.offset = offs[0]
+		sp.animation = idle
+		sp.frame = 0
+		sp.scale = Vector2(1.3333, 1.3333)   # exe 2.0 x 2/3
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # indexed texture: any blending of neighbouring palette indices picks wrong colours
+		sp.position = Vector2(_swatch_x(k), swatch_feet_y(color_char))
+		root.add_child(sp)
+		swatches.append(sp)
+	# frame (anim 4 waku0) and arrows (5 yaji_left, 6 yaji_right) of p_ui_select0 on the cursor swatch, A / B glyphs (anims 0 / 1, own 24 px frame x 2/3 = 16 px) in the banner
+	waku = _opd_sprite("a004", Vector2.ZERO, 1.0)
+	arrows = [_opd_sprite("a005", Vector2.ZERO, 1.0), _opd_sprite("a006", Vector2.ZERO, 1.0)]
+	var o := POPUP_RECT.position
+	glyphs = [_opd_sprite("a000", o + Vector2(198.67, 186.67), GLYPH_SCALE), _opd_sprite("a001", o + Vector2(424.67, 186.67), GLYPH_SCALE)]
+	_place_frame()
+
+# animation "aNNN" of a sprite set for the exe anim number n (a000 when the set has no such animation: numbering of the other characters' sets not verified)
+func _anim_of(sf: SpriteFrames, n: int) -> String:
+	var name := "a%03d" % n
+	return name if sf.has_animation(name) else "a000"
+
+# feet y of the popup sprites: 2 x (record +0x10 + 310) x 2/3 (Soma 414.67, Alucard 381.33)
+static func swatch_feet_y(char_id: int) -> float:
+	return 2.0 * (float(SEL_DATA.get(char_id, SEL_DATA[1]).f10) + 310.0) * 2.0 / 3.0
+
+func _opd_sprite(anim: String, pos: Vector2, scl: float) -> AnimatedSprite2D:
+	var sp := AnimatedSprite2D.new()
+	sp.sprite_frames = OpdLoader.load_object(SELECT_UI)
+	sp.material = OpdLoader.make_material(SELECT_UI)
+	sp.centered = false
+	sp.scale = Vector2(scl, scl)
+	sp.position = pos
+	var upd := func() -> void:
+		var o: Array = sp.sprite_frames.get_meta("offsets")[sp.animation]
+		sp.offset = o[mini(sp.frame, o.size() - 1)]
+	sp.frame_changed.connect(upd)
+	sp.animation_changed.connect(upd)
+	sp.play(anim)
+	upd.call()
+	root.add_child(sp)
+	return sp
+
+# frame at (502 + 80 sel, 426) = exe (753 + 120 sel, 639) x 2/3; the arrows sit on the same point (left when sel > 0, right when sel < 7)
+func _place_frame() -> void:
+	if waku == null:
+		return
+	var p := Vector2(_swatch_x(popup_sel), 426.0)
+	waku.position = p
+	arrows[0].position = p
+	arrows[1].position = p
+	arrows[0].visible = popup_sel > 0
+	arrows[1].visible = popup_sel < COLOR_COUNT - 1
+
+func _free_swatches() -> void:
+	for sp in swatches:
+		sp.queue_free()
+	swatches.clear()
+	for n in [waku, arrows[0], arrows[1], glyphs[0], glyphs[1]]:
+		if n != null:
+			n.queue_free()
+	waku = null
+	arrows = [null, null]
+	glyphs = [null, null]
+	sel_sprite = null
+
+func _close_color() -> void:
+	_free_swatches()
+	banner.visible = false
+	_chars_buttons()
+	popup_open = false
+	popup_wait = -1.0
+	list.set_active(true)
+	left.queue_redraw()
+
+func rt_held() -> bool:
+	if rt_test >= 0:
+		return rt_test == 1
+	return Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.5 or (InputMap.has_action("menu_rt") and Input.is_action_pressed("menu_rt"))
+
+# select voice cue of a character (exe 0x823dc320): English VX_<code>_SELECT, VXJ_ with RT held ("" for ids >= 10)
+func select_voice(char_id: int, rt: bool) -> String:
+	var code := str(SEL_DATA.get(char_id, {}).get("voice", ""))
+	return "" if code == "" else ("VXJ_" if rt else "VX_") + code + "_SELECT"
+
+func color_input(action: String, fresh := true) -> void:
+	if popup_wait > 0.0:
+		return
+	match action:
+		"menu_left", "menu_right":
+			var d := 1 if action == "menu_right" else -1
+			var wraps := popup_sel + d < 0 or popup_sel + d >= COLOR_COUNT
+			if wraps and not fresh:
+				return   # the wrap past either end only on a fresh press
+			popup_sel = (popup_sel + d + COLOR_COUNT) % COLOR_COUNT
+			MenuList.sfx(SE_COLOUR_MOVE)
+			_place_frame()
+		"menu_ok":
+			MenuList.sfx(SE_COLOUR_OK)   # kind 8 + the select voice
+			SePlayer.play_cue(select_voice(color_char, rt_held()))
+			popup_wait = COLOR_WAIT
+			if popup_sel < swatches.size():   # the chosen sprite plays the record anim +0x292 once, the others keep +0x290
+				sel_sprite = swatches[popup_sel]
+				var sf: SpriteFrames = sel_sprite.sprite_frames
+				var a := _anim_of(sf, int(SEL_DATA.get(color_char, SEL_DATA[1]).sel))
+				sf.set_animation_loop(a, false)
+				sel_sprite.offset = (sf.get_meta("offsets")[a] as Array)[0]
+				sel_sprite.play(a)
+		"menu_cancel":
+			MenuList.sfx(MenuList.SE_CANCEL)
+			_close_color()
+	left.queue_redraw()
+
+func _confirm_color() -> void:
+	var save := SaveData.current()
+	SaveData.sel_char = color_char
+	save.set_char_color(color_char, popup_sel)
+	save.init_character(color_char, _start_equipment(color_char))
+	save.set_byte_at(SaveData.O_LAST_CHAR, color_char)   # remembered for every next session (V 2026-10-26)
+	SaveData.save_point()
+	MenuList.sfx(MenuList.SE_PAGE)   # kind 6 when the page turns back to the lobby
+	_close_color()
+	_refresh_card()
+	stats.queue_redraw()
+	_char_picked()
+
+static func char_info(char_id: int) -> Dictionary:
+	for c in CHARACTERS:
+		if c.id == char_id:
+			return c
+	return {}
+
+static func char_name(char_id: int) -> String:   # full name (list, Grimoire)
+	return str(char_info(char_id).get("name", "Character %d" % char_id))
+
+static func char_def(char_id: int) -> CharacterDef:
+	var p: String = char_info(char_id).get("def", "")
+	return load(p) as CharacterDef if p != "" and ResourceLoader.exists(p) else null
+
+func _refresh_card() -> void:   # card 1 = SaveData.sel_char
+	var fp := FACE % (SaveData.sel_char - 1)
+	face.texture = load(fp) if ResourceLoader.exists(fp) else null
+	card.queue_redraw()
+
+func _start_equipment(char_id: int) -> Dictionary:   # player_default.def start gear (ItemCatalog.START_EQUIPMENT), {} for characters not built yet
+	for c in CHARACTERS:
+		if c.id == char_id and c.has("key"):
+			return ItemCatalog.START_EQUIPMENT[c.key]
+	return {}
+
+func _process(dt: float) -> void:
+	if popup_wait > 0.0:
+		popup_wait -= dt
+		if popup_wait <= 0.0:
+			_confirm_color()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not popup_open and mode != Mode.BIO:
+		return
+	var a := MenuInput.action_of(e)
+	if a != "":
+		if popup_open:
+			color_input(a, not e.is_echo())
+		else:
+			bio_input(a)
+		get_viewport().set_input_as_handled()
+
+# ---- biography page 0x1f (Y on Select Character; B back to the same row, SE kind 0 + 6)
+func _open_bio(char_id: int) -> void:
+	bio_char = char_id
+	var keep := list.index
+	var keep_top := list.top
+	_enter(Mode.BIO)
+	list.index = keep
+	list.top = keep_top
+	list.set_active(false)
+	list.visible = false
+	legend_size = 25
+	set_buttons([["B", "Back", Vector2(498.67, 648.67)]])
+	left.queue_redraw()
+
+func bio_input(action: String) -> void:
+	if action == "menu_cancel":
+		MenuList.sfx(MenuList.SE_CANCEL)
+		MenuList.sfx(MenuList.SE_PAGE)
+		var keep := list.index
+		var keep_top := list.top
+		_enter(Mode.CHARS)
+		list.index = keep   # the cursor returns on this character
+		list.top = keep_top
+		list._place_pen()
+		_on_moved(keep)
+
+func bio_text(char_id: int) -> String:
+	var i := int(SEL_DATA.get(char_id, {}).get("bio", -1))
+	return GameText.get_text(7, i, "") if i >= 0 else ""
+
+# ---- left page
+static func format_play_time(sec: int) -> String:
+	return "%d:%02d:%02d" % [sec / 3600, (sec / 60) % 60, sec % 60]
+
+static func format_score(v: int) -> String:   # unset = 8 dashes (exe "--------")
+	return "--------" if v < 0 else str(v)
+
+static func format_best(cs: int) -> String:   # shared with the Grimoire Time Left (its own exe format is read in the Grimoire batch)
+	if cs >= 600000:
+		return "--:--.--"
+	return "%02d:%02d.%02d" % [cs / 6000, (cs / 100) % 60, cs % 100]
+
+static func format_best_chapter(cs: int) -> String:   # Select a Chapter Best Time: exe "% 2d:%02d.%02d" (minutes space-padded to 2)
+	if cs >= 600000:
+		return "--:--.--"
+	return "%2d:%02d.%02d" % [cs / 6000, (cs / 100) % 60, cs % 100]
+
+func _draw_left() -> void:
+	cmk_up.enabled = false
+	cmk_down.enabled = false
+	var f: Font = font if font else ThemeDB.fallback_font
+	var save := SaveData.current()
+	var x := 380.0
+	var hard := SaveData.sel_hard
+	var dn := GameText.difficulty(hard)
+	match (-1 if popup_open else mode):
+		Mode.LOBBY:
+			_draw_lobby_left(left, f)
+		Mode.BIO:
+			_draw_bio(left, f)
+		Mode.CHAPTERS:   # banner + framed list on the left page, title banner + map on the right page
+			var af: Font = arrab if arrab else f
+			MenuList.draw_text(left, f, Vector2(524, 169.33), "Select a Chapter", 38, INK, Vector2(0.9333, 0.9333), -2.4, true)
+			if save.hard_unlocked():   # exe: "Difficulty" + the value only when Hard is unlocked
+				MenuList.draw_text(left, af, Vector2(522.67, 215.33), "Difficulty", 32, INK, Vector2.ONE, CH_ARRAB_TRACK, true)
+				MenuList.draw_text(left, af, Vector2(522.67, 251.33), dn, 32, INK, Vector2.ONE, CH_ARRAB_TRACK, true)
+			for k in list.visible_rows:
+				var r := list.top + k
+				if r >= list.rows.size():
+					break
+				var ch := int(list.rows[r].value)
+				if not LevelRegistry.has_records(ch):
+					continue   # debug levels (999) keep no High Score / Best Time
+				var i := SaveData.rec_index(ch, hard)
+				var b := CH_PITCH * k
+				MenuList.draw_text(left, af, Vector2(CH_X, 381.33 + b), "High Score", 32, INK, Vector2.ONE, CH_ARRAB_TRACK)
+				_right_at(left, af, 672.0, 381.33 + b, format_score(save.high_score(i)))
+				MenuList.draw_text(left, af, Vector2(CH_X, 413.33 + b), "Best Time", 32, INK, Vector2.ONE, CH_ARRAB_TRACK)
+				_right_at(left, af, 672.0, 413.33 + b, format_best_chapter(save.best_time(i)))
+			cmk_up.enabled = list.top > 0   # MenuMarker pair (0x823db980)
+			cmk_down.enabled = list.top + list.visible_rows < list.rows.size()
+			if not list.rows.is_empty():
+				var cur := int(list.current().value)
+				left.draw_multiline_string(f, Vector2(872, 192), LevelRegistry.title_of(cur), HORIZONTAL_ALIGNMENT_CENTER, 270, 28, 2, INK)
+				var mt := map_texture(cur)
+				map.visible = mt != null
+				if mt != null:
+					map.texture = mt
+				if boss_icon:
+					var bm := boss_marker(cur)
+					boss_icon.visible = mt != null and bm != Vector2.INF
+					if bm != Vector2.INF:
+						boss_icon.position = map.position + bm * (2.0 / 3.0)
+					boss_icon.play("a000")
+	if popup_open:   # col_card banner: title, 8 idle sprites with palettes 0-7 (nodes), frame + arrows + A / B glyphs (nodes), OK / Back texts inside
+		var af: Font = arrab if arrab else f
+		var o := POPUP_RECT.position
+		MenuList.draw_text(left, af, o + Vector2(360, 35.33), "Choose a character color.", 32, INK, Vector2.ONE, 0.0, true)
+		MenuList.draw_text(left, af, o + Vector2(234.67, 211.33), "OK", 32, INK)
+		MenuList.draw_text(left, af, o + Vector2(460.67, 211.33), "Back", 32, INK)
+
+# Biography page: name (arrab 38.4 px centred at (520, 146.67)), biography text (arrab 32 px from (353.33, 393.33), line pitch 30)
+func _draw_bio(c: Control, f: Font) -> void:
+	var af: Font = arrab if arrab else f
+	MenuList.draw_text(c, af, Vector2(520, 146.67), char_name(bio_char), 32, INK, Vector2(1.2, 1.2), 0.0, true)
+	var lines := bio_text(bio_char).split("\n")
+	for k in lines.size():
+		MenuList.draw_text(c, af, Vector2(353.33, 393.33 + BIO_PITCH * k), lines[k], 32, INK)
+
+# Select Character page (under the colour banner): title in the ui_charaF_L0 scroll, Kills / Play Time under each visible name (no check mark: V, Xenia 2026-10-26)
+# of the chosen character, down arrow while rows are hidden below. Positions from V's capture 2026-10-25 (by eye, INFERRED).
+func _draw_stats() -> void:
+	smk_up.enabled = false
+	smk_down.enabled = false
+	if mode != Mode.CHARS or list.rows.is_empty():
+		return
+	var f: Font = font if font else ThemeDB.fallback_font
+	var af: Font = arrab if arrab else f
+	var save := SaveData.current()
+	MenuList.draw_text(stats, f, Vector2(550, 162), "Select Character", 38, INK, Vector2.ONE, 0.0, true)   # bottom 162 at 38 px (centre x unread: 550 kept)
+	for k in list.visible_rows:
+		var r := list.top + k
+		if r >= list.rows.size():
+			break
+		var id := int(list.rows[r].value)
+		var col := INK if list.is_enabled(r) else Color(0.5, 0.45, 0.4)
+		var b := CHARS_PITCH * k
+		MenuList.draw_text(stats, af, Vector2(384, 293.33 + b), "Kills", 32, col, Vector2.ONE, -0.8)
+		_right_text(af, 704.0, 293.33 + b, str(save.kills(id)), col)
+		MenuList.draw_text(stats, af, Vector2(384, 325.33 + b), "Play Time", 32, col, Vector2.ONE, -0.8)
+		_right_text(af, 704.0, 325.33 + b, format_play_time(save.play_time(id)), col)
+	smk_up.enabled = list.top > 0   # MenuMarker pair (0x823db980)
+	smk_down.enabled = list.top + list.visible_rows < list.rows.size()
+
+func _right_at(c: Control, f: Font, right: float, y: float, txt: String) -> void:
+	MenuList.draw_text(c, f, Vector2(right - MenuList.text_width(f, txt, 32, 1.0, CH_ARRAB_TRACK) + CH_ARRAB_TRACK, y), txt, 32, INK, Vector2.ONE, CH_ARRAB_TRACK)
+
+func _right_text(f: Font, right: float, y: float, txt: String, col: Color) -> void:
+	MenuList.draw_text(stats, f, Vector2(right - MenuList.text_width(f, txt, 32, 1.0, -0.8) + 0.8, y), txt, 32, col, Vector2.ONE, -0.8)
+
+static func _swatch_x(k: int) -> float:
+	return 502.0 + 80.0 * k
+
+# card 1: the chosen character (lobby screens), the other five cards stay as drawn by the frame
+func _draw_card() -> void:
+	var f: Font = font if font else ThemeDB.fallback_font
+	var tex := load(CARD) as Texture2D if ResourceLoader.exists(CARD) else null
+	if tex:
+		card.draw_texture_rect_region(tex, Rect2(Vector2.ZERO, CARD_SIZE), Rect2(4, 150, 324, 52))
+	card.draw_string(f, Vector2(10, 22), "V", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, INK)
+	card.draw_string(f, Vector2(70, 40), str(char_info(SaveData.sel_char).get("short", char_name(SaveData.sel_char))), HORIZONTAL_ALIGNMENT_CENTER, 140, 28, INK)

@@ -1,0 +1,192 @@
+# Headless: tools_ext/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/characters/soma_guardian_test.gd
+# RB driver (0x824501d0): toggle on the press, MP drain cost * dt, exhaustion stop, refusal rules, Bat count and hit (roadmap M1/13).
+extends SceneTree
+var fails := 0
+
+func _check(name: String, ok: bool, info := "") -> void:
+	print(("PASS " if ok else "FAIL ") + name + " " + info)
+	if not ok:
+		fails += 1
+
+class PlayerStub extends Node2D:
+	var mp := 100.0
+	var facing := 1
+	var dead := false
+	func mp_available() -> float:
+		return mp
+	func spend_mp(c: float) -> void:
+		mp -= c
+
+class Dummy extends Node2D:
+	var hp := 1000.0
+	var removed := false
+	var got: Array = []
+	var flags_got: Array = []
+	func hurt_boxes() -> Array:
+		return [Rect2(position + Vector2(-8, -40), Vector2(16, 40))]
+	func receive_hit(power: float, _flags := 0) -> float:
+		got.append(power)
+		flags_got.append(_flags)
+		hp -= power
+		return power
+
+func dt_f() -> float:
+	return 1.0 / 60.0
+
+func _init() -> void:
+	var p := PlayerStub.new()
+	var world := Node2D.new()
+	root.add_child(world)
+	world.add_child(p)
+	var souls := SomaSouls.new()
+	var bat := 48
+	_check("Bat is local index 0x21", SomaSouls.local_index(bat) == 0x21)
+	_check("Bat equips in RB", souls.equip_guardian(bat))
+	_check("Bat class drives", SomaGuardian.drives(bat))
+	_check("Skeleton does not drive", not SomaGuardian.drives(38))
+	var g := SomaGuardian.new()
+	root.add_child(g)
+	g.setup(p, world, souls)
+	var dt := 1.0 / 60.0
+	g.frame(dt, false)
+	_check("no press: inactive", not g.active)
+	g.frame(dt, true)
+	_check("press starts", g.active and g.bats.size() == SomaSoulBat.count_for(souls.fire_level(bat) - 1))
+	var cost := souls.bullet_cost(bat)
+	_check("cost is 2 MP/s", cost == 2.0)
+	_check("first frame drains cost*dt", absf(p.mp - (100.0 - cost * dt)) < 1e-4, str(p.mp))
+	for i in 59:
+		g.frame(dt, false)
+	_check("one second drains cost", absf(p.mp - (100.0 - cost * 60.0 * dt)) < 1e-3, str(p.mp))
+	var bats_before: Array = g.bats.duplicate()
+	g.frame(dt, true)
+	_check("second press stops (toggle)", not g.active)
+	var before: float = p.mp
+	g.frame(dt, false)
+	_check("no drain after stop", p.mp == before)
+	for i in 40:
+		g.frame(dt, false)
+	_check("bats faded out and removed", g.bats.is_empty() and bats_before.all(func(b): return not is_instance_valid(b) or b.dead))
+	p.mp = 0.5
+	g.frame(dt, true)
+	_check("MP below 1.0: refused", not g.active)
+	p.mp = 0.03
+	p.mp = 10.0
+	g.frame(dt, true)
+	_check("restart with MP", g.active)
+	p.mp = 0.01
+	g.frame(dt, false)
+	_check("MP below cost*dt: stops", not g.active)
+	p.mp = 100.0
+	p.dead = true
+	g.frame(dt, true)
+	_check("dead player: refused", not g.active)
+	p.dead = false
+	souls.guardian = 0
+	g.frame(dt, true)
+	_check("empty RB slot: nothing", not g.active)
+	_check("Medusa Head not driven", souls.equip_guardian(62) and not SomaGuardian.drives(62))
+	souls.equip_guardian(bat)
+	# bat count by level and a hit on a nearby enemy
+	_check("count by type", SomaSoulBat.count_for(0) == 1 and SomaSoulBat.count_for(4) == 2 and SomaSoulBat.count_for(8) == 3)
+	var e := Dummy.new()
+	e.position = Vector2(60, 0)
+	g.enemies = [e]
+	p.position = Vector2(0, 0)
+	g.frame(dt, true)
+	for i in 600:
+		g.frame(dt, false)
+	_check("bat hit the enemy", e.got.size() > 0, str(e.got.size()))
+	_check("SO-P5-5 bat hit carries flags 0x80000022", e.flags_got.size() > 0 and e.flags_got.all(func(f): return f == 0x80000022), str(e.flags_got.slice(0, 2)))
+	var ghost_p5 := SomaSoulGhost.new()
+	ghost_p5.setup_bat(1, 1, 1, 5.0, Vector2.ZERO)
+	_check("SO-P5-5 ghost flags 0x80001002 knock 0", ghost_p5.get_meta("hit_flags") == 0x80001002 and ghost_p5.get_meta("knock_speed") == 0.0)
+	ghost_p5.free()
+	var pers_p5 := SomaSoulPersephone.new()
+	pers_p5.setup_vacuum(0, 1, 5.0)
+	_check("SO-P5-5 Persephone flags 0x80000042", pers_p5.get_meta("hit_flags") == 0x80000042 and pers_p5.get_meta("hit_flags") == pers_p5.flags)
+	pers_p5.free()
+	g.frame(dt, true)   # stop the bats
+	for i in 60:
+		g.frame(dt, false)
+	# Ghost (32, local 0x12, class 5 variant 5): same driver, SomaSoulGhost familiars, slow drift attack
+	var ghost := 32
+	_check("Ghost is local index 0x12 and drives", SomaSouls.local_index(ghost) == 0x12 and SomaGuardian.drives(ghost) and SomaGuardian.is_built(ghost))
+	_check("Ghost equips in RB", souls.equip_guardian(ghost))
+	p.mp = 999.0
+	var e2 := Dummy.new()
+	e2.position = Vector2(40, 0)
+	g.enemies = [e2]
+	g.frame(dt, true)
+	_check("Ghost press summons ghosts", g.active and g.bats.size() == SomaSoulGhost.count_for(souls.fire_level(ghost) - 1) and g.bats.all(func(b): return b is SomaSoulGhost))
+	var first: SomaSoulGhost = g.bats[0]
+	for i in 10:
+		g.frame(dt, false)
+	_check("ghost fades in at +400/s", absf(first.alpha - 400.0 * 11.0 / 60.0) < 8.0 or first.alpha == 255.0, "%.1f" % first.alpha)
+	for i in 1800:
+		g.frame(dt, false)
+	_check("ghost hit the enemy within 30 s", e2.got.size() > 0, str(e2.got.size()))
+	_check("ghost attack speed capped at 80", first.speed <= SomaSoulGhost.ATTACK_MAX + 0.01 or first.state == 2)
+	g.frame(dt, true)
+	for i in 40:
+		g.frame(dt, false)
+	_check("ghosts fade out and are removed", g.bats.is_empty())
+	# Bat / Ghost steering and the Bat attack states (0x82579c00, 0x8257b6e0; 0x8224ee38 turn step, SOULS.md "Guardian souls (RB)")
+	var tgt := Dummy.new()
+	tgt.position = Vector2(200, 0)
+	world.add_child(tgt)
+	var b := SomaSoulBat.new()
+	world.add_child(b)
+	b.setup_bat(1, 1, 1, 10.0, Vector2.ZERO)
+	b.targets = func(): return [tgt]
+	b.owner_point = func(): return Vector2.ZERO
+	_check("bat cruise speed 100..200, speed starts 0", b.cruise >= 100.0 and b.cruise <= 200.0 and b.speed == 0.0)
+	var max_turn := 0.0
+	var seen := {}
+	var max_speed := 0.0
+	for i in 6000:
+		var hb: float = b.heading
+		b.step(dt_f())
+		max_turn = maxf(max_turn, absf(wrapf(b.heading - hb, -PI, PI)))
+		if b.state == 3:
+			seen[b.sub] = true
+			max_speed = maxf(max_speed, b.speed)
+		if seen.size() == 4 and b.state == 2:
+			break
+	_check("bat turns at most 0.05 rad per update", max_turn <= SomaSoulBat.TURN + 1e-5, "%.4f" % max_turn)
+	_check("bat attack runs all four subs and returns to follow", seen.size() == 4 and b.state == 2, str(seen.keys()))
+	_check("bat dash speed capped at 400", max_speed <= SomaSoulBat.DASH_MAX + 0.01 and max_speed > 100.0, "%.1f" % max_speed)
+	var gh := SomaSoulGhost.new()
+	world.add_child(gh)
+	gh.setup_bat(1, 1, 1, 10.0, Vector2.ZERO)
+	gh.owner_point = func(): return Vector2.ZERO
+	var gturn := 0.0
+	_check("ghost speed starts 0", gh.speed == 0.0)
+	for i in 600:
+		var hg: float = gh.heading.angle()
+		gh.step(dt_f())
+		gturn = maxf(gturn, absf(wrapf(gh.heading.angle() - hg, -PI, PI)))
+	_check("ghost turns at most 0.03 rad per update", gturn <= SomaSoulGhost.TURN + 1e-5, "%.4f" % gturn)
+	_check("ghost search radius 210, bat 300", SomaSoulGhost.RANGE == 210.0 and SomaSoulBat.RANGE == 300.0)
+	# hit boxes = OPD frame boxes placed with the frame pivot (box getter 0x823d34e0), mirrored about the position when flying left
+	if gh.spr == null: gh._ready()   # _ready has not run yet inside _init
+	if b.spr == null: b._ready()
+	gh.alpha = 255.0
+	gh.mirror = false
+	gh._place_spr()
+	var gr: Array = gh.hit_rects()
+	_check("ghost box: A_BOR1 frame box 14 x 14 at (-6, -8)", gr.size() == 1 and gr[0] == Rect2(gh.position + Vector2(-6, -8), Vector2(14, 14)), str(gr))
+	_check("ghost sprite placed at offset - pivot (-10, -14)", gh.spr != null and gh.spr.position == Vector2(-10, -14), str(gh.spr.position if gh.spr else null))
+	gh.mirror = true
+	gh._place_spr()
+	gr = gh.hit_rects()
+	_check("ghost box mirrored when flying left: (-8, -8)", gr.size() == 1 and gr[0] == Rect2(gh.position + Vector2(-8, -8), Vector2(14, 14)), str(gr))
+	b.alpha = 255.0
+	b.mirror = false
+	b.spr.play("a002")
+	b.spr.frame = 0
+	b._place_spr()
+	var br: Array = b.hit_rects()
+	_check("bat box: anim 2 frame 0 box 13 x 26 at (-6, -19)", br.size() == 1 and br[0] == Rect2(b.position + Vector2(-6, -19), Vector2(13, 26)), str(br))
+	print("fails=%d" % fails)
+	quit(1 if fails > 0 else 0)

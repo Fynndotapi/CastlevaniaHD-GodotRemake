@@ -1,0 +1,253 @@
+# Zombie ("zombi") per docs/ENEMY_AI.md "Zombie". States: 4 hidden, 0 rise, 1 rising, 2 walk, 3 sink, 5 death.
+# OPD anims: 0 deru, 1 aruki, 2 kaeru. Stage hooks (optional Callables): floor_below(pos, len) -> bool, room_at(pos) -> int.
+class_name EnemyZombie extends EnemyBase
+const S_RISE := 0
+const S_RISING := 1
+const S_WALK := 2
+const S_SINK := 3
+const S_HIDDEN := 4
+const S_DEAD := 5
+const WALK_SPEED := 30.0        # px/s (hard 45, anim x1.5)
+const WALK_MAX := 10.0          # s before sinking
+const EDGE_AHEAD := 16.0        # px
+const EDGE_DEPTH := 16.0        # px
+
+var timer := 0.0
+var walk_t := 0.0
+var rise_room := -1
+var floor_below: Callable = Callable()
+var room_at: Callable = Callable()
+var fade := 0.0
+# Death (OnDeath 0x8236f458 + Think state 5, read 2026-11-15): frame 16 "sini", 7 parts flung / dropped by 0x82247d00 and moved by the part integrator 0x82247fd0
+# (gravity +0xf354 = 400, restitution 0.1). Mode by the hit contact point (+0x1bc / +0x1c0, 0x823c70a8): LOW = position.y - 20 < contact y.
+const DIE_FRAME := 16
+const DIE_PARTS := [[-12, -34, 16, 8], [-11, -42, 16, 8], [-3, -37, 8, 16], [-16, -24, 24, 24], [-10, -38, 16, 16], [-5, -24, 16, 24], [6, -6, 8, 8]]   # [ox, oy, w, h] in OPD part order
+const DIE_GRAVITY := 400.0      # 0x821eb7e0
+const DIE_REST := 0.1           # 0x821037d8
+const LOW_DY := -20.0           # 0x821f8b00 (4 lanes)
+var parts: Array = []           # [sprite, velocity, spin (Godot), alpha, fade step, integrator delay]
+var die_wait := 0.0             # +0xf410 = 1.0: part 3 waits while it runs down (only part 3's turn counts it)
+var hit_from := Vector2.INF     # HitCheck.mark_attack
+var hit_knock := 0.0
+var hit_vec := Vector2.ZERO
+var _hit_dir := Vector2.ZERO    # +0x1b4
+var _hit_power := 0.0           # +0x1cc
+var _hit_point := Vector2.INF   # +0x1bc / +0x1c0
+# Zone walk rect +0xf388..+0xf390, checked when +0xf384 is set (0x8236ed30). INFERRED: +0xf384 = spawned by a zone, rect = zone rect,
+# sink when x leaves it by more than 16 px (constants +-16 at 0x821f89f0 / 0x821f8e70; the VMX compare is not decoded).
+var has_zone := false
+var zone_rect := Rect2()
+const ZONE_MARGIN := 16.0
+
+func _init_state() -> void:   # Init: state 4, wait rand(1,20)*0.1 s
+	state = S_HIDDEN
+	timer = rng.randi_range(1, 20) * 0.1
+	visible = false
+
+func _room(p: Vector2) -> int:
+	return room_at.call(p) if room_at.is_valid() else 0
+
+func _think(dt: float) -> void:
+	match state:
+		S_HIDDEN:
+			timer -= dt
+			if timer <= 0.0:
+				hp = max_hp
+				visible = true
+				state = S_RISE
+		S_RISE:
+			rise_room = _room(position + Vector2(0, -16))
+			play(0, false)
+			if target:
+				facing = 1 if target.position.x >= position.x else -1
+			vel = Vector2.ZERO
+			state = S_RISING
+			SePlayer.play_cue("SE_EN_ZOMBI_COME", position)   # Think 0x8236f400 (enemies/SOUNDS.md)
+			if randf() < 0.5: SePlayer.play_cue("VX_ZONBIE_COME", position)   # 0x8236f42c, 50 %
+		S_RISING:
+			if anim_finished():
+				play(1, true, 1.5 if hard else 1.0)
+				vel.x = (45.0 if hard else WALK_SPEED) * facing
+				walk_t = 0.0
+				state = S_WALK
+		S_WALK:
+			walk_t += dt
+			var sink := walk_t > WALK_MAX
+			if blocked_x:   # flag +0x115 (set by the base collision routine 0x82243ea8, INFERRED wall hit) is one of the sink conditions (0x8236ed24)
+				sink = true
+			if has_zone and (position.x < zone_rect.position.x - ZONE_MARGIN or position.x > zone_rect.end.x + ZONE_MARGIN):
+				sink = true
+			if _room(position) != rise_room:
+				sink = true
+			if floor_below.is_valid() and not floor_below.call(position + Vector2(EDGE_AHEAD * facing, 0), EDGE_DEPTH):
+				sink = true
+			if sink:
+				play(2, false)
+				vel = Vector2.ZERO
+				state = S_SINK
+		S_SINK:
+			if anim_finished():
+				visible = false
+				position = spawn_pos
+				timer = rng.randi_range(1, 10) * 0.1
+				state = S_HIDDEN
+		S_DEAD:
+			_dying(dt)
+
+# 0x82246df0: +0x1b4 = unit(region vector) or unit(victim - attacker centre), +0x1cc = attacker knock speed, +0x1bc / +0x1c0 = the contact point 0x823c70a8
+# (weighted by the two regions' half diagonals; here the midpoint of the attacker and hurt-box centres, the attacker's size is not handed over).
+func receive_hit(power: float, flags := 0, dragon_helm: Array = [], berserker: Array = []) -> float:
+	var hb := hurt_boxes()
+	var vc: Vector2 = hb[0].get_center() if not hb.is_empty() else position + Vector2(0, -20)
+	if hit_from != Vector2.INF or hit_vec != Vector2.ZERO:
+		var src := hit_from if hit_from != Vector2.INF else vc
+		_hit_dir = hit_vec.normalized() if hit_vec != Vector2.ZERO else (vc - src).normalized()
+		_hit_power = maxf(hit_knock, 0.0)
+		_hit_point = (vc + src) * 0.5
+	elif target != null and is_instance_valid(target):
+		_hit_dir = (position - target.position).normalized()
+		_hit_power = 0.0
+		_hit_point = vc
+	hit_from = Vector2.INF
+	hit_knock = 0.0
+	hit_vec = Vector2.ZERO
+	return super(power, flags, dragon_helm, berserker)
+
+func _rand_sign() -> float:   # rand(0, 10) < 5 -> -1
+	return -1.0 if rng.randi_range(0, 9) < 5 else 1.0
+
+# Velocity along +0x1b4: +0x1cc == 0 -> turn frand(0.26, 0.52), or frand(-0.52, 0.26) when x > 0 (the exe's own bounds), speed frand(25, 50);
+# else turn frand(0.26, 0.52) x k (negated when x > 0, k = 0.5 when y > 0), speed +0x1cc x frand(lo, 1.2).
+func _fling_v(u: Vector2, lo: float) -> Vector2:
+	if _hit_power == 0.0:
+		var t0 := rng.randf_range(-0.52, 0.26) if u.x > 0.0 else rng.randf_range(0.26, 0.52)
+		return u.rotated(t0) * rng.randf_range(25.0, 50.0)
+	var k := 0.5 if u.y > 0.0 else 1.0
+	var t := rng.randf_range(-0.52 * k, -0.26 * k) if u.x > 0.0 else rng.randf_range(0.26 * k, 0.52 * k)
+	return u.rotated(t) * _hit_power * rng.randf_range(lo, 1.2)
+
+func _on_death() -> void:   # OnDeath 0x8236f458
+	vel = Vector2.ZERO
+	state = S_DEAD
+	SePlayer.play_cue("SE_EN_ZOMBI_OUT", position)   # 0x8236ff10
+	if rng.randi_range(0, 9) > 4:   # 0x8236ff20: rand(0, 10) > 4 = 50 %, skipped while the rise voice handle +0xf3bc still plays (not tracked here)
+		SePlayer.play_cue("VX_ZONBIE_OUT", position)
+	_clear_parts()
+	spr.visible = false
+	die_wait = 1.0
+	if sf == null or not sf.has_meta("frames"):
+		return
+	var f = sf.get_meta("frames")[DIE_FRAME]
+	var tex := load("%s/frames/%03d.png" % [asset_dir, DIE_FRAME]) as Texture2D
+	if tex == null:
+		return
+	var mirror := facing != art_dir
+	var u := _hit_dir
+	var low := _hit_point != Vector2.INF and position.y + LOW_DY < _hit_point.y
+	for i in DIE_PARTS.size():
+		var pd: Array = DIE_PARTS[i]
+		var sp := Sprite2D.new()
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = Rect2(pd[0] - f.ox, pd[1] - f.oy, pd[2], pd[3])
+		sp.texture = at
+		sp.material = spr.material
+		sp.centered = true
+		sp.flip_h = mirror
+		sp.top_level = true
+		sp.z_index = z_index
+		var cx: float = pd[0] + pd[2] * 0.5
+		if mirror:
+			cx = 2.0 * _pivot_x() - cx
+		add_child(sp)
+		sp.global_position = to_global(Vector2(cx, pd[1] + pd[3] * 0.5) + origin_shift)
+		var v := Vector2.ZERO
+		var spin := 0.0
+		var step := 2
+		var delay := 0.0
+		var odd := i == 3 or i == 5 or i == 6
+		if low:
+			if odd:   # 0x8236f994: spin +-pi, no velocity, integrator delay 1.0, fade step 2
+				spin = PI * _rand_sign()
+				delay = 1.0
+			else:   # flung: spin frand(0.314, 4 pi), speed lo 0.5
+				v = _fling_v(u, 0.5)
+				spin = rng.randf_range(0.314159, 12.566371) * (1.0 if v.x > 0.0 else -1.0)   # exe negative when vx > 0; exe angle = -Godot rotation
+				step = rng.randi_range(2, 4)
+		else:
+			if odd or u.y < 0.0:   # 0x8236faf4: flung, speed lo 0.8
+				v = _fling_v(u, 0.8)
+				spin = rng.randf_range(0.314159, 12.566371) * (1.0 if v.x > 0.0 else -1.0)
+				step = rng.randi_range(2, 4)
+			else:   # 0x8236fa9c: spin +-frand(pi / 2, 3 pi / 2), no velocity (it falls in place), fade step 2
+				spin = rng.randf_range(PI * 0.5, PI * 1.5) * _rand_sign()
+		parts.append([sp, v, spin, 255, step, delay])
+
+# Part integrator 0x82247fd0 (as enemy_skeleton.gd): delay > 0 -> only the delay runs; pos += v dt; terrain contact pushes out along one axis, reflects it,
+# v and spin x 0.1 (v = 0 when 0.1 |v| < 1); else v.y += 400 dt; angle += spin dt.
+func _integrate_parts(dt: float) -> void:
+	for p in parts:
+		var sp: Sprite2D = p[0]
+		if float(p[5]) > 0.0:
+			p[5] = float(p[5]) - dt
+			continue
+		var v: Vector2 = p[1]
+		var q := sp.global_position + v * dt
+		if hit != null and hit.floor_ofs(int(q.x), int(q.y)) != 0:
+			var px := hit.edge_r(int(q.x), int(q.y)) if v.x > 0.0 else hit.edge_l(int(q.x), int(q.y))
+			var py := hit.floor_ofs(int(q.x), int(q.y)) if v.y > 0.0 else hit.ceil_ofs(int(q.x), int(q.y))
+			if py != 0 and (px == 0 or absi(py) <= absi(px)):
+				q.y += py
+				v.y = -v.y
+			else:
+				q.x += px
+				v.x = -v.x
+			if DIE_REST * v.length() < 1.0:
+				v = Vector2.ZERO
+				p[2] = 0.0
+			else:
+				v *= DIE_REST
+				p[2] = float(p[2]) * DIE_REST
+		else:
+			v.y += DIE_GRAVITY * dt
+		p[1] = v
+		sp.global_position = q
+		sp.rotation = wrapf(sp.rotation + float(p[2]) * dt, -PI, PI)
+
+# Think state 5 (0x8236e9e0): part 3 waits while +0xf410 runs down (counted on its own turn only); every other part (and part 3 after) loses its fade step
+# per update while alpha > 0; an update where no part faded ends the death (state 6, removed).
+func _dying(dt: float) -> void:
+	_integrate_parts(dt)
+	var any := false
+	for i in parts.size():
+		var p: Array = parts[i]
+		if i == 3 and die_wait > 0.0:
+			die_wait -= dt
+			continue
+		if int(p[3]) > 0:
+			p[3] = maxi(int(p[3]) - int(p[4]), 0)
+			(p[0] as Sprite2D).modulate.a = float(p[3]) / 255.0
+			any = true
+	if not any:
+		_clear_parts()
+		removed = true
+		visible = false
+
+func _clear_parts() -> void:
+	for p in parts:
+		if is_instance_valid(p[0]):
+			p[0].queue_free()
+	parts.clear()
+
+func _exit_tree() -> void:
+	_clear_parts()
+
+func _reset() -> void:
+	_clear_parts()
+	spr.visible = true
+	_hit_point = Vector2.INF
+	_hit_power = 0.0
+	_hit_dir = Vector2.ZERO
+	modulate.a = 1.0
+	position = spawn_pos
+	_init_state()

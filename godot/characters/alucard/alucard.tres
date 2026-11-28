@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CharacterDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/common/character_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+char_id = 2
+key = "Alucard"
+sprite_dir = "res://assets/players/aru_00"
+colour_off_ids = PackedInt32Array(23, 24, 25, 26, 27, 258)
+ability_mask = 291
+warp_frames = Vector2i(183, 165)
+bust_frame = 283
+use_pivot = true
+sprite_origin = Vector2(0, -25)
+weapon_char_id = 2
+body_box = Rect2(-4, -44, 8, 43)
+hp = 300.0
+mp = 100.0
+str_stat = 6.0
+int_stat = 5.0
+con = 5.0
+mnd = 5.0
+lck = 4.0
+slot_bits = 20479
+personal_skill_cost = 15.0

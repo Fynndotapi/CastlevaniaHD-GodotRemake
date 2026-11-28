@@ -1,0 +1,523 @@
+# Base enemy per docs/ENEMY_AI.md (vtable 0x821e1500). Subclasses override _init_state (vt+0x68), _think (vt+0x70),
+# _on_hit_alive (vt+0x84), _on_death (vt+0x88), _reset (vt+0x78). Units: px, px/s, dt seconds.
+# Boxes: box 0 = body, box 1 = contact (1 box = both), see hurt_boxes() / contact_boxes().
+class_name EnemyBase extends Node2D
+signal died(enemy)
+
+var asset_dir := ""
+var stats: Dictionary = {}            # enemy.json "stats" (EnemyParam row)
+var boss := false                     # +0xec
+var max_hp := 1.0                     # +0x9c
+var hp := 1.0                         # +0x98
+var min_rehit := 0.0                  # DLC DLL `vt+0x2a4(t, 1)`: the shortest re-hit time (s) a player attack gets on this enemy (host 0x82254240; CharacterAttack._rehit_for)
+var atk := 0.0                        # +0xa8 contact damage power
+var def := 0.0                        # +0xb0
+var resist: Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # rec+0x30.. s16 x11, filled in setup
+var origin_shift := Vector2.ZERO     # art-space shift to the feet-centre anchor for OPDs whose frames use a canvas origin (ya_skl)
+var art_dir := -1                     # direction the OPD art faces (V: zombies walked backwards with right-facing art; enemy art faces left)
+var hit: StageHit = null              # stage collision for ground walkers (ground_follow)
+var ground_follow := false
+var is_solid: Callable = Callable()  # stage point probe (StageHit.point, set by stage_objects; tests inject their own)
+var land_sweep := false               # base Move lands a falling body on the first floor row crossed (walkers with on_ground; stage_objects)
+var fall_v := 0.0
+var fall_t := 0.0                     # base fall timer T (0x82244bbc)
+var own_move := false                # the subclass runs the exe mover itself (Gergoth: vt+0x74 before Think, EnemyTerrain)
+var wall_stop := false               # other walkers (Minotaur): walls stop the sideways move, y moves freely (V 2026-10-24)
+var wall_hw := 6.0                   # half width of the wall probe (_body_blocked); Minotaur 16 from its 33 px body box (INFERRED)
+var blocked_x := false               # last ground move stopped by a wall (zombie +0x115, INFERRED)
+var vel := Vector2.ZERO               # +0x80 px/s
+var facing := 1:                      # +1 right, -1 left; a change re-places the sprite at once (mirror about the body box, _pivot_x)
+	set(v):
+		if v != facing:
+			facing = v
+			_place_sprite()
+		else:
+			facing = v
+var state := 0                        # +0xf3a4
+var active := true                    # +0x117
+var removed := false                  # +0x1d2 as this port uses it: set when the class's own removal / death end runs
+var killed := false                   # +0x1d2 as the exe sets it: at the killing blow (0x82246df0 / Kill 0x822404d8); the zone manager (0x82249ef8) starts the 3..5 s respawn wait when it sees it
+var zone_wait_from_kill := false      # opt-in (classes that never free themselves, e.g. mum): the zone wait starts at `killed`, not at `removed`
+var petrified := false                # +0x220
+var poison_t := 0.0                   # +0x20c flag / +0x210 30 s timer (ailment 0x4000)
+var poison_tick := 0.0                # +0x214 1 s period
+var curse_t := 0.0                    # +0x218 flag / +0x21c 30 s timer (ailment 0x2000): ATK/DEF halved
+var base_atk := 0.0                   # +0xac / +0xb4: ATK/DEF restored when the curse ends
+var base_def := 0.0
+var hard := false
+var stat_f: Array = [1.0, 1.0, 1.0]   # set.dat stat floats [hp, atk, def] (0x82240538): the boss floats [3..5] for boss-flag enemies, set by StageObjects (statScale / statScaleHard)
+var n_players := 1                    # session player count: HP/ATK scaling (CvDamage.enemy_stats)
+var hit_attacker: Node2D = null       # set by HitCheck.mark_attack for the coming receive_hit: the attacking player (null = unknown / remote)
+var target: Node2D = null             # +0x2c player
+var spawn_pos := Vector2.ZERO         # +0x50
+var spr := AnimatedSprite2D.new()
+var sf: SpriteFrames
+var rng := RandomNumberGenerator.new()
+var _first := true
+# Online copy of a host-owned enemy (net/net_session.gd, docs/COOP.md "Prototype"): no AI or movement here, the fields come from the host's
+# net_snapshot(); player hits go to the host through net_hit(enemy, power, flags). Solo never sets it.
+var puppet := false
+var own_hit := false              # this console's own player's attack hit this enemy (kill credit online: the Unity remake's `ownATKHitted` [fan], docs/COOP.md; INFERRED, exe rule unread)
+var net_hit: Callable = Callable()
+var _net_dead := false                # puppet: the host's copy has died (death presentation already played here)
+
+func camera_focus() -> Array:   # vt+0x7c 0x822434e8: [point the stage-intro camera holds on, hold seconds] = (position +0x58 / +0x5c, 2.0 s)
+	return [position, 2.0]
+
+func _tp() -> Vector2:   # +0x60: the target player's body middle (own position without a target); classes with another fallback override it
+	if target == null:
+		return position
+	return target.target_point() if target.has_method("target_point") else target.position
+
+func _pt_of(p: Node2D) -> Vector2:   # the body middle of any player (the one the class locked on)
+	return p.target_point() if p.has_method("target_point") else p.position
+
+func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
+	asset_dir = dir
+	z_index = DrawOrder.ENEMY   # ORTHO2D layer, depth 10000: behind Soma, in front of the tile atlas (formats/draw_order.gd)
+	var st = enemy_json.get("stats", null)
+	stats = st if st != null else {}
+	target = p_target
+	hard = is_hard
+	rng.randomize()
+	var rec: Dictionary = stats.get("record", {})
+	var s := CvDamage.enemy_stats(_s32(rec, "o04", "o06"), _s32(rec, "o0c", "o0e"), _s32(rec, "o10", "o12"), boss, n_players, stat_f, hard)
+	max_hp = s.max_hp
+	hp = max_hp
+	atk = s.atk
+	def = s.def
+	base_atk = atk
+	base_def = def
+	for i in 11:   # element resist rec+0x30..0x3e (8), ailment resist rec+0x40..0x44 (3), s16 (COMBAT.md EnemyParam)
+		resist[i] = int(rec.get("o%02x" % (0x30 + 2 * i), 0))
+	sf = OpdLoader.load_object(dir)
+	spr.sprite_frames = sf
+	spr.material = OpdLoader.make_material(dir)
+	spr.centered = false
+	add_child(spr)
+	spr.frame_changed.connect(_place_sprite)
+	spr.animation_changed.connect(_place_sprite)
+	spawn_pos = position
+
+# EnemyParam s32 = (hi u16 << 16) | lo u16 (DATA_TABLES.md section 3).
+static func _s32(rec: Dictionary, hi: String, lo: String) -> int:
+	return ((int(rec.get(hi, 0)) & 0xffff) << 16) | (int(rec.get(lo, 0)) & 0xffff)
+
+func play(anim: int, loop := true, speed := 1.0) -> void:
+	var n := "a%03d" % anim
+	if spr.animation == n and spr.is_playing():
+		return
+	sf.set_animation_loop(n, loop)
+	spr.speed_scale = speed
+	spr.play(n)
+	_place_sprite()   # a000 is already the current animation at setup: no animation_changed, so a still first frame was never placed
+
+func anim_finished() -> bool:
+	return not spr.is_playing()
+
+func _place_sprite() -> void:
+	if spr.sprite_frames == null or not sf.get_meta("offsets").has(spr.animation):
+		return
+	if spr.frame >= sf.get_meta("offsets")[spr.animation].size():
+		return
+	var o: Vector2 = sf.get_meta("offsets")[spr.animation][spr.frame]
+	SpriteFlip.place(spr, o + origin_shift, facing != art_dir, _pivot_x())
+
+# Mirror axis of the current frame in art space (relative to the enemy position): centre x of body box 0 (shifted). Facing changes mirror
+# the sprite AND all boxes about this line, so the body box stays where it is (V playtest 2026-10-18: enemies "teleported" on turning because
+# the mirror was the canvas origin, not the body). A frame without boxes keeps the previous axis. docs/ENEMY_AI.md "Flip pivot".
+var _pivot_cache := 0.0
+func _pivot_x() -> float:
+	if spr.sprite_frames != null:
+		var bs := HitCheck.frame_boxes(sf, spr.animation, spr.frame)
+		if not bs.is_empty():
+			_pivot_cache = float(bs[0].x) + origin_shift.x + float(bs[0].w) * 0.5
+	return _pivot_cache
+
+# Boxes of the current frame as world Rect2 (mirrored by facing about the body-box centre).
+func boxes() -> Array:
+	var out := []
+	var px := _pivot_x()
+	for b in HitCheck.frame_boxes(sf, spr.animation, spr.frame):
+		out.append(SpriteFlip.box(b, position, facing != art_dir, px, origin_shift))
+	return out
+
+func _solid(p: Vector2) -> bool:   # stage point probe, false without a stage
+	return is_solid.is_valid() and is_solid.call(p)
+
+func _ensure_init() -> void:   # Init runs once, on the first frame or the first query that needs its data (player contact / overlay can come first)
+	if _first:
+		_first = false
+		_init_state()
+
+func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
+	dt = minf(dt, Player.DT_MAX)   # measured frame time clamped to 2/59.94 (exe 0x82222c08, roadmap M1/08)
+	if puppet:   # online copy: the host runs the AI; only the local death scatter moves
+		_update_scatter(dt)
+		return
+	if removed:
+		return
+	_ensure_init()
+	_tick_ailments(dt)
+	if removed:
+		return
+	if active and not petrified:
+		_think(dt)
+	_update_scatter(dt)
+	if ground_follow and hit != null:
+		_move_ground(dt)
+	elif land_sweep and hit != null:   # set.dat walkers (skeleton, axe knight): walls stop the sideways move (V 2026-10-24: they walked into walls)
+		var nx := _step_x(vel.x * dt)
+		if vel.y > 0.0:   # falling walker: stop on the first floor row crossed (task 65: no tunnelling/embedding)
+			position = Vector2(nx, BodyProbe.fall_y(hit.point, Vector2(nx, position.y), vel.y, dt))
+		else:
+			position = Vector2(nx, position.y + vel.y * dt)
+	elif wall_stop and hit != null:
+		position = Vector2(_step_x(vel.x * dt), position.y + vel.y * dt)
+	elif not own_move:
+		# vt+0x74 Move 0x82241f10: step capped at dt x 60 x 8 (0x821c0328 = 8.0) = 480 px/s; v itself is not changed (FD-1)
+		var cap := dt * 60.0 * 8.0
+		var l := vel.length()
+		if l * dt <= cap:
+			position += vel * dt
+		elif l > 0.0:
+			position += vel / l * cap
+
+# Ground walker vs the stage hit map (same rules as the player): walls block (front probes), slopes climbed up to 2 px per step,
+# stick to the floor over slopes (3 px), otherwise fall. Half width 6 px, height 40 px are estimates.
+func _body_blocked(x: int, y: int) -> bool:
+	var w := int(wall_hw)
+	return hit.solid(x - w, y - 1) or hit.solid(x + w, y - 1) or hit.solid(x - w, y - 24) or hit.solid(x + w, y - 24) or hit.solid(x, y - 40)
+
+# Sideways move of a set.dat walker, pixel by pixel like _move_ground: a wall (_body_blocked) stops it, 1-2 px steps (slopes) are climbed.
+# Returns the new x; position.y follows a climbed step. INFERRED: the exe's walker wall probe is not traced (same body probe as the zombie).
+func _step_x(dx: float) -> float:
+	var tx := position.x + dx
+	var x := int(floor(position.x))
+	var y := int(floor(position.y))
+	blocked_x = false
+	while int(floor(tx)) != x:
+		var nx := x + (1 if tx > x else -1)
+		if not _body_blocked(nx, y):
+			x = nx
+		elif not _body_blocked(nx, y - 1):
+			x = nx; y -= 1
+		elif not _body_blocked(nx, y - 2):
+			x = nx; y -= 2
+		else:
+			blocked_x = true
+			break
+	if y != int(floor(position.y)):
+		position.y = float(y)
+	return float(x) + (tx - floor(tx)) if not blocked_x else float(x) + (position.x - floor(position.x))
+
+func _move_ground(dt: float) -> void:
+	var x := int(floor(position.x))
+	var y := int(floor(position.y))
+	var tx := position.x + vel.x * dt
+	var blocked := false
+	while int(floor(tx)) != x:
+		var nx := x + (1 if tx > x else -1)
+		if not _body_blocked(nx, y):
+			x = nx
+		elif not _body_blocked(nx, y - 1):
+			x = nx; y -= 1
+		elif not _body_blocked(nx, y - 2):
+			x = nx; y -= 2
+		else:
+			blocked = true
+			break
+	blocked_x = blocked
+	position.x = float(x) + (tx - floor(tx)) if not blocked else float(x) + (position.x - floor(position.x))
+	var drop := 0
+	while drop < 3 and not hit.solid(x, y):
+		y += 1; drop += 1
+	if hit.solid(x, y):
+		fall_v = 0.0
+		position.y = float(y)
+	else:   # airborne: base fall gravity (B3)
+		fall_t += dt
+		fall_v = fall_step(fall_v, fall_t, dt)
+		position.y = BodyProbe.fall_y(hit.point, position, fall_v, dt)
+
+# Base fall 0x82244bbc (CONFIRMED): per frame T += dt; vy += g*(600*dt + pi*T^2), g = +0xe8 = 1, no cap. The pi*T^2 term is per 60 Hz frame,
+# scaled by dt*60 here (exact at 60 Hz): 600 + 188.5*T^2 px/s^2. Caller advances T before the call.
+# NOTE 2026-11-05 (gergoth.md "Closing pass 2" item 2): the listing reads lane 0 of 0x821c497c = 0.8 (x 0.5), i.e. 0.4 T^2, not pi; fix pending
+# for all enemies (roadmap M4/ENEMY_ROUTINES "Base fall"); Gergoth already uses the exe value through EnemyTerrain.
+static func fall_step(vy: float, t: float, dt: float) -> float:
+	return vy + 600.0 * dt + PI * t * t * dt * 60.0
+
+# OPD box rule for enemies (0x82245af8, PLAYER_PHYSICS.md "Hitboxes", CONFIRMED): 1 box = body AND contact; 2+ boxes = box 0 body only,
+# box 1 contact only (boxes beyond index 1 are never read).
+func hurt_boxes() -> Array:   # where the player's attacks land
+	return boxes().slice(0, 1)
+
+func contact_boxes() -> Array:   # what damages the player on touch
+	var bs := boxes()
+	return bs if bs.size() <= 1 else bs.slice(1, 2)
+
+# The regions the hit tests use (HitCheck): the boxes above, or HitQuad regions for enemies that register turned boxes (exe region class
+# 0x821e1948, e.g. Spittle Bone vt+0x9c 0x822f9c18). hurt_boxes / contact_boxes stay Rect2 (bounding rects) for overlays, spark points, aim.
+func hurt_shapes() -> Array:
+	return hurt_boxes()
+
+func contact_shapes() -> Array:
+	return contact_boxes()
+
+# Contact damage: enemy ATK on a contact box touching the player rect (COMBAT.md Enemy -> player). 0 if no contact.
+func contact_damage(player_rect: Rect2, player_def: float, player_mnd: float, player_max_hp: float, p_resist: Array = [], flags := 0x40000009) -> float:
+	if removed or not visible or hp <= 0.0:
+		return 0.0
+	if HitCheck.any(contact_shapes(), player_rect):
+		return CvDamage.enemy_hits_player(atk, flags, player_def, player_mnd, player_max_hp, p_resist)
+	return 0.0
+
+# vt+0x30 hit received. Returns damage dealt. Player attack hooks are not wired yet.
+func receive_hit(power: float, flags := 0, dragon_helm: Array = [], berserker: Array = []) -> float:
+	if removed or hp <= 0.0:
+		return 0.0
+	own_hit = true   # every caller is this console's own player's attack (a remote player's hit reaches the host through NetSession HIT, which restores the flag)
+	if puppet: return net_hit.call(self, power, flags) if net_hit.is_valid() else 0.0   # online copy: the host applies the damage
+	var d := CvDamage.player_hits_enemy(power, flags, def, max_hp, resist, dragon_helm, berserker, petrified)
+	hp = clampf(hp - d, 0.0, max_hp)
+	if int(d) > 0:   # 0x82246df0: hit spark + sound + damage number for every damaging hit (docs/ENEMY_AI.md "Hit feedback", COMBAT.md "Hit spark")
+		_hit_feedback(d, flags)
+	if hp > 0.0:
+		_apply_ailments(flags)
+	if hp <= 0.0:
+		kill()
+	else:
+		_on_hit_alive()
+	return d
+
+# The hit feedback of 0x82246df0 for a damaging hit: damage number, Grimoire damage record, element hit sound, blood or hit spark.
+func _hit_feedback(d: float, flags: int) -> void:
+	var hb := hurt_boxes()
+	var at := position + Vector2(0, -40)
+	if not hb.is_empty():
+		at = Vector2(hb[0].get_center().x, hb[0].position.y)
+	DamageNumber.spawn(get_parent(), at, int(d))
+	SaveData.record_damage(int(d))   # Grimoire "Damage Dealt": every hit's damage number (0x82248e90)
+	SePlayer.play_cue(SePlayer.hit_cue(flags), at)   # element table 0x821de560, else SE_HIT_NL 0x2a
+	# hit position not traced: centre of the hurt box (INFERRED); +0x1b4 is the normalized hit direction (attacker -> enemy, INFERRED from the target)
+	var hp_at: Vector2 = hb[0].get_center() if not hb.is_empty() else at
+	var hdir := Vector2(1.0 if target == null or position.x >= target.position.x else -1.0, 0.0)
+	# 0x82228938: slash / spear first and blood index o4a >= 0 -> blood instead of the spark (BloodEffect)
+	if BloodEffect.spawn(get_parent(), hp_at, hdir, flags, int(stats.get("record", {}).get("o4a", -1))) == null:
+		HitSpark.spawn(get_parent(), hp_at, flags)
+
+# Hit handler 0x82247194..0x822473d0 (CONFIRMED): each ailment bit that lands (resist rec+0x40/42/44 = resist[8..10], COMBAT.md:
+# 0x2000 -> [8], 0x8000 -> [9], 0x4000 -> [10]) and is not already active starts it. 0x4000 poison 30 s (0x821bfa84); 0x2000 curse 30 s,
+# ATK and DEF x0.5 (0x82247398); 0x8000 stone: DEF = 0, +0x220 set (Think skipped, x2 damage). Ailment effect object (0x8222c8f8, size 0xa8)
+# not drawn (GAP). Bosses have resist 0 = never.
+func _apply_ailments(flags: int) -> void:
+	if flags & 0x4000 and poison_t <= 0.0 and CvDamage.ailment_lands(resist[10], rng):
+		poison_t = 30.0
+		poison_tick = 0.0
+	if flags & 0x2000 and curse_t <= 0.0 and CvDamage.ailment_lands(resist[8], rng):
+		curse_t = 30.0
+		atk *= 0.5
+		def *= 0.5
+	if flags & 0x8000 and not petrified and CvDamage.ailment_lands(resist[9], rng):
+		petrified = true
+		def = 0.0
+
+# Tick 0x822417e0 (CONFIRMED, ENEMY_AI.md): poison -1 HP each 1 s with a damage number, death via vt+0x5c; curse end restores ATK/DEF.
+func _tick_ailments(dt: float) -> void:
+	if poison_t > 0.0:
+		poison_t -= dt
+		poison_tick += dt
+		if poison_tick >= 1.0:
+			poison_tick -= 1.0
+			hp = maxf(hp - 1.0, 0.0)
+			DamageNumber.spawn(get_parent(), position + Vector2(0, -40), 1)
+			if hp <= 0.0:
+				poison_t = 0.0
+				kill()
+				return
+	if curse_t > 0.0:
+		curse_t -= dt
+		if curse_t <= 0.0:
+			atk = base_atk
+			def = base_def
+
+func clear_ailments() -> void:   # OnDeath 0x82247990 / reset
+	if curse_t > 0.0 or petrified:
+		atk = base_atk
+		def = base_def
+	poison_t = 0.0
+	curse_t = 0.0
+	petrified = false
+
+func kill() -> void:   # vt+0x5c
+	hp = 0.0
+	killed = true
+	clear_ailments()
+	_on_death()
+	died.emit(self)
+
+# Death part scatter (0x82247d00 per part: random angle/speed, 50 % mirrored, faded). The death frame's parts are re-cut from the
+# baked frame PNG (parts = [[ox, oy, w, h], ...] from the OPD frame). Gap: angle/speed ranges untraced (upward fan 60..140 px/s here),
+# gravity 600; overlapping parts duplicate the pixels of the part drawn above them.
+var _scatter: Node2D = null
+var _scatter_v: Array = []
+func scatter(frame: int, parts: Array) -> void:
+	var f = sf.get_meta("frames")[frame]
+	var tex := load("%s/frames/%03d.png" % [asset_dir, frame]) as Texture2D
+	if tex == null:
+		return
+	spr.visible = false
+	_scatter = Node2D.new()
+	_scatter.scale.x = -1.0 if facing != art_dir else 1.0
+	_scatter.position.x = 2.0 * _pivot_x() if facing != art_dir else 0.0
+	add_child(_scatter)
+	for p in parts:
+		var s := Sprite2D.new()
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = Rect2(p[0] - f.ox, p[1] - f.oy, p[2], p[3])
+		s.texture = at
+		s.material = spr.material
+		s.centered = false
+		s.position = Vector2(p[0], p[1]) + origin_shift
+		s.flip_h = rng.randi() % 2 == 0
+		_scatter.add_child(s)
+		var a := deg_to_rad(rng.randf_range(-150.0, -30.0))
+		_scatter_v.append(Vector2.from_angle(a) * rng.randf_range(60.0, 140.0))
+
+func _update_scatter(dt: float) -> void:
+	if _scatter == null:
+		return
+	for i in _scatter.get_child_count():
+		_scatter_v[i].y += 600.0 * dt
+		_scatter.get_child(i).position += _scatter_v[i] * dt
+
+func _clear_scatter() -> void:
+	if _scatter != null:
+		_scatter.queue_free()
+		_scatter = null
+		_scatter_v.clear()
+	spr.visible = true
+
+func reset() -> void:   # vt+0x78
+	_clear_scatter()
+	clear_ailments()
+	hp = max_hp
+	removed = false
+	killed = false
+	visible = true
+	vel = Vector2.ZERO
+	_reset()
+
+# ---- online replication (net/net_session.gd, docs/COOP.md "Prototype"). The host sends the generic body; a puppet takes it. The current
+# animation frame carries the hurt / contact boxes, so hits and contact damage on a puppet use the same boxes() as the host.
+func net_snapshot() -> Array:
+	return [position.x, position.y, String(spr.animation), spr.frame, facing, hp, max_hp, visible, state, removed, modulate.a, net_extra(), net_skeleton(), spr.visible]
+
+# What the player sees of this enemy, for the puppet audit (tests/tools/puppet_audit.gd compares host and client): the body animation, the
+# visibility switches and the skeleton's anim / flip / visibility. Frames are left out (a snapshot is up to 33 ms old).
+func visual_state() -> Dictionary:
+	var d := {"anim": String(spr.animation), "spr_visible": spr.visible, "visible": visible, "facing": facing, "alpha": snappedf(modulate.a, 0.01)}
+	var jp = get("jp")
+	if jp != null and jp is JntPlayer:
+		d["jp_anim"] = jp.anim
+		d["jp_flip"] = jp.flip
+		d["jp_visible"] = jp.visible
+		d["jp_overrides"] = jp.frame_override.size()
+		d["jp_finished"] = jp.finished
+	return d
+
+# Joint-skeleton enemies (JntPlayer in `jp`: Gergoth, Treant, Menace, ...) draw their body from the skeleton, not from `spr`, and the AI that
+# calls jp.play() / sets flip / speed runs on the host only: a puppet would show pose 0 and glide (V play-test 2026-11-08, Gergoth). The skeleton's
+# play state rides in snapshot field 12 and is re-applied when the puppet's own tick has drifted (JntPlayer.net_state / net_apply).
+func net_skeleton() -> Array:
+	var jp = get("jp")
+	if jp == null or not (jp is JntPlayer):
+		return []
+	return jp.net_state()
+
+func _net_apply_skeleton(a: Array) -> void:
+	var jp = get("jp")
+	if jp == null or not (jp is JntPlayer):
+		return
+	jp.net_apply(a)
+
+# Class state that decides the boxes or the drawing beyond the body frame (a neck chain, parts, a phase): a subclass returns it here and takes
+# it back in net_apply_extra() on the puppet. Empty = the generic body is enough. (COOP.md "What a full enemy port must replicate" 4.)
+func net_extra() -> Array:
+	return []
+
+func net_apply_extra(_a: Array) -> void:
+	pass
+
+func apply_snapshot(s: Array) -> void:
+	var dead_now := float(s[5]) <= 0.0 or bool(s[9])
+	if _net_dead and not dead_now:   # respawned on the host (zone reset): clear the local death presentation first
+		_net_dead = false
+		reset()
+	position = Vector2(float(s[0]), float(s[1]))
+	facing = int(s[4])
+	max_hp = float(s[6])
+	state = int(s[8])
+	if not _net_dead and dead_now and visible and spr.visible:   # the host's kill: play the death here (OnDeath sounds, scatter, died)
+		_net_dead = true
+		kill()
+	_net_dead = _net_dead or dead_now
+	hp = 0.0 if dead_now else float(s[5])
+	if not _net_dead or not bool(s[9]):
+		var a := StringName(s[2])
+		if sf != null and not sf.has_animation(a) and String(a).length() == 4 and String(a).begins_with("f") and String(a).substr(1).is_valid_int():
+			var fr := String(a).substr(1).to_int()   # a fixed-frame animation the host's AI made at run time (show_frame): make it here too
+			if fr < (sf.get_meta("frames") as Array).size():
+				ensure_frame_anim(fr)
+		if sf != null and sf.has_animation(a):
+			if spr.animation != a:
+				spr.animation = a
+			spr.pause()
+			spr.frame = int(s[3])
+	visible = bool(s[7]) and not bool(s[9])   # `removed` stays false on a puppet: the local zone never respawns it (the host does)
+	modulate.a = float(s[10])
+	if s.size() > 11 and not (s[11] as Array).is_empty():
+		net_apply_extra(s[11])
+	if s.size() > 12 and not _net_dead and not (s[12] as Array).is_empty():
+		_net_apply_skeleton(s[12])
+	if s.size() > 13 and not _net_dead and not dead_now:   # classes that draw their own parts hide the OPD body (mimic chest, plant, Gergoth): the copy must too
+		spr.visible = bool(s[13])
+
+func _init_state() -> void: pass
+func _think(_dt: float) -> void: pass
+func _on_hit_alive() -> void: pass
+func _on_death() -> void: pass
+func _reset() -> void: pass
+
+func _tick() -> int:   # anim time in 60 Hz ticks ([sprite+4]+0x14)
+	var a := spr.animation
+	var n := 0.0
+	for i in spr.frame:
+		n += sf.get_frame_duration(a, i)
+	if spr.frame < sf.get_frame_count(a):
+		n += spr.frame_progress * sf.get_frame_duration(a, spr.frame)
+	return int(n)
+
+func _snap_floor() -> void:   # base drop-to-floor 0x82243b08 / 0x82243b90 (probe INFERRED)
+	position.y = BodyProbe.drop_to_floor(_solid, position)
+
+func _face_target() -> void:   # toward the player; right on equal x
+	if target:
+		facing = 1 if target.position.x >= position.x else -1
+
+# Fixed OPD frame as a one-step animation "fNNN" (classes whose sprite call sets a frame index, not an OPD anim: nirus 6..10).
+func ensure_frame_anim(frame: int) -> String:
+	var n := "f%03d" % frame
+	if not sf.has_animation(n):
+		var f = sf.get_meta("frames")[frame]
+		sf.add_animation(n)
+		sf.add_frame(n, load(asset_dir + "/" + f.png) if f.png != null else null)
+		sf.get_meta("offsets")[n] = [Vector2(f.ox, f.oy)]
+		sf.get_meta("steps")[n] = [frame]
+	return n
+
+func show_frame(frame: int) -> void:
+	var n := ensure_frame_anim(frame)
+	if spr.animation != n:
+		spr.play(n)

@@ -1,0 +1,73 @@
+# Headless test: godot --headless --path godot --script res://tests/enemies/gergoth_confine_test.gd
+# V 2026-10-26: Gergoth never goes through a solid object. Real stage 00_00; since 2026-11-05 the exe base collision does it (EnemyTerrain:
+# wall probes 42 px ahead while |vx| > 0, the mover capped at 480 px/s): long wall-ward velocities and the jump back from every spot end inside
+# the room (the logged root stays 39 px off each wall; MARGIN allows the probe sampling), never in a solid point. (A body placed inside a wall
+# with no velocity is not pushed out in the exe either: no wall probes are registered then.)
+extends SceneTree
+var fails := 0
+
+func _eq(name: String, got, want) -> void:
+	if got != want:
+		fails += 1
+		print("FAIL ", name, ": got ", got, " want ", want)
+
+func _init() -> void:
+	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
+	var p := Node2D.new()
+	p.position = Vector2(3300, 336)
+	root.add_child(p)
+	var so := StageObjects.new()
+	root.add_child(so)
+	so.setup(hit, "00_00", [p])
+	for i in 3:
+		await physics_frame
+	var g: EnemyGergoth
+	for e in so.all_enemies():
+		if e is EnemyGergoth:
+			g = e
+	_eq("found Gergoth with walls", [g != null, g != null and not is_nan(g._wall_l)], [true, true])
+	const MARGIN := 19.0   # pushing into a wall the exe stops at the last free column - 20 (right: the (20, 64) probe meets the wall cell first) / wall + 42 (left)
+	var lo := g._wall_l + MARGIN
+	var hi := g._wall_r - MARGIN
+	_eq("walls are the arena room (3088..3536)", [absf(g._wall_l - 3088.0) < 20.0, absf(g._wall_r - 3536.0) < 20.0], [true, true])
+	# long wall-ward velocity in the air and on the floor for 3 s: the root never leaves the room, never in a solid point
+	var worst_out := 0.0
+	var in_solid := 0
+	for vx in [900.0, -900.0]:
+		g.position = Vector2(3330.0, 368.0)
+		g.reset_terrain()
+		g.vel = Vector2(vx, 0.0)
+		for i in 180:
+			g.vel.x = vx
+			await physics_frame
+			if g.state == EnemyGergoth.S_TURN:   # the AI turned at the wall: the measured 78 px anchor swap of the turn is not a wall push
+				break
+			if g.state == EnemyGergoth.S_BACK or g.state == EnemyGergoth.S_WALK:   # 2026-11-13: at the wall the exe AI steps back (target behind, wall ahead < 128 px); walk / step back
+				break   # zero vx on their foot-plant poses (0x822913f0 / 0x822917a8), which drops the wall probes in the exe too, so a forced push is not contained there
+			worst_out = maxf(worst_out, maxf(lo - g.position.x, g.position.x - hi))
+			if hit.solid(int(g.position.x), int(g.position.y) - 2):
+				in_solid += 1
+	_eq("root stays inside the room under a 900 px/s push", worst_out <= 0.01, true)
+	_eq("root never in a solid point", in_solid, 0)
+	# V 2026-10-27: the jump back (state 17) from every spot, both facings: he must end inside the room, standing on the floor, never stuck in a wall
+	var bad := []
+	for facing_ in [1, -1]:
+		for x0 in [3170.0, 3220.0, 3300.0, 3380.0, 3450.0, 3495.0]:
+			g.position = Vector2(x0, 368.0)
+			g.reset_terrain()
+			g.vel = Vector2.ZERO
+			g.facing = facing_
+			g._enter(EnemyGergoth.S_SLIDE)
+			var n := 0
+			while g.state == EnemyGergoth.S_SLIDE and n < 600:
+				await physics_frame
+				n += 1
+				if g.position.x < lo - 0.01 or g.position.x > hi + 0.01 or hit.solid(int(g.position.x), int(g.position.y) - 10):   # the landing probe point may sit a fall step inside the floor for one update (exe)
+					bad.append("x0=%d f=%d t=%d x=%.0f y=%.0f" % [x0, facing_, n, g.position.x, g.position.y])
+					break
+			await physics_frame
+			if absf(g.position.y - 368.0) > 2.0:
+				bad.append("not on the floor: x0=%d f=%d y=%.0f state=%d" % [x0, facing_, g.position.y, g.state])
+	_eq("jump back from every spot ends inside the room on the floor", bad, [])
+	print("gergoth_confine_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
+	quit(fails)

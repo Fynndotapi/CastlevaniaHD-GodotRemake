@@ -1,0 +1,180 @@
+# Lerajie's rifle shot: class "snip0" shot (ctor 0x824f1b00, vtable 0x821ed140, update 0x824f2450, path 0x824f30f0), docs/enemies/snip0.md.
+# Built while Lerajie aims: a ray from the muzzle is marched in 0.5 px steps (up to 2000 px, 6 bounces) and reflected off solid tiles; the
+# path shows as a pulsing pale blue sight line (alpha |sin|, phase += 180 deg/s). On release the bullet runs the path at 2000 px/s, with a
+# spark and SE 0x65 at each corner (the last too); it is removed at the path end. Not breakable by the player (rule 9, snip0.md). Same interface as EnemyArrow for player_damage.gd.
+class_name EnemyRicochetShot extends Node2D
+
+const STEP := 0.5               # 0x82103838
+const BOUNCE_JUMP := 8.0        # 0x821f8980: after a bounce the point moves 8 steps (4 px) along the new heading
+const MAX_LEN := 2000.0         # 0x82103664
+const BOUNCES := 6              # +0x180
+const SPEED := 2000.0           # 0x821f9890
+const PULSE := PI               # 0x821db888: 180 deg/s
+const SE_RICOCHET := 0x65
+const BOX := Rect2(-2, -2, 4, 4)   # 0x824f1fd0: +-2 px around the bullet (state 3 only)
+const LINE_COLOR := Color8(0xb0, 0xd0, 0xff)
+
+var atk := 0.0
+var flags := 0x40000001   # no target bit 8 (SHOT_FLAGS.md)
+var harmful := false            # only the moving bullet hurts
+var dead := false
+var held := true                # +0x179 = 0 until Lerajie fires
+var path: Array[Vector2] = []   # +0x1a8 corner list, world space
+var is_solid: Callable = Callable()
+var on_sound: Callable = Callable()
+var sounds: Array = []
+var _seg := 1                   # +0x17c next corner
+var _phase := 0.0
+var _last := Vector2.ZERO       # bullet position at the start of the frame
+var _line: Line2D
+var _dot: Polygon2D
+
+# muzzle world position, angle in radians (0 = right, y down), facing -1 mirrors x
+func aim(muzzle: Vector2, angle_deg: float, facing: int) -> void:
+	position = Vector2.ZERO
+	var d := Vector2(cos(deg_to_rad(angle_deg)) * float(facing), sin(deg_to_rad(angle_deg)))
+	path = trace(muzzle, d)
+
+func trace(from: Vector2, d: Vector2) -> Array[Vector2]:   # 0x824f30f0
+	var out: Array[Vector2] = [from]
+	var step := d * STEP
+	var p := from
+	var disp := Vector2.ZERO   # uStack_8c8: the sum of the steps, so the 2000 px limit is the DISPLACEMENT from the muzzle, not the path length
+	var left := BOUNCES
+	while left > 0:
+		p += step
+		disp += step
+		if disp.length() > MAX_LEN:
+			break
+		if not _solid(p):
+			continue
+		# flat tile (slope tiles, flags 0xc0, not built): the corner is the stepped point inside the tile, one axis flips, the point then jumps 8 steps on
+		if _flip_x(p, step):
+			step.x = -step.x
+		else:
+			step.y = -step.y
+		out.append(p)
+		left -= 1
+		p += step * BOUNCE_JUMP
+	if out.size() == 1:   # the end is only stored when there was no bounce
+		out.append(p)
+	return out
+
+# 0x824f3fe0: which axis a flat tile reflects. Push-out distance out of the tile along each axis of travel (16 px tiles: leaving a tile
+# you entered moving left / up costs 16 - (c & 15), moving right / down 1 + (c & 15); an axis with no motion counts 0). Reflect x when the
+# way out in x is not longer than in y; but when the x push is non-zero and both tiles 16 px to the left and right of the point are solid,
+# it is a floor / ceiling: reflect y. y push-out functions (0x823c29c8 / 0x823c2d80) assumed to mirror the x ones (INFERRED).
+func _flip_x(p: Vector2, step: Vector2) -> bool:
+	var xi := int(p.x)
+	var yi := int(p.y)
+	var px := 0
+	var py := 0
+	if absf(step.x) > 0.00001:
+		px = 16 - (xi & 15) if step.x <= 0.0 else 1 + (xi & 15)
+	if absf(step.y) > 0.00001:
+		py = 16 - (yi & 15) if step.y <= 0.0 else 1 + (yi & 15)
+	if px > 0 and _solid(Vector2(xi - 16, yi)) and _solid(Vector2(xi + 16, yi)):
+		return false
+	return py >= px
+
+func _solid(q: Vector2) -> bool:
+	return is_solid.is_valid() and is_solid.call(q)
+
+func _ready() -> void:
+	z_index = 5
+	_line = Line2D.new()
+	_line.width = 1.0
+	_line.default_color = LINE_COLOR
+	for p in path:
+		_line.add_point(p)
+	add_child(_line)
+	_dot = Polygon2D.new()
+	_dot.polygon = PackedVector2Array([Vector2(-2, -2), Vector2(2, -2), Vector2(2, 2), Vector2(-2, 2)])
+	_dot.color = Color(1, 1, 0.85)
+	_dot.visible = false
+	add_child(_dot)
+	if not path.is_empty():
+		_dot.position = path[0]
+
+func release() -> void:   # Lerajie's fire frame: +0x179 = 1 -> state 3
+	held = false
+	harmful = true
+	_last = bullet_pos()
+	_line.visible = false
+	_dot.visible = true
+
+# vt+0x5c (base 0x8249c260: +0x16d = 1), sent by Lerajie's 0x82487e28 on petrify and death: vt+0x14 0x824f2400 removes the shot while its
+# state +0x1a0 <= 2 (held / tracing); a flying bullet (state 3) ignores it.
+func stop() -> void:
+	if held and not dead:
+		dead = true
+		harmful = false
+		queue_free()
+
+const MAX_AGE := 20.0           # vt+0x14 0x824f2400: age +0x174 += dt, > 20 s (0x820f8cdc) -> removed
+var age := 0.0
+
+func _physics_process(dt: float) -> void:
+	dt = minf(dt, Player.DT_MAX)
+	if dead:
+		return
+	age += dt
+	if age > MAX_AGE:
+		dead = true
+		harmful = false
+		queue_free()
+		return
+	if held:
+		_phase += PULSE * dt
+		_line.modulate.a = absf(sin(_phase))
+		return
+	_last = _dot.position
+	var move := SPEED * dt
+	while move > 0.0 and _seg < path.size():
+		var to: Vector2 = path[_seg]
+		var dist := _dot.position.distance_to(to)
+		if dist > move:
+			_dot.position += (to - _dot.position) / dist * move
+			move = 0.0
+		else:
+			# arrival: the frame ends on the corner (0x824f2450 snaps the next one, SE 0x65 + spark at every corner, the last included)
+			_dot.position = to
+			move = 0.0
+			_seg += 1
+			_se(SE_RICOCHET, to)
+			_spark(to)
+	if _seg >= path.size():
+		dead = true
+		harmful = false
+		queue_free()
+
+# p_com00 hit effect 0x8222d6d0 type 0 (anim 0x3f), state 5 (vt+0x38), random rotation frand(0, pi / 2), at the corner; plays once, frees itself.
+func _spark(at: Vector2) -> void:
+	var par := get_parent()
+	if par == null:
+		return
+	var fx := FxSprite.spawn(par, 0x3f, at)
+	if fx != null:
+		fx.rotation = randf_range(0.0, PI * 0.5)
+
+func _se(id: int, at: Vector2) -> void:
+	sounds.append(id)
+	if on_sound.is_valid():
+		on_sound.call(id, at)
+	else:
+		SePlayer.play(id, at)
+
+func bullet_pos() -> Vector2:
+	return _dot.position if _dot != null else (path[0] if not path.is_empty() else position)
+
+# 0x824f1fd0 registers a quad +-2 px wide swept along the bullet's step (it moves 33 px a frame): the boxes cover the segment from last frame.
+func hit_rects() -> Array:
+	if not harmful or dead:
+		return []
+	var out: Array = []
+	var from := _last
+	var to := bullet_pos()
+	var n := maxi(1, int(ceil(from.distance_to(to) / 3.0)))
+	for i in n + 1:
+		out.append(Rect2(from.lerp(to, float(i) / float(n)) + BOX.position, BOX.size))
+	return out

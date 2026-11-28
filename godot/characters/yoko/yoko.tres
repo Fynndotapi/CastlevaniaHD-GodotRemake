@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CharacterDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/common/character_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+char_id = 8
+key = "Yoko"
+sprite_dir = "res://assets/players/yoko"
+ability_mask = 0
+warp_frames = Vector2i(82, 98)
+bust_frame = 156
+weapon_char_id = 8
+body_box = Rect2(-4, -40, 8, 39)
+low_box = Rect2(-4, -16, 8, 15)
+hp = 300.0
+mp = 100.0
+str_stat = 4.0
+int_stat = 8.0
+con = 4.0
+mnd = 6.0
+lck = 5.0
+slot_bits = 20476
+personal_skill_cost = 0.0
+dive_kick = false
+slide_se2 = true

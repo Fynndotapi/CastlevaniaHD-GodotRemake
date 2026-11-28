@@ -1,0 +1,797 @@
+# The Creature ("frank", sprite set frank) per docs/enemies/frank.md. An OPD enemy (canvas-origin frames, a second part for the arm cannon)
+# driven by a state-function pointer (+0xf3f8, Think 0x82316600). Once it notices the player (same room, or within 256 px with a clear line,
+# or a hit) it decides from the idle (0x82316e80), waits 1 s and acts: walk forward / back (40 px/s steps), turn, an electric bolt that runs
+# along the floor, an arm cannon aimed at the player for 2 s that fires a cannonball (with recoil), a grab, or a leap onto the player's floor.
+class_name EnemyCreature extends EnemyBase
+
+const S_IDLE := 0        # 0x823178c8 anim 0 loop, decide
+const S_NEXT := 1        # 0x823179e8 1 s, then the pick (+0xf404)
+const S_FWD := 2         # 0x82317d20
+const S_BACK := 3        # 0x82317e70
+const S_TURN := 4        # 0x82317fc8
+const S_GRAB := 5        # 0x823180e8
+const S_HOLD := 6        # 0x82318528
+const S_BOLT := 7        # 0x82318be8
+const S_BOLT_RUN := 8    # 0x82318d60
+const S_BOLT_END := 9    # 0x82318e20
+const S_CANNON := 10     # 0x82318ef0
+const S_CANNON_UP := 11  # 0x82318fe8
+const S_AIM := 12        # driver 0x82315320 (the state run from the driver)
+const S_FIRE := 13       # 0x823191b0
+const S_RECOIL := 14     # 0x82319390
+const S_CANNON_END := 15 # 0x823195f8
+const S_JUMP := 16       # 0x823196f8
+const S_AIR := 17        # 0x823198e8
+const S_LAND := 18       # 0x82319e08
+const S_DEATH := 19      # 0x82319f50
+const S_FADE := 20       # 0x8231a0f0
+const S_CHUNK := 21      # 0x8231a298
+const S_SCATTER := 22    # 0x8231a520
+const S_GONE := 23
+
+const NOTICE := 256.0               # 0x821d9a34 (with a clear line)
+const NEAR := 5.0                   # 0x821d8700
+const MID := 60.0                   # 0x821c3000
+const FAR := 150.0                  # 0x821c4468
+const VERY_FAR := 250.0             # 0x821c4440
+const PATH := 64.0                  # 0x821d6c94 (0x8231acd8)
+const GRAB_PATH := 50.0             # 0x821c4524 (0x8231ab28)
+const RECOIL_PATH := 32.0           # 0x821bf810 (0x8231ae30, behind)
+const NEXT_T := 1.0
+const WALK_V := 40.0                # 0x821d8f34
+const WALK_T := [0.36, 0.61, 0.96, 1.18]   # 0x821da204..0x821da210: moving in [0.36, 0.61) and [0.96, 1.18), then idle
+const TURN_T := 0.35                # 0x821d4f7c
+const GRAB_T := [0.78, 1.05, 2.1]   # 0x821dd6ac, 0x821dd690, 0x821c0aac
+const HOLD_T := [0.1, 0.2, 0.3, 0.8, 1.1]   # driver windows 0x821037d8 .. 0x821c4a90
+const BOLT_RAISE := 1.0             # 0x82102fdc
+const BOLT_SHOT := 2.48             # 0x821dfb5c
+const BOLT_HOLD := 4.5              # 0x821da284
+const BOLT_HAND := Vector2(37.0, -34.0)   # 0x82315320: hand x 37 (0x821da28c) by facing, y + -34 (0x821f9870..7c, four equal lanes), from BODY_POINT
+# Part 0's point (vt+0x48) = the frame pivot (73, 67) of every body frame (the OPD header pivot), 44 px above the Godot position (canvas
+# (73, 111), the feet). The hand offsets are from it: the bolt hand (37, -34) lands on the raised hand's ball of frames 24..30 and the grab
+# rect on the reaching arm of frames 7..10 (checked against the art 2026-11-09); from the feet they were 44 px too low.
+const BODY_POINT := Vector2(0.0, -44.0)
+const GRAB_BOX := Vector2(54.0, 45.0)     # 0x823180e8: the 0x40000000 query = box record 0x821e10c0 kind 1 from the body point to + (54 x facing (0x821da240), 45 (0x821f8a80))
+const SLAM_HALF := 16.0                   # 0x82316720: +-16 (0x821f89f0) around the body point while the hold timer is in [0.8, 1.1) s
+const SLAM_POWER := 1.3                   # 0x821da27c (x ATK)
+const SLAM_FLAGS := 0x40020101
+const END_T := 0.28                 # 0x821da288
+const CANNON_T := 0.48              # 0x821da294
+const CANNON_UP_T := 0.18           # 0x821da298
+const AIM_T := 2.0                  # 0x821d8f38
+const CANNON_PIVOT := Vector2(-8.0, -72.0)   # 0x82903a00 / 0x82903a04 (x by facing)
+const MUZZLE := 20.0                # 0x821f8990
+const RECOIL_V := 100.0             # 0x821d8780 (-100 x facing)
+const RECOIL_DAMP := 5.0            # 0x821f8a10
+const UNWIND_START := 1.0
+const UNWIND := 2.0 / 3.0           # 0x821db770
+const RECOIL_END := 2.5             # 0x821d4ac4
+const JUMP_T := 0.4                 # 0x821c06c4
+const JUMP_VY := 240.0              # 0x828f6b0c
+const JUMP_VX_K := 1.4              # 0x828f6b10
+const JUMP_G1 := 480.0              # 0x828f6b08, until 0.5 s
+const JUMP_G2 := 240.0              # 0x829208bc (= 480 x 0.5), 0.5 .. 0.9 s
+const JUMP_G3 := 3000.0             # 0x821da2d8, from 0.9 s (landing time from 0x821e0124 / 0x821e0128)
+const LAND_REACH := 200.0           # 0x821d7aa4 (0x82317540)
+const LAND_T := 1.28                # 0x821da2c4
+const DEATH_T := 1.85               # 0x821da2e0
+const FADE_T := 0.3                 # 0x821df7c8 = 1 / 0.3
+const CHUNK_T := 1.0                # 0x8231a298: timer +0xf3e8 >= 1.0 (0x82102fdc) -> scatter 0x8231a520
+const SHOT_POWER := 1.25            # 0x821c866c
+const CHUNK_FRAME := 95
+
+const SE_GRAB := 0x8a
+const SE_BOLT := 0x88
+const SE_JUMP := 0x80
+const SE_LAND := 0x7e
+const SE_FADE := 0x86
+const SE_CHUNK := 0x85
+const SE_SCATTER := 0x7d
+const SE_PIECE := 0x36         # vt+0xa4 0x8231a7a0: a piece hits the terrain (and the head's 2nd contact)
+const SE_HEAD_BOUNCE := 0x68   # vt+0xa4: the head piece's first contact
+
+# Death pieces (0x8231a520): table 0x82903a08 filled by the static init 0x827dde28 (degrees x 0x828f6b14): {spin deg/s, angle deg, speed px/s}
+# per part of frame 95, 14 parts in OPD order. CONFIRMED 2026-11-09 (listing 0x8231a5f4..0x8231a6d4 + 0x827dde28).
+const PIECES := [[-90, 80, 130], [-90, 70, 150], [-90, 20, 100], [0, 90, -10], [0, 90, 10], [90, 175, 40], [-90, 5, 40],
+	[90, 160, 100], [-360, 90, 60], [-360, 70, 200], [360, 110, 200], [90, 100, 130], [90, 110, 150], [-600, 90, 200]]
+const PIECE_REST := 0.6        # 0x821c5144 (0x82247d00 f2)
+const PIECE_G := 250.0         # +0xf354 = 0x821c4440, set at the scatter
+const HEAD_PIECE := 13         # the piece whose 2nd terrain contact ends the enemy (+0xf448)
+
+# Death effects (0x8231b5a8 impact burst + 0x8224f498 chunk effect; values CONFIRMED 2026-11-02, built with FxBurst / FxSprite).
+const BURST_R := 15.0        # 0x821c4528
+const BURST_T := 0.05        # 0x821bfa40
+const BURST_N := 6
+const SPARK_SPD := [0.0, 80.0]      # 0x8231bae0: 0x821030c4 .. 0x821d64d0
+const SMOKE_SPD := [30.0, 90.0]     # 0x8231bc30: 0x821bfa84 .. 0x821dab1c
+const BURST_SCALE := 2.0            # 0x821d8f38
+const CHUNK_BURST_T := 0.8      # 0x821c497c (0x8224f498 duration)
+const CHUNK_N := 30         # 0x1e
+
+var t := 0.0                 # +0xf3e8
+var enter := true            # +0xf3fc
+var noticed := false         # +0xf3f4
+var next_state := S_IDLE     # +0xf404
+var last_attack := -1        # +0xf400
+var aim := 0.0               # +0xf424 cannon angle (Godot: radians from the facing direction, up negative)
+var unwind := 0.0            # +0xf428
+var jump_v := Vector2.ZERO
+var land_at := Vector2.ZERO  # +0xf43c
+var land_t := -1.0           # +0xf438
+var _se_once := false        # +0xf460
+var _grab_done := false
+var grabbed: Node2D = null   # +0xf410
+var bolt: EnemyCreatureBolt = null
+var ball_shot := false
+var fx_n := 0                # tests: burst / smoke / flame effects spawned (free-themselves test)
+var sounds: Array = []
+var on_se: Callable = Callable()
+var spawn_shot: Callable = Callable()
+var room_at: Callable = Callable()
+var arm: Sprite2D
+var chunk: Sprite2D
+var _opd: Dictionary = {}
+var _arm_anim := -1
+var _arm_t := 0.0
+var pieces: Array = []       # death pieces [sprite, velocity, spin (Godot sign), part index] (0x82247d00 slots)
+var head_hits := 0           # +0xf444
+var head_done := false       # +0xf448
+
+func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
+	origin_shift = Vector2(-73, -111)   # body box (61..85, 23..111) of frame 0: centre x 73, feet y 111 = Godot position (Init 0x82314f70 drops it)
+	super.setup(dir, enemy_json, p_target, is_hard)
+	wall_stop = true
+	wall_hw = 12.0
+	_opd = JSON.parse_string(FileAccess.get_file_as_string(dir + "/object.json"))
+	arm = Sprite2D.new()
+	arm.centered = false
+	arm.material = spr.material
+	arm.visible = false
+	arm.z_index = 1
+	add_child(arm)
+	chunk = Sprite2D.new()
+	chunk.centered = false
+	chunk.material = spr.material
+	chunk.visible = false
+	add_child(chunk)
+
+func _init_state() -> void:
+	_snap_floor()
+	_go(S_IDLE)
+
+func _go(s: int) -> void:   # +0xf3f8 = fn, timer 0, enter flag (only on a change)
+	if state == s and not enter:
+		return
+	state = s
+	t = 0.0
+	enter = true
+
+func _se(id: int, at = null) -> void:
+	sounds.append(id)
+	var p: Vector2 = position if at == null else at
+	if on_se.is_valid():
+		on_se.call(id, p)
+	else:
+		SePlayer.play(id, p)
+
+func _fsign() -> float:
+	return float(facing)
+
+# ---- arm cannon (part 1, P_FRANK anims 16..18) ---------------------------------------------------------------------------------------
+func _arm_play(a: int) -> void:
+	_arm_anim = a
+	_arm_t = 0.0
+	arm.visible = true
+
+func _arm_tick(dt: float) -> void:
+	if not arm.visible or _arm_anim < 0:
+		return
+	_arm_t += dt * 60.0
+	var steps: Array = _opd.anims[_arm_anim].steps
+	var tot := 0.0
+	for st in steps:
+		tot += float(st.dur)
+	var tt := fmod(_arm_t, tot)
+	var acc := 0.0
+	var fr := int(steps[-1].frame)
+	for st in steps:
+		acc += float(st.dur)
+		if tt < acc:
+			fr = int(st.frame)
+			break
+	var f = _opd.frames[fr]
+	arm.texture = load(asset_dir + "/" + f.png)
+	var right := facing > 0
+	arm.flip_h = right
+	arm.offset = Vector2(-f.ox - f.w if right else f.ox, f.oy)
+	arm.position = Vector2(CANNON_PIVOT.x * _fsign(), CANNON_PIVOT.y)
+	arm.rotation = aim * _fsign()   # the barrel (art: pointing forward) turned up / down by the aim
+
+func _pivot() -> Vector2:
+	return position + Vector2(CANNON_PIVOT.x * _fsign(), CANNON_PIVOT.y)
+
+func _aim_dir() -> Vector2:
+	return Vector2(_fsign(), 0.0).rotated(aim * _fsign())
+
+# ---- Think ------------------------------------------------------------------------------------------------------------------------
+func _think(dt: float) -> void:
+	if state == S_GONE:
+		return
+	t += dt
+	_arm_tick(dt)
+	if bolt != null and not is_instance_valid(bolt):
+		bolt = null
+	var first := enter
+	enter = false
+	match state:
+		S_IDLE:
+			if first:
+				play(0, true)
+				vel = Vector2.ZERO
+				arm.visible = false
+				_release_grab()
+			_decide()
+		S_NEXT:
+			if first:
+				play(0, true)
+				vel.x = 0.0
+			if t > NEXT_T:
+				_go(next_state)
+		S_FWD, S_BACK:
+			if first:
+				play(0, true)
+				vel.x = 0.0
+			var mv := (t >= WALK_T[0] and t < WALK_T[1]) or (t >= WALK_T[2] and t < WALK_T[3])
+			vel.x = _fsign() * WALK_V * (1.0 if state == S_FWD else -1.0) if mv else 0.0
+			if t >= WALK_T[3]:
+				vel.x = 0.0
+				_go(S_IDLE)
+		S_TURN:
+			if first:
+				play(12, false)
+				vel.x = 0.0
+			if t >= TURN_T:
+				facing = -facing   # 0x82316d90(-facing)
+				play(0, true)
+				_go(S_IDLE)
+		S_GRAB: _grab(first)
+		S_HOLD: _hold(first)
+		S_BOLT:
+			if first:
+				play(0, true)
+				vel.x = 0.0
+				_se_once = false
+				_make_bolt()   # +0xf416 -> driver: the bolt is made at the hand, held
+			if t >= BOLT_RAISE:
+				play(7, false)
+				if t >= BOLT_SHOT:
+					_go(S_BOLT_RUN)
+				elif not _se_once:
+					_se(SE_BOLT)
+					_se_once = true
+		S_BOLT_RUN:
+			if first:
+				play(8, true)
+				if bolt != null:
+					bolt.launch()   # +0xf420
+			if t > BOLT_HOLD:
+				_go(S_BOLT_END)
+		S_BOLT_END:
+			if first:
+				play(9, false)
+			if t > END_T:
+				_go(S_IDLE)
+		S_CANNON:
+			if first:
+				play(14, false)
+				vel.x = 0.0
+				ball_shot = false
+			if t >= CANNON_T:
+				_go(S_CANNON_UP)
+		S_CANNON_UP:
+			if first:
+				play(23, false)
+				aim = 0.0
+				_arm_play(17)
+			if t >= CANNON_UP_T:
+				_go(S_AIM)
+		S_AIM:   # driver 0x82315320: anim 23, the cannon follows the player for 2 s (aim rule INFERRED: toward the player, front half)
+			if target != null:
+				var to := target.position + Vector2(0, -24) - _pivot()
+				var a := atan2(to.y, to.x * _fsign())
+				aim = clampf(a, -PI * 0.5, PI * 0.5)
+			if t >= AIM_T:
+				_go(S_FIRE)
+		S_FIRE:
+			if first:
+				_arm_play(18)
+				_fire()
+				vel.x = -_fsign() * RECOIL_V
+			_recoil(dt)
+			if t >= CANNON_UP_T:
+				_go(S_RECOIL)
+		S_RECOIL:
+			if first:
+				_arm_play(16)
+				unwind = absf(aim) * UNWIND
+			_recoil(dt)
+			if t >= UNWIND_START:
+				if t >= RECOIL_END:
+					vel.x = 0.0
+					_go(S_CANNON_END)
+				else:
+					aim = move_toward(aim, 0.0, unwind * dt)
+		S_CANNON_END:
+			if first:
+				play(15, false)
+				arm.visible = false
+			if t >= END_T:
+				_go(S_IDLE)
+		S_JUMP:
+			if first:
+				play(3, false)
+				# voice cue VX_FRANKEN_ATK (0x825993b0 by name, not in the SE id table): not played (GAP)
+				vel = Vector2.ZERO
+			if t >= JUMP_T:
+				jump_v = Vector2((land_at.x - position.x) * JUMP_VX_K, -JUMP_VY)
+				land_t = -1.0
+				_se(SE_JUMP)
+				_go(S_AIR)
+		S_AIR: _air(dt, first)
+		S_LAND:
+			if first:
+				play(4, false)
+				_se(SE_LAND)
+				vel = Vector2.ZERO
+			if t >= LAND_T:
+				_go(S_IDLE)
+		S_DEATH:
+			if first:
+				play(10, false)
+				vel = Vector2.ZERO
+				arm.visible = false
+				_release_grab()
+				if bolt != null:
+					bolt.finish()
+			if t >= DEATH_T:
+				_se(SE_FADE)
+				_go(S_FADE)
+		S_FADE:   # 0x8231a0f0: the frame part (frame 95, the fallen body) shows, the body part fades out over 0.3 s
+			if first:
+				_show_chunk()
+			spr.modulate.a = clampf(1.0 - t / FADE_T, 0.0, 1.0)
+			if t >= FADE_T:
+				spr.visible = false
+				_go(S_CHUNK)
+		S_CHUNK:
+			if first:
+				_se(SE_CHUNK)
+				_chunk_flames()   # 0x8224f498: the chunk effect at the fallen body
+			if t >= CHUNK_T:
+				_go(S_SCATTER)
+		S_SCATTER:   # 0x8231a520: frame 95's 14 parts flung by the table, the impact burst at the head piece, SE 0x7d; removed once +0xf448 is set
+			if first:
+				chunk.visible = false
+				spr.modulate.a = 1.0
+				_spawn_pieces()
+				_se(SE_SCATTER)
+			_move_pieces(dt)   # the base part integrator 0x82247fd0 (runs every update)
+			if head_done:   # +0xf448: +0x15 = 0, vt+0x44(0)
+				_clear_pieces()
+				state = S_GONE
+				visible = false
+				removed = true
+
+func _recoil(dt: float) -> void:   # 0x823191b0 / 0x82319390: v -= v x 5 dt; no floor (or a slope) 32 px behind stops it (0x8231ae30)
+	vel.x -= vel.x * RECOIL_DAMP * dt
+	var behind := position + Vector2(-_fsign() * RECOIL_PATH, 0.0)
+	if is_solid.is_valid() and not _solid(behind + Vector2(0, 1)):
+		vel.x = 0.0
+
+func _fire() -> void:   # driver +0xf434: the held ball leaves the muzzle along the aim
+	ball_shot = true
+	var d := _aim_dir()
+	var b := EnemyCreatureBall.launch(_pivot() + d * MUZZLE, d, atk * SHOT_POWER)
+	b.is_solid = is_solid
+	_add_shot(b)
+
+func _make_bolt() -> void:
+	bolt = EnemyCreatureBolt.make(position + BODY_POINT + Vector2(BOLT_HAND.x * _fsign(), BOLT_HAND.y), facing, atk * SHOT_POWER)
+	bolt.is_solid = is_solid
+	_add_shot(bolt)
+
+func _add_shot(s: Node) -> void:
+	if spawn_shot.is_valid():
+		spawn_shot.call(s)
+	elif get_parent() != null:
+		get_parent().add_child(s)
+
+# ---- death effects (0x8231b5a8 impact burst, 0x8224f498 chunk effect) -----------------------------------------------------
+func _fx_parent() -> Node:
+	return get_parent() if get_parent() != null else self
+
+# 0x8231b5a8 + 0x8231bae0 / 0x8231bc30: two burst emitters radius 15, 0.05 s, 6 objects each; the sparks (p_com00 0x8222d5f8, anim
+# 6..9 by type) and the smoke (p_com00 0x8222dd18), layer 5, random angle, speed rand(0, 80) / rand(30, 90), scale 2.
+func _impact_burst(at: Vector2) -> void:
+	var p := _fx_parent()
+	FxBurst.start(p, at, BURST_R, BURST_T, BURST_N, func(q: Vector2) -> void:
+		var s := FxSprite.spawn(p, 7, q)   # 0x8231bae0 spark (type 1 -> anim 7)
+		if s == null:
+			return
+		var a := rng.randf_range(0.0, TAU)
+		s.vel = Vector2(cos(a), sin(a)) * rng.randf_range(SPARK_SPD[0], SPARK_SPD[1])
+		s.scale = Vector2.ONE * BURST_SCALE
+		s.rotation = a
+		fx_n += 1)
+	FxBurst.start(p, at, BURST_R, BURST_T, BURST_N, func(q: Vector2) -> void:
+		var s := FxSprite.spawn(p, 0x21, q, true)   # 0x8231bc30 smoke (ani_smoke02)
+		if s == null:
+			return
+		var a := rng.randf_range(0.0, TAU)
+		s.vel = Vector2(cos(a), sin(a)) * rng.randf_range(SMOKE_SPD[0], SMOKE_SPD[1])
+		s.scale = Vector2.ONE * BURST_SCALE
+		s.life = 0.2   # 0x82103d38
+		s.fade_out = true
+		fx_n += 1)
+
+# 0x8224f498 (rect burst 0x8222b9b8, 0.8 s, 30 objects; factory 0x8231b9c8): P_FRANK anim 0xb (FRANK0B) body pieces, layer 5, that fade
+# over 0.05 s, at the fallen body (frame 95). Position = the chunk sprite centre (the frame-part offsets INFERRED).
+func _chunk_flames() -> void:
+	var p := _fx_parent()
+	var at := _chunk_center()
+	FxBurst.start_rect(p, at, 30.0, 0.0, CHUNK_BURST_T, CHUNK_N, func(q: Vector2) -> void:
+		var c := CreatureChunk.spawn(p, q)
+		if c == null:
+			return
+		var a := rng.randf_range(0.0, TAU)
+		c.vel = Vector2(cos(a), sin(a)) * rng.randf_range(30.0, 90.0)
+		fx_n += 1)
+
+func _chunk_center() -> Vector2:
+	var f = _opd.frames[CHUNK_FRAME]
+	var c := Vector2(f.ox + f.w * 0.5, f.oy + f.h * 0.5) + origin_shift
+	if facing != art_dir:
+		c.x = -c.x   # mirrored about the pivot like _show_chunk (was -f.ox - f.w + origin_shift.x: 134 px off when facing right)
+	return position + c
+
+# ---- death pieces (0x8231a520 + 0x82247d00 slots + integrator 0x82247fd0 + event hook vt+0xa4 0x8231a7a0) ---------------------------
+# Each part i of frame 95 (14 parts, OPD order) is registered with spin = table[i].spin x facing, restitution 0.6, velocity
+# (cos a x speed x facing, -sin a x speed) (sin = 0x822d2870, a + pi/2 for the x lane), start = part position + the part's centre
+# offset from the frame pivot (0x8225c4c0 -> 0x823d5918: x mirrored on flip 2, int-truncated), angle 0. Exe angles turn counter-clockwise
+# on screen, so the Godot rotation is the negative.
+func _spawn_pieces() -> void:
+	_clear_pieces()
+	head_hits = 0
+	head_done = false
+	var f = _opd.frames[CHUNK_FRAME]
+	var parts: Array = f.get("parts", [])
+	var right := facing != art_dir
+	var fs := _fsign()
+	var head_at := Vector2.ZERO
+	var head_ofs := Vector2.ZERO
+	for i in mini(parts.size(), PIECES.size()):
+		var p: Array = parts[i]
+		var s := Sprite2D.new()
+		s.texture = load("%s/frames/%03d_p%d.png" % [asset_dir, CHUNK_FRAME, i]) as Texture2D
+		s.material = spr.material
+		s.centered = true
+		s.flip_h = right
+		s.top_level = true
+		s.z_index = z_index
+		var c := Vector2(f.ox + p[0] + p[2] * 0.5, f.oy + p[1] + p[3] * 0.5)   # the part centre on the canvas
+		var l := c + origin_shift
+		var ofs := Vector2(int(c.x - f.px), int(c.y - f.py))   # 0x823d5918: (part x + w/2 - pivot x) x (-1 on flip 2), part y + h/2 - pivot y
+		if right:
+			l.x = -l.x
+			ofs.x = -ofs.x
+		add_child(s)
+		s.global_position = position + l
+		var row: Array = PIECES[i]
+		var a := deg_to_rad(float(row[1]))
+		var v := Vector2(cos(a) * float(row[2]) * fs, -sin(a) * float(row[2]))
+		pieces.append([s, v, -deg_to_rad(float(row[0])) * fs, i])
+		if i == HEAD_PIECE:
+			head_at = s.global_position
+			head_ofs = ofs
+	# 0x8231a520: the impact burst at slot 13's position (+0x584) + slot 13's centre offset (+0x594), i.e. the head piece's offset counted twice
+	_impact_burst(head_at + head_ofs)
+
+# 0x82247fd0 per piece: pos += v dt; a point in the floor is pushed out along one axis (StageHit probes, the shorter push as for the Spittle
+# Bone: INFERRED pick), that component reflected, then v x 0.6 and spin x 0.6 (v = 0, spin = 0 when 0.6 |v| < 1) and the event hook runs;
+# otherwise v.y += 250 dt and angle += spin dt.
+func _move_pieces(dt: float) -> void:
+	for pc in pieces.duplicate():
+		var s: Sprite2D = pc[0]
+		var v: Vector2 = pc[1]
+		var q := s.global_position + v * dt
+		var contact := false
+		if hit != null:
+			if hit.floor_ofs(int(q.x), int(q.y)) != 0:
+				contact = true
+				var px := hit.edge_r(int(q.x), int(q.y)) if v.x > 0.0 else hit.edge_l(int(q.x), int(q.y))
+				var py := hit.floor_ofs(int(q.x), int(q.y)) if v.y > 0.0 else hit.ceil_ofs(int(q.x), int(q.y))
+				if py != 0 and (px == 0 or absi(py) <= absi(px)):
+					q.y += py
+					v.y = -v.y
+				else:
+					q.x += px
+					v.x = -v.x
+		elif is_solid.is_valid() and is_solid.call(q):   # tests without a StageHit: stay at the last free point
+			contact = true
+			q = s.global_position
+			if absf(v.y) >= absf(v.x):
+				v.y = -v.y
+			else:
+				v.x = -v.x
+		if contact:
+			if PIECE_REST * v.length() < 1.0:
+				v = Vector2.ZERO
+				pc[2] = 0.0
+			else:
+				v *= PIECE_REST
+				pc[2] *= PIECE_REST
+		else:
+			v.y += PIECE_G * dt
+			s.rotation = wrapf(s.rotation + float(pc[2]) * dt, -PI, PI)
+		pc[1] = v
+		s.global_position = q
+		if contact:
+			_piece_event(pc)
+
+# vt+0xa4 0x8231a7a0 (terrain contact of a piece): piece 13 (the head) counts its contacts (+0xf444): the 1st plays SE 0x68, the 2nd makes
+# the impact burst at it, SE 0x36, ends the piece and sets +0xf448 (the enemy is removed next update); any other piece makes the impact
+# burst at its position, SE 0x36, and ends.
+func _piece_event(pc: Array) -> void:
+	var s: Sprite2D = pc[0]
+	if int(pc[3]) == HEAD_PIECE:
+		head_hits += 1
+		if head_hits != 2:
+			_se(SE_HEAD_BOUNCE)
+			return
+		head_done = true
+	_impact_burst(s.global_position)
+	_se(SE_PIECE)
+	pieces.erase(pc)
+	s.queue_free()
+
+func _clear_pieces() -> void:
+	for pc in pieces:
+		if is_instance_valid(pc[0]):
+			(pc[0] as Node).queue_free()
+	pieces.clear()
+
+func _show_chunk() -> void:
+	var f = _opd.frames[CHUNK_FRAME]
+	chunk.texture = load(asset_dir + "/" + f.png)
+	var right := facing != art_dir
+	chunk.flip_h = right
+	var o := Vector2(f.ox, f.oy) + origin_shift
+	chunk.offset = Vector2(-o.x - f.w if right else o.x, o.y)
+	chunk.visible = true
+
+# ---- leap 0x823198e8: up 240 px/s, +480/s^2 for 0.5 s, +240/s^2 to 0.9 s, then +3000/s^2 onto the spot (time from the quadratic) -------
+func _air(dt: float, first: bool) -> void:
+	if first:
+		vel = Vector2.ZERO
+	if t < 0.5:
+		jump_v.y += JUMP_G1 * dt
+	elif t < 0.9:
+		jump_v.y += JUMP_G2 * dt
+		jump_v.x -= jump_v.x * RECOIL_DAMP * dt
+	else:
+		if land_t < 0.0:
+			var dist := land_at.y - position.y
+			land_t = (sqrt(maxf(jump_v.y * jump_v.y + 2.0 * JUMP_G3 * dist, 0.0)) - jump_v.y) / JUMP_G3
+		jump_v.y += JUMP_G3 * dt
+		jump_v.x -= jump_v.x * RECOIL_DAMP * dt
+	var nx := position.x + jump_v.x * dt
+	if _solid(Vector2(nx + signf(jump_v.x) * 12.0, position.y - 40.0)):
+		nx = position.x
+		jump_v.x = 0.0
+	position = Vector2(nx, position.y + jump_v.y * dt)
+	if land_t >= 0.0 and t >= 0.9 + land_t:
+		position.y = land_at.y
+		if is_solid.is_valid():
+			position.y = BodyProbe.drop_to_floor(is_solid, Vector2(position.x, land_at.y - 16.0), 64)
+		_go(S_LAND)   # 0x8231b218 landing debris (cosmetic, not drawn)
+
+# 0x82317540: the player's floor within 200 px (same room): first non-slope solid cell below the player, 20 x 8 px.
+func landing_spot() -> bool:
+	if target == null or absf(target.position.x - position.x) > LAND_REACH:
+		return false
+	if room_at.is_valid() and room_at.call(position + Vector2(0, -40)) != room_at.call(target.position):
+		return false
+	if not is_solid.is_valid():
+		land_at = target.position
+		return true
+	for i in 20:
+		var p := target.position + Vector2(0, i * 8 - 8)
+		if _solid(p):
+			land_at = Vector2(target.position.x, BodyProbe.drop_to_floor(is_solid, p - Vector2(0, 8), 16))
+			return true
+	return false
+
+# ---- decide 0x82316e80 ------------------------------------------------------------------------------------------------------------
+func _notice() -> bool:
+	if noticed:
+		return true
+	if target == null:
+		return false
+	if room_at.is_valid() and room_at.call(position + Vector2(0, -40)) == room_at.call(target.position):
+		noticed = true
+	elif position.distance_to(target.position) < NOTICE:
+		noticed = true   # the clear-line test 0x823c37d0 is not built (INFERRED: distance only)
+	return noticed
+
+func path_ok(side: float) -> bool:   # 0x8231acd8: 64 px ahead (side x facing) not solid, floor below it
+	if not is_solid.is_valid():
+		return true
+	var p := position + Vector2(side * _fsign() * PATH, -8.0)
+	return not _solid(p) and _solid(p + Vector2(0, 9))
+
+func grab_ok() -> bool:   # 0x8231ab28: 50 px ahead clear with floor (lanes INFERRED as the path test)
+	if not is_solid.is_valid():
+		return true
+	var p := position + Vector2(_fsign() * GRAB_PATH, -8.0)
+	return not _solid(p) and _solid(p + Vector2(0, 9))
+
+func _pick_alt(a: int, b: int) -> int:   # "not the same attack twice": a unless the last one was a
+	return b if last_attack == a else a
+
+func _decide() -> void:
+	if not _notice():
+		return
+	var dx := target.position.x - position.x
+	var ad := absf(dx)
+	var pick := S_IDLE
+	if not ((dx > 0.0 and facing > 0) or (dx < 0.0 and facing < 0)):   # 0x8231aa70
+		pick = S_TURN
+	elif ad < NEAR:
+		pick = S_BACK if path_ok(-1.0) else S_CANNON
+	elif ad >= MID:
+		var r := (rng.randi() >> 2) % 55
+		if ad >= FAR and ad >= VERY_FAR:
+			pick = S_FWD if path_ok(1.0) else S_BACK
+		elif ad >= FAR:
+			if r <= 9:
+				pick = S_FWD if path_ok(1.0) else S_BACK
+			elif r < 30:
+				pick = _pick_alt(S_BOLT, S_CANNON)
+			elif r < 50:
+				pick = _pick_alt(S_CANNON, S_BOLT)
+			else:
+				pick = S_JUMP if landing_spot() else S_CANNON
+		else:
+			if r < 5:
+				pick = S_FWD if path_ok(1.0) else S_BACK
+			elif r <= 9:
+				pick = S_BACK if path_ok(-1.0) else S_FWD
+			elif r <= 29:
+				pick = _pick_alt(S_BOLT, S_CANNON)
+			elif r < 50:
+				pick = _pick_alt(S_CANNON, S_BOLT)
+			else:
+				pick = S_JUMP if last_attack != S_JUMP and landing_spot() else S_CANNON
+	else:
+		var r := (rng.randi() >> 2) % 65
+		if r < 10:
+			pick = S_BACK if path_ok(-1.0) else S_CANNON
+		elif r < 50:
+			pick = S_GRAB if last_attack != S_GRAB and grab_ok() else S_BOLT
+		elif r < 60:
+			pick = _pick_alt(S_CANNON, S_BOLT)
+		else:
+			pick = S_JUMP if last_attack != S_JUMP and landing_spot() else S_CANNON
+	if pick in [S_BOLT, S_CANNON, S_GRAB, S_JUMP]:
+		last_attack = pick   # +0xf400
+	next_state = pick
+	_go(S_NEXT)
+
+# ---- grab 0x823180e8 / hold 0x82318528 --------------------------------------------------------------------------------------------
+func _grab(first: bool) -> void:
+	if first:
+		play(1, false)
+		vel.x = 0.0
+		_se_once = false
+		_grab_done = false
+	if t >= GRAB_T[2]:
+		_go(S_IDLE)
+	elif t >= GRAB_T[1]:
+		if not _grab_done:
+			play(1, false)
+			_grab_done = true
+	elif t >= GRAB_T[0]:
+		if not _se_once:
+			_se(SE_GRAB)
+			_se_once = true
+		var r := grab_rect()
+		if target != null and target.has_method("body_rect") and HitCheck.overlap(r, target.body_rect()):
+			var guarding: bool = target.has_method("block_threshold") and target.block_threshold() > 0
+			if not guarding:
+				grabbed = target
+				_go(S_HOLD)
+
+# The exe pins the held player at body-point offsets (0.0 / 0.1 / 0.2 / 0.3 s windows: (54, +7), (54, -17), (50, -23)) and sends hit packets
+# (0x82461f50 / 0x824626f0), then lets go at 0.8 s (0x824493f0). Godot has no "held by an enemy" player state (GAP, roadmap M4/03): the
+# hold plays and its hits land through the player's own damage (first packet at the grab, the throw at 0.8 s; power INFERRED = ATK).
+func _hold(first: bool) -> void:
+	if first:
+		play(2, true)
+		_hold_hit(false)
+	if t >= HOLD_T[3] and grabbed != null:
+		_hold_hit(true)
+		_release_grab()
+	if t >= HOLD_T[4]:
+		_go(S_IDLE)
+
+func _hold_hit(strong: bool) -> void:
+	if grabbed == null or not ("damage" in grabbed) or grabbed.damage == null:
+		return
+	var pl = grabbed
+	var d := CvDamage.enemy_hits_player(atk, 0x40000009, pl.defense(), pl.magic_defense(), pl.max_hp, [])
+	pl.damage.take_hit(d, position.x, strong, 0x40000009, true)
+
+func _release_grab() -> void:
+	grabbed = null
+
+# 0x823180e8 (0.78..1.05 s): the 0x40000000 query rect from the body point (part 0 vt+0x48) to + (54 x facing, 45); corners normalised.
+func grab_rect() -> Rect2:
+	var p := position + BODY_POINT
+	return Rect2(p, Vector2(GRAB_BOX.x * _fsign(), GRAB_BOX.y)).abs()
+
+# 0x82316720: while the state is the hold and its timer is in [0.8, 1.1) s, a square +-16 around part 0's position, flags 0x40020101,
+# power ATK x 1.3, handle +0xf40c (who it is meant for without a held-player state: see the roadmap; Godot lets it hit any player touching it).
+func slam_rect() -> Rect2:
+	if state != S_HOLD or t < HOLD_T[3] or t >= HOLD_T[4]:
+		return Rect2()
+	var p := position + BODY_POINT
+	return Rect2(p - Vector2(SLAM_HALF, SLAM_HALF), Vector2(SLAM_HALF * 2.0, SLAM_HALF * 2.0))
+
+func contact_damage(player_rect: Rect2, player_def: float, player_mnd: float, player_max_hp: float, p_resist: Array = [], flags := 0x40000009) -> float:
+	var d := super(player_rect, player_def, player_mnd, player_max_hp, p_resist, flags)
+	if d > 0.0:
+		return d
+	var s := slam_rect()
+	if s.size != Vector2.ZERO and HitCheck.overlap(s, player_rect) and not removed and hp > 0.0:
+		return CvDamage.enemy_hits_player(atk * SLAM_POWER, SLAM_FLAGS, player_def, player_mnd, player_max_hp, p_resist)
+	return 0.0
+
+# ---- hooks ------------------------------------------------------------------------------------------------------------------------
+func _on_hit_alive() -> void:   # vt+0x84 0x82316670
+	noticed = true
+
+func _on_death() -> void:   # vt+0x58 0x82316688: unless already in the death states
+	if state >= S_DEATH:
+		return
+	_go(S_DEATH)
+
+func hurt_boxes() -> Array:
+	if state >= S_CHUNK:
+		return []
+	return boxes().slice(0, 1)
+
+func contact_boxes() -> Array:
+	if state >= S_CHUNK:
+		return []
+	return boxes().slice(0, 1)   # the exe registers frame box 0 only as one 0x40020009 rect (hurt + contact); no box-1 contact split
+
+func _reset() -> void:
+	noticed = false
+	last_attack = -1
+	grabbed = null
+	bolt = null
+	arm.visible = false
+	chunk.visible = false
+	_clear_pieces()
+	head_hits = 0
+	head_done = false
+	fx_n = 0
+	spr.visible = true
+	spr.modulate.a = 1.0
+	sounds.clear()
+	position = spawn_pos
+	_init_state()
+
+# EnemyAimPoint (AIM-2, vt+0x6c 0x82315320, vector 0x829208dc): feet + (0, -48).
+func aim_point() -> Vector2:
+	return position + Vector2(0.0, -48.0)

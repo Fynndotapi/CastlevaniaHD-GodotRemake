@@ -1,0 +1,79 @@
+# Builds SpriteFrames from tools/opd2godot.mjs output.
+#   var sf := OpdLoader.load_object("res://assets/soma")
+#   $AnimatedSprite2D.sprite_frames = sf; play("a000")  # anim names are always "a" + 3-digit index
+# Frame offsets (bbox top-left relative to object origin) are in meta "offsets"[anim][i]; apply as sprite.offset
+# since AnimatedSprite2D is centered=false friendly: set centered=false and position = origin + offset.
+#   spr.material = OpdLoader.make_material("res://assets/soma")   # indexed bake: palette shader; set_shader_parameter("palette_offset", N) = variant N
+class_name OpdLoader
+const SHADER := preload("res://formats/palette_sprite.gdshader")
+# The exe's sprite blend mode (sprite +0x8c, frame draw 0x823d1938; docs/EFFECTS.md "Blend modes"; CONFIRMED 2026-11-08):
+# 0 normal alpha, 1 additive (src x a + dst), 2 subtractive (dst - src x a), 3 blending off (drawn as normal here: no user found).
+enum { BLEND_NORMAL, BLEND_ADD, BLEND_SUB, BLEND_OFF }
+const SHADERS := {
+	BLEND_ADD: preload("res://formats/palette_sprite_add.gdshader"),
+	BLEND_SUB: preload("res://formats/palette_sprite_sub.gdshader"),
+}
+const TICK_RATE := 60.0   # exe unit = 1/59.94 s per tick (CONFIRMED, docs/SPRITES.md S5); 60 kept (~99 %, roadmap M2/23)
+
+# use_pivot: subtract each frame's pivot (object.json px / py, SPRITES.md "Frame pivot") from offsets and boxes, then add `origin`
+# (canvas-origin OPDs such as Alucard's P_ARU_00 / ar weapons; CharacterDef.sprite_origin). Off by default: older users keep their own offsets.
+static func load_object(dir: String, use_pivot := false, origin := Vector2.ZERO) -> SpriteFrames:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(dir + "/object.json"))
+	if use_pivot:
+		for f in data.frames:
+			var sx: float = origin.x - float(f.get("px", 0))
+			var sy: float = origin.y - float(f.get("py", 0))
+			f.ox = float(f.ox) + sx
+			f.oy = float(f.oy) + sy
+			for b in f.boxes:
+				b.x = float(b.x) + sx
+				b.y = float(b.y) + sy
+	var sf := SpriteFrames.new()
+	sf.remove_animation("default")
+	var offsets := {}
+	var steps := {}
+	var names := {}
+	var idx := 0
+	for a in data.anims:
+		var name: String = "a%03d" % idx   # always index-named (OPD names are often empty or duplicated)
+		names[name] = a.name
+		idx += 1
+		sf.add_animation(name)
+		sf.set_animation_speed(name, TICK_RATE)  # 1 tick = 1 frame-unit; per-frame duration below
+		var offs := []
+		var stp := []
+		for s in a.steps:
+			var f = data.frames[int(s.frame)]
+			var tex: Texture2D = null
+			if f.png != null:
+				tex = load(dir + "/" + f.png)
+			sf.add_frame(name, tex, float(s.dur))  # relative duration = ticks
+			offs.append(Vector2(f.ox, f.oy))
+			stp.append(int(s.frame))
+		offsets[name] = offs
+		steps[name] = stp
+	sf.set_meta("offsets", offsets)
+	sf.set_meta("steps", steps)   # "aNNN" -> OPD frame index per step (for boxes)
+	sf.set_meta("names", names)   # "aNNN" -> original OPD name (may be empty)
+	sf.set_meta("frames", data.frames)  # boxes etc.
+	return sf
+
+# Material for an indexed bake (object.json "indexed": frames hold palette-bank entries, palette.png is the .col). Null for --rgb bakes.
+# Material for a plain (RGB) texture drawn with exe blend mode `blend` (mesh packets with +0x198 bit 2 and the RB_BLENDCONTROL word at
+# +0x170, e.g. candle glow and Specter lantern glow = BLEND_ADD); null for BLEND_NORMAL / BLEND_OFF.
+static func blend_material(blend: int) -> CanvasItemMaterial:
+	if blend != BLEND_ADD and blend != BLEND_SUB:
+		return null
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD if blend == BLEND_ADD else CanvasItemMaterial.BLEND_MODE_SUB
+	return m
+
+# blend = the exe sprite blend mode (BLEND_*).
+static func make_material(dir: String, blend: int = BLEND_NORMAL) -> ShaderMaterial:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(dir + "/object.json"))
+	if not data.get("indexed", false):
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = SHADERS.get(blend, SHADER)
+	m.set_shader_parameter("palette", load(dir + "/" + data.palette))
+	return m

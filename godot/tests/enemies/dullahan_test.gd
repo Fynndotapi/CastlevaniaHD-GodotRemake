@@ -1,0 +1,154 @@
+# Headless test: godot --headless --path godot --script res://tests/enemies/dullahan_test.gd   (docs/enemies/dula00.md, roadmap M4/03)
+extends SceneTree
+var fails := 0
+var shots: Array = []
+const FLOOR := 300.0
+
+func _check(name: String, ok: bool, info := "") -> void:
+	if not ok: fails += 1
+	print("PASS " if ok else "FAIL ", name, " ", info)
+
+func _make(target: Node2D, at: Vector2) -> EnemyDullahan:
+	var m := EnemyDullahan.new()
+	m.position = at
+	m.facing = -1
+	m.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
+	m.on_se = func(_id: int, _p: Vector2) -> void: pass
+	m.spawn_shot = func(s) -> void:
+		root.add_child(s)
+		shots.append(s)
+	root.add_child(m)
+	m.setup("res://assets/enemies/dula00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/dula00/enemy.json")), target)
+	return m
+
+func _until(cond: Callable, n: int) -> bool:
+	for i in n:
+		await physics_frame
+		if cond.call(): return true
+	return false
+
+func _init() -> void:
+	SePlayer.enabled = false
+	var p := Node2D.new()
+	p.position = Vector2(900, FLOOR)
+	root.add_child(p)
+	var m := _make(p, Vector2(400, FLOOR))
+	for i in 5: await physics_frame
+	_check("idle, player far: not awake, head in the hand", m.state == EnemyDullahan.S_IDLE and not m.awake and m.hstate == EnemyDullahan.H_HAND)
+	_check("head drawn near the hand", m.head_pos.distance_to(m.position + m.jp.joint_pos(EnemyDullahan.HAND)) < 25.0, str(m.head_pos - m.position))
+	_check("before a touch: one hurt rect, head box", m.hurt_boxes().size() == 2 and m.contact_boxes().size() == 1)
+	# V 2026-11-06: the armour takes 0 damage, only the head box damages
+	var hp0 := m.hp
+	var nb := m._body_rects().size()
+	m.hit_part = 0
+	var armour_dmg := m.receive_hit(50.0, 0)
+	_check("armour hit (body box): 0 damage, hp unchanged, wakes him", armour_dmg == 0.0 and m.hp == hp0 and m.awake, "%s %s" % [armour_dmg, m.hp])
+	m.awake = false
+	m.hit_part = nb   # the head box follows the body boxes in hurt_boxes()
+	var head_dmg := m.receive_hit(50.0, 0)
+	_check("head hit: damages him", head_dmg > 0.0 and m.hp < hp0, "%s %s" % [head_dmg, m.hp])
+	m.hp = hp0
+	m.awake = false
+	# notice within 200 px -> throw the head
+	p.position = Vector2(250, FLOOR)
+	var thr := await _until(func(): return m.state == EnemyDullahan.S_THROW, 120)
+	_check("player within 200: 1 s pick wait, then the throw", thr and m.awake)
+	var tossed := await _until(func(): return m.hstate == EnemyDullahan.H_FLY, 400)
+	_check("throw anim step 5: head launched, SE 0xa1", tossed and EnemyDullahan.SE_THROW in m.sounds)
+	var y0 := m.head_pos.y
+	var up := 0.0
+	for i in 20:
+		await physics_frame
+		up = minf(up, m.head_pos.y - y0)
+	_check("head tossed up (250 px/s at (dir, -2), gravity 400)", up < -30.0, str(up))
+	var roam := await _until(func(): return m.hstate == EnemyDullahan.H_ROAM, 120)
+	_check("head falls to 80 px/s, then roams", roam)
+	var rel: Vector2 = m.hgoal - (m.position + m.jp.joint_pos(EnemyDullahan.ROAM_JOINT))   # 0x82308ab8: body + joint 1 point, not the player
+	var side := 1.0 if m.facing < 0 else -1.0   # behind the facing: skeleton flag 0 (left) adds, flag 1 (right) subtracts
+	_check("roam point from the body's joint 1: 30..50 behind the facing, 30..50 above (slack 10 for the anim since the pick)", rel.x * side >= 20.0 and rel.x * side <= 60.0 and rel.y <= -20.0 and rel.y >= -60.0, str(rel))
+	var top := 0.0
+	for i in 120:
+		await physics_frame
+		top = maxf(top, m.hspeed)
+	_check("roam speed within 30..150", top <= 150.01 and top >= 30.0, str(top))
+	# pick weights 0x82307620
+	m.last_pick = 0
+	m.repeats = 1
+	var n := [0, 0, 0, 0, 0]
+	for i in 4000:
+		n[m._pick()] += 1
+	_check("repeat damping: lunge 40 -> 20, others 40 / 40", absf(n[0] / 4000.0 - 0.2) < 0.03 and absf(n[1] / 4000.0 - 0.4) < 0.04, str(n))
+	m.repeats = 0
+	n = [0, 0, 0, 0, 0]
+	for i in 4000:
+		n[m._pick()] += 1
+	_check("base weights 40 / 30 / 30", absf(n[0] / 4000.0 - 0.4) < 0.04 and absf(n[2] / 4000.0 - 0.3) < 0.04, str(n))
+	# lunge
+	await _until(func(): return m.state == EnemyDullahan.S_WAIT, 600)
+	var x0 := m.position.x
+	m._go(EnemyDullahan.S_LUNGE)
+	var thrust := await _until(func(): return m.sword, 400)
+	_check("lunge: sword boxes on at the thrust step, SE 0xa6", thrust and m.sword_rects().size() == 2 and EnemyDullahan.SE_THRUST in m.sounds)
+	await _until(func(): return m.state == EnemyDullahan.S_WAIT, 400)
+	_check("lunge: dashed forward (left), sword off after", m.position.x < x0 - 20.0 and not m.sword, str(m.position.x - x0))
+	# short lunge (state 7): dash 100 px/s slowed at 120 px/s^2 (0x821c3110), not 230
+	m.position = Vector2(400, FLOOR)
+	m._go(EnemyDullahan.S_LUNGE_UP)
+	await _until(func(): return m.state == EnemyDullahan.S_LUNGE_UP and m.sub == 2, 400)
+	var d0: float = m.dash
+	await physics_frame
+	await physics_frame
+	_check("short lunge decel 120 px/s^2", absf((d0 - m.dash) / (2.0 / 60.0) - 120.0) < 15.0, str(d0 - m.dash))
+	await _until(func(): return m.state == EnemyDullahan.S_WAIT, 400)
+	# jump stab -> stuck -> ground blades
+	m.position = Vector2(400, FLOOR)
+	shots.clear()
+	var b0 := m.blades
+	m._go(EnemyDullahan.S_JUMP)
+	var air := await _until(func(): return m.state == EnemyDullahan.S_JUMP and m.sub == 2, 200)
+	var peak := FLOOR
+	for i in 60:
+		await physics_frame
+		peak = minf(peak, m.position.y)
+		if m.sub >= 3: break
+	_check("jump: rises (0.43 s, ~75 px)", air and peak < FLOOR - 50.0 and peak > FLOOR - 95.0, str(FLOOR - peak))
+	var stuck := await _until(func(): return m.sub >= 3, 200)
+	_check("stab sticks in the floor: first blade made", stuck and m.blades == b0 + 1)
+	await _until(func(): return shots.size() >= 4, 120)
+	var bl: Array = shots.filter(func(s): return is_instance_valid(s) and s is EnemyGroundBlade)
+	_check("blades run on 14 px apart along the floor", bl.size() >= 3 and absf(absf(bl[1].position.x - bl[0].position.x) - 14.0) < 0.5 and bl[1].position.y == FLOOR, str(bl.size()))
+	var blade_hit := false
+	for i in 30:
+		await physics_frame
+		for b in bl:
+			if is_instance_valid(b) and not b.hit_rects().is_empty(): blade_hit = true
+	_check("blades have hit rects", blade_hit)
+	var pulled := await _until(func(): return m.state == EnemyDullahan.S_WAIT, 400)
+	_check("stuck 3 s, pull out, back to wait", pulled)
+	# head attack -> ghost head
+	shots.clear()
+	var g0 := m.ghosts
+	m._go(EnemyDullahan.S_HEAD_ATK)
+	_check("head attack: head recalled", m.hstate == EnemyDullahan.H_RECALL)
+	var spit := await _until(func(): return m.ghosts == g0 + 1, 400)
+	_check("after 2.5 s + 0.5 s: ghost head spat", spit and shots.any(func(s): return is_instance_valid(s) and s is EnemyGhostChaser))
+	var back := await _until(func(): return m.state == EnemyDullahan.S_WAIT, 400)
+	_check("head rests 1 s, body anim 15, wait", back and m.head_done)
+	# turn: the player behind
+	var f0 := m.facing
+	p.position = Vector2(m.position.x - 200.0 * f0, FLOOR)
+	var turned := await _until(func(): return m.state == EnemyDullahan.S_TURN, 900)
+	var sprite_on := await _until(func(): return m.turn_spr.spr.visible and not m.jp.visible, 200)
+	await _until(func(): return m.state == EnemyDullahan.S_WAIT, 400)
+	_check("player behind: turn (turn sprite), facing flips", turned and sprite_on and m.facing == -f0, str(m.facing))
+	# death
+	m.kill()
+	_check("death: head burns", m.hstate == EnemyDullahan.H_DIE or m.hstate == EnemyDullahan.H_BURN)
+	var gone := await _until(func(): return m.hstate == EnemyDullahan.H_GONE, 400)
+	_check("head burns out (5 x 0.5 s + anim + 1 s fade)", gone)
+	var broke := await _until(func(): return m.state == EnemyDullahan.S_DEATH and m.sub == 3, 900)
+	_check("body breaks into 20 pieces, SE 0xa7", broke and m._pieces.size() == 20 and EnemyDullahan.SE_BREAK in m.sounds, "%d %d %d %d" % [m.state, m.sub, m.hstate, m._pieces.size()])
+	var removed := await _until(func(): return m.removed, 400)
+	_check("pieces fall and fade, removed", removed)
+	print("dullahan_test: %d fail(s)" % fails)
+	quit(1 if fails > 0 else 0)

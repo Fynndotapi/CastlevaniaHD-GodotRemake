@@ -1,0 +1,118 @@
+# Headless test: godot --headless --path godot --script res://tests/net/real_stage_online_test.gd
+# A real set.dat stage online (roadmap M5/29): the one StageLoader builds the same stage on every console for any chapter (3 peers in one
+# process, lobby -> start -> build). Checks per stage: same enemy / chest / candle counts everywhere (the net messages index these lists),
+# clients' enemies are puppets, every slot has its own start point's player, a client hit lowers the host enemy's HP, the clock is the host's.
+extends SceneTree
+var fails := 0
+var port := 24870
+const STAGES := [["00_00", 1], ["00_01", 2], ["00_05", 4]]
+
+func _ok(name: String, ok: bool, info := "") -> void:
+	if not ok:
+		fails += 1
+	print("PASS " if ok else "FAIL ", name, " ", info)
+
+func _wait(cond: Callable, max_s := 4.0) -> bool:
+	var t := 0.0
+	while not cond.call():
+		if t > max_s:
+			return false
+		await physics_frame
+		t += 1.0 / 60.0
+	return true
+
+func _node(nm: String) -> NetSession:
+	var side := Node2D.new()
+	side.name = nm
+	root.add_child(side)
+	set_multiplayer(SceneMultiplayer.new(), side.get_path())
+	var n := NetSession.new()
+	n.my_name = nm
+	side.add_child(n)
+	return n
+
+func _free_all(t: Array) -> void:
+	for n in t:
+		n.shutdown()
+		n.get_parent().queue_free()
+
+func _init() -> void:
+	GameInput.setup()
+	await process_frame
+	for sc in STAGES:
+		var stage_id: String = sc[0]
+		port += 1
+		var t := [_node("H")]
+		t[0].char_id = 1
+		t[0].host_lobby({"max": 3, "hard": false, "chapter": int(sc[1])}, port)
+		for i in 2:
+			var c := _node("C%d" % i)
+			c.char_id = 2 + i
+			c.join_lobby("127.0.0.1", port)
+			t.append(c)
+			await _wait(func(): return t[0].roster.size() == t.size() and c.in_team)
+		t[0].finalize()
+		await _wait(func(): return t.all(func(x): return x.state == NetSession.State.FINALIZED))
+		for x in t:
+			x.set_ready(true)
+		await _wait(func(): return t[0].all_ready())
+		t[0].try_start()
+		await _wait(func(): return t.all(func(x): return x.started))
+		var ld := []
+		for n in t:
+			var specs := []
+			for r in n.roster:
+				specs.append({"char": int(r[NetSession.R_CHAR]), "color": 0})
+			seed(n.start_seed)
+			var l := StageLoader.new()
+			l.build(n.get_parent(), stage_id, specs, n.local_slot)
+			n.attach(l.players, l.objs, l.session, l.chests())
+			ld.append(l)
+		print("-- ", stage_id, ": enemies ", ld[0].objs.all_enemies().size(), " chests ", ld[0].chests().size(), " candles ", ld[0].objs.candles.size())
+		_ok(stage_id + ": same enemy, chest and candle counts on every console", ld.all(func(l): return l.objs.all_enemies().size() == ld[0].objs.all_enemies().size() and l.chests().size() == ld[0].chests().size() and l.objs.candles.size() == ld[0].objs.candles.size()))
+		_ok(stage_id + ": 3 players everywhere, local slot gets the camera", ld.all(func(l): return l.players.size() == 3) and ld[1].cam.get_parent() == ld[1].players[1])
+		_ok(stage_id + ": clients' enemies are puppets, the host's are not", ld[1].objs.all_enemies().all(func(e): return e.puppet) and not ld[0].objs.all_enemies().any(func(e): return e.puppet))
+		_ok(stage_id + ": the chests are in the co-op rule set", ld[0].chests().all(func(c): return c.coop))
+		# move the client's player; the host sees it
+		var cp: Player = ld[1].players[1]
+		cp.position += Vector2(40, 0)
+		cp.fx = cp.position.x
+		_ok(stage_id + ": host sees the client's player move", await _wait(func(): return absf(ld[0].players[1].position.x - cp.position.x) < 1.0, 2.0))
+		# a hit on a puppet reaches the host enemy
+		var idx := -1
+		var es: Array = ld[0].objs.all_enemies()
+		for i in es.size():
+			if es[i].visible and es[i].hp > 0.0 and es[i].max_hp > 5.0 and es[i].max_hp < 400.0 and not es[i].removed:
+				idx = i
+				break
+		if idx >= 0:
+			var he: EnemyBase = es[idx]
+			print("   hit target: ", he.get_script().resource_path, " hittable=", he.hittable() if he.has_method("hittable") else "-")
+			var ce: EnemyBase = ld[1].objs.all_enemies()[idx]
+			he.max_hp = 5000.0
+			he.hp = 5000.0
+			await _wait(func(): return ce.hp == 5000.0, 2.0)
+			ce.receive_hit(25.0, 0)
+			_ok(stage_id + ": client hit lowers the host enemy's HP everywhere", await _wait(func(): return he.hp < 5000.0 and absf(ce.hp - he.hp) < 0.01 and absf(ld[2].objs.all_enemies()[idx].hp - he.hp) < 0.01, 2.0), str(he.hp))
+		# the host starts the clock when the stage-intro camera ends (state 6: pan + the 2.0 s boss focus, 7389f730), several seconds after load, so clients get started=true late
+		_ok(stage_id + ": clients run the host's clock", ld[1].hud.net_clock and not ld[0].hud.net_clock and await _wait(func(): return ld[1].hud.timer_started and ld[2].hud.timer_started, 20.0))
+		# enemy stream: changed enemies only (a refresh sends all once per 2 s)
+		var snaps := []
+		for e in ld[0].objs.all_enemies():
+			snaps.append(e.net_snapshot())
+		var full_b := var_to_bytes([NetSession.ENEMIES, snaps]).size()
+		var least := 1 << 30
+		for k in 90:
+			await physics_frame
+			if t[0].enemy_bytes_sent > 0:
+				least = mini(least, t[0].enemy_bytes_sent)
+		var b0: int = t[0].enemy_bytes_total
+		await _wait(func(): return false, 3.0)
+		var per_s := float(t[0].enemy_bytes_total - b0) / 3.0 / 2.0   # two clients
+		print("   enemy stream: full list ", full_b, " B x 30 Hz = ", full_b * 30, " B/s per client before; now ", int(per_s), " B/s per client")
+		_ok(stage_id + ": the interest stream is far below the full list at 30 Hz", per_s < full_b * 30.0 / 4.0)
+		_free_all(t)
+		await process_frame
+		await process_frame
+	print("real_stage_online_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
+	quit(fails)

@@ -1,0 +1,1253 @@
+# Online co-op session, PROTOTYPE (docs/COOP.md "Prototype", roadmap M5/05): host-authoritative state replication, not lockstep.
+# The host owns enemies (AI, HP, spawns), chests and the stage flow; each console owns its own player (input, physics, HP, animation,
+# camera, HUD) and the other players are copies fed by PLAYER messages (original: host +0x930 = 1 only for the local player, COOP.md);
+# their attacks are drawn from the owner's VIS stream (net_visuals.gd, visual only).
+# Enemies on a client are puppets (EnemyBase.puppet): the host's net_snapshot() at 30 Hz, interpolated here. A client's attack is detected
+# on the client against the puppet's frame boxes and sent to the host (HIT), which applies it; HP and death come back in the snapshot.
+# Chests: the host rolls the opener's loot (CHEST_REQ -> try_open on the host), broadcasts it (CHEST), and every other console rolls its own
+# player's loot (V-OBSERVED, _own_roll). Solo never creates this node.
+# Lifecycle: add under the multiplayer root, call host() / join(); `start` fires when the roster is full; build the level, then attach().
+class_name NetSession extends Node
+const MAX_PLAYERS := 2            # legacy debug entry (host() / join() without a lobby): starts when 2 are in. The lobby uses settings.max (2..6)
+const LOBBY_MAX := 6              # player slots (FACTS "Co-op")
+const PVP_MODE_NORMAL := 0         # hit report effect mode (0x8244c950): 0 = spark + damage number
+const PVP_MODE_SPARK_ONLY := 2    # mode 2: the branch that shows only the spark (no damage, no number); the cases that send it are not read yet
+const PROTOCOL := 1               # lobby protocol version (HELLO, refused on mismatch)
+const SEND_HZ := 30.0             # player and enemy state streams
+const SNAP_DIST := 96.0           # a jump this far is a respawn / teleport: no interpolation
+enum { HELLO = 1, START, PLAYER, ENEMIES, HIT, HIT_DONE, CHEST_REQ, CHEST, VIS,
+	WELCOME, REFUSE, ROSTER, SETTINGS, CHAR, READY, REQUEST, LEAVE, DISBAND, KICKED, NOTICE,   # the second row = lobby messages (events, reliable)
+	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
+const CLOCK_HZ := 2.0
+enum State { WAITING, FINALIZED, STARTED }     # WAITING: joins allowed; FINALIZED: closed (host may reopen); STARTED: in the stage
+# roster entry = [peer id, character id, name, colour, ready, requested chapter, requested hard, ping ms, unlocked-chapter mask]
+# (the stage code reads only [0] and [1]; the mask has Normal in the low 32 bits, Hard in the high 32, like the exe's member record)
+enum { R_PEER, R_CHAR, R_NAME, R_COLOR, R_READY, R_REQ_CH, R_REQ_HARD, R_PING, R_MASK }
+signal start(roster: Array, local_slot: int)   # roster = [[peer id, character id], ...] in slot order
+signal lost                                    # client: the host is gone
+signal roster_changed                          # lobby: slots, names, characters, ready flags, pings
+signal settings_changed                        # lobby: max players, difficulty, chapter
+signal state_changed(state: int)               # lobby: State
+signal refused(reason: String)                 # client: the join failed (full | started | closed | version | unreachable)
+signal disbanded(reason: String)               # client: the team is gone (disbanded | kicked | disconnected)
+signal member_left(member_name: String)        # a member left (the "%s has left the team." notice)
+signal code_changed(code: String)              # host, internet play: the invite code of the registered lobby (NET_SERVER.md)
+signal quick_done(hosting: bool)               # Quick Match: no team to join, so this console created one (hosting = true), or it is joining one (false)
+
+var net: NetTransport
+var char_id := 0                  # this console's character (CharacterRegistry id)
+var roster: Array = []
+var local_slot := -1
+var started := false
+var players: Array = []
+var objs: StageObjects = null
+var session: StageSession = null
+var chests: Array = []
+var _send_t := 0.0
+var _clock_t := 0.0
+var _sent_started := false
+var _sent_penalty := 0.0
+var _interp := {}                 # node -> [from, to, t]
+var _host := false                # role fixed at host() / join() (the peer itself is gone after a drop)
+var lobby := false                # a lobby session (host_lobby / join_lobby); false = the legacy debug start
+var state := State.WAITING
+var settings := {"max": 6, "hard": false, "chapter": 1, "survival": false}   # survival = session record +4 == 0 (SURVIVAL.md "Mode flag"; chapter is 1 and unused there)
+var my_name := "Player"
+var my_color := 0
+var my_mask := 0x7FF              # unlocked chapters of this console's save (unlocked_mask)
+var start_seed := 0               # sent with START so every console draws the same random numbers
+var in_team := false              # client: WELCOME received
+var _gone := {}                   # peers that left during a stage (slots stay until the team is back in the lobby)
+var _ping_t := 0.0
+var _closed := false
+var own_loot := {}                # chest -> item id this console's player rolled when someone else opened it (tests, debug)
+var vis := NetVisuals.new()       # the players' attack visuals (VIS stream, visual only)
+var rv: NetRendezvous = null      # internet play (settings.online): registration with the rendezvous server
+var invite_code := ""             # host: 6-character code of the registered lobby, "" until the server answered
+var rv_error := ""                # host: the server could not be reached (the lobby still works by direct IP)
+var join_via := ""                # client, internet play: how the connection came up ("direct" = LAN or hole punch, "relay", "webrtc")
+var _join_cancelled := false
+
+# Debug entry (main.gd): `--host` / `--join <ip>`, optional `--port <n>`. null = solo.
+static func from_args(args: PackedStringArray, p_char: int) -> NetSession:
+	var port := NetTransport.PORT
+	var pi := args.find("--port")
+	if pi >= 0 and pi + 1 < args.size():
+		port = int(args[pi + 1])
+	var n: NetSession = null
+	if "--host" in args:
+		n = NetSession.new()
+		n.set_meta("cfg", ["host", "", port])
+	else:
+		var ji := args.find("--join")
+		if ji >= 0 and ji + 1 < args.size():
+			n = NetSession.new()
+			n.set_meta("cfg", ["join", args[ji + 1], port])
+	if n != null:
+		n.char_id = p_char
+		n.name = "NetSession"
+	return n
+
+func begin_from_cfg() -> Error:
+	var c: Array = get_meta("cfg")
+	return host(c[2]) if c[0] == "host" else join(c[1], c[2])
+
+func _transport() -> NetTransport:
+	if net == null:
+		net = NetTransport.new(multiplayer as SceneMultiplayer)   # this subtree's API (the test gives host and client their own)
+		net.packet.connect(_on_packet)
+		net.peer_left.connect(_on_peer_left)
+		net.connected.connect(_send_hello)
+		net.lost.connect(_on_lost)
+	return net
+
+func host(port := NetTransport.PORT) -> Error:
+	var e := _transport().host(port)
+	if e == OK:
+		_host = true
+		local_slot = 0
+		roster = [[1, char_id]]
+		print("net: hosting on UDP port %d, waiting for %d more player(s)" % [port, MAX_PLAYERS - 1])
+	return e
+
+func host_rtc() -> Error:   # internet play: WebRTC peer, no port (docs/NET_SERVER.md "WebRTC")
+	var e := _transport().host_webrtc()
+	if e == OK:
+		_host = true
+		local_slot = 0
+		roster = [[1, char_id]]
+		print("net: hosting over WebRTC, waiting for %d more player(s)" % (MAX_PLAYERS - 1))
+	return e
+
+func join(ip: String, port := NetTransport.PORT) -> Error:
+	var e := _transport().join(ip, port)
+	if e == OK:
+		print("net: joining %s:%d" % [ip, port])
+	return e
+
+func is_host() -> bool:
+	return _host
+
+# After the level is built (same level on every console, players in roster slot order).
+func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_chests: Array) -> void:
+	players = p_players
+	objs = p_objs
+	session = p_session
+	chests = p_chests
+	session.local_slot = maxi(local_slot, 0)
+	session.player_names = roster.map(func(r): return str(r[R_NAME]) if r.size() > R_NAME else "Player")
+	session.other_scores.clear()
+	_interp.clear()
+	vis.setup(objs.get_parent() as Node2D, players, local_slot)   # the level: attack objects are added under it
+	for i in players.size():
+		if i == local_slot:
+			continue
+		var p: Player = players[i]   # remote copy: no input, physics or damage here; its console sends the state
+		p.set_physics_process(false)
+		if p.damage != null:
+			p.damage.set_physics_process(false)
+	if not is_host():
+		for e in objs.all_enemies():
+			e.puppet = true
+			e._first = false   # the host ran Init; a local Init would hide the puppet until the next snapshot
+			e.net_hit = _forward_hit
+	for c in chests:
+		c.net_open = _chest_gate
+		if is_host():
+			c.chest_opened.connect(_on_chest_opened)
+	objs.net_act = _world_act
+	if StageSession.survival():   # PvP: every other player's copy is a target of this console's attacks (stage/pvp_target.gd)
+		objs.set_pvp_targets(_pvp_targets())
+		session.members_fn = func() -> int: return roster.size() - _gone.size()   # the session's members (fewer than 2 while the timer runs = Failed)
+		session.in_session_fn = func(id: int) -> bool:   # table id = slot + 1: still in the session
+			var s := id - 1
+			return s >= 0 and s < roster.size() and not _gone.has(int(roster[s][R_PEER]))
+	_clock_t = 0.0
+	_sent_started = false
+	_sent_penalty = 0.0
+	if session != null:
+		if session.hud != null:
+			session.hud.net_clock = not is_host()   # the host runs the one clock, clients show its value
+		session.ended.connect(_on_session_ended)   # host: END + SCORE; client: SCORE
+
+# ---- Survival PvP (stage/pvp_target.gd, stage/pvp.gd; SURVIVAL.md "Player vs player damage"). The attacker's console finds its attack on a remote copy and sends
+# PVP_HIT [attacker slot, victim slot, power, flags, attacker x] (a client's goes through the host); the victim's console judges it (Pvp.victim_hit) and answers with
+# PVP_REPORT [attacker slot, victim slot, damage, victim dead] = player event 2: the attacker scores +10 x damage (+500 for the kill) and sees the damage number.
+func _pvp_targets() -> Array:
+	var out := []
+	for i in players.size():
+		if i != local_slot:   # never your own attacks
+			out.append(PvpTarget.create(players[i], i, _pvp_send))
+	return out
+
+func _pvp_send(victim: int, power: float, flags: int, src_x: float) -> void:
+	var pt: Vector2 = PvpTarget.last_hit_point
+	_pvp_route([PVP_HIT, local_slot, victim, power, flags, src_x, pt.x if pt != Vector2.INF else 0.0, pt.y if pt != Vector2.INF else 0.0, pt != Vector2.INF], victim)
+
+func _pvp_route(m: Array, to_slot: int) -> void:   # to a console by roster slot; clients only talk to the host
+	if net == null or to_slot < 0 or to_slot >= roster.size():
+		return
+	if to_slot == local_slot:
+		_on_packet(0, m)
+	elif is_host():
+		net.send(int(roster[to_slot][R_PEER]), m)
+	else:
+		net.send(1, m)
+
+func _pvp_hit_msg(m: Array) -> void:
+	var victim := int(m[2])
+	if victim != local_slot:
+		if is_host():
+			_pvp_route(m, victim)   # relay to the victim's console
+		return
+	if players.is_empty() or victim >= players.size():
+		return
+	var r := Pvp.victim_hit(players[victim], true, float(m[3]), int(m[4]), float(m[5]))
+	if int(r.result) == 0:
+		var pt: Vector2 = Vector2(float(m[6]), float(m[7])) if m.size() > 8 and bool(m[8]) else players[victim].body_rect().get_center()   # the reported hit point: the contact point of the attacker's region, else the body
+		_pvp_route([PVP_REPORT, int(m[1]), victim, int(r.damage), bool(r.dead), pt.x, pt.y, int(m[4]), PVP_MODE_NORMAL], int(m[1]))
+
+func _pvp_report_msg(m: Array) -> void:
+	var attacker := int(m[1])
+	if attacker != local_slot:
+		if is_host():
+			_pvp_route(m, attacker)
+		return
+	var v := int(m[2])
+	var victim: Node2D = players[v] if v >= 0 and v < players.size() and is_instance_valid(players[v]) else null
+	var mode: int = int(m[8]) if m.size() > 8 else PVP_MODE_NORMAL
+	var pt: Variant = Vector2(float(m[5]), float(m[6])) if m.size() > 6 else null
+	var flags: int = int(m[7]) if m.size() > 7 else 0
+	Pvp.show_report(victim, pt, flags, mode, int(m[3]))   # player event 2 on the attacker's console (0x824626f0): the hit spark, then the damage number
+	if mode != PVP_MODE_SPARK_ONLY and session != null:
+		session.pvp_scored(int(m[3]), bool(m[4]))
+
+# ---- clock (M5/25): the host owns it, scores are per player (V 2026-11-08). CLOCK = [elapsed, penalty, started] every 0.5 s (unreliable) and at once
+# when the clock starts or a penalty is added (reliable); END = [code] when the host sets the result.
+func _clock_msg() -> Array:
+	var h := session.hud
+	return [CLOCK, h.elapsed if h != null else 0.0, h.penalty_true if h != null else 0.0, h.timer_started if h != null else false]
+
+func _clock_tick(dt: float) -> void:
+	if session == null or not is_host() or session.result != 0:
+		return
+	var h := session.hud
+	_clock_t += dt
+	var event: bool = h != null and (h.timer_started != _sent_started or h.penalty_true != _sent_penalty)
+	if event:
+		_sent_started = h.timer_started
+		_sent_penalty = h.penalty_true
+		_send_members(_clock_msg())
+		_clock_t = 0.0
+	elif _clock_t >= 1.0 / CLOCK_HZ:
+		_clock_t = 0.0
+		net.send(0, _clock_msg(), false)
+
+func abort_stage() -> void:   # result -3 (abort): the host decides and every console ends the level (who may request it online: roadmap M5/25 gap)
+	if is_host() and session != null:
+		session.end(-3)
+
+# ---- gimmick state digest (M5/29): GIM = [hashes] every GIM_PERIOD s from the host (unreliable); a client compares with its own list and sends
+# GIM_REQ = [indexes into StageObjects.gimmick_addresses()] for the differing ones; the host answers GIM_VARS = [[index, vars], ...].
+const GIM_PERIOD := 2.0
+var _gim_t := 0.0
+var gim_resynced := 0              # nodes whose state was replaced by the host's (tests)
+
+func _gim_tick(dt: float) -> void:
+	if objs == null or not is_host() or session == null or session.result != 0:
+		return
+	_gim_t += dt
+	if _gim_t >= GIM_PERIOD:
+		_gim_t = 0.0
+		net.send(0, [GIM, objs.gimmick_digest()], false)
+
+func _gim_compare(m: Array) -> void:
+	if objs == null:
+		return
+	var mine := objs.gimmick_digest()
+	var theirs: PackedInt64Array = m[1]
+	var diff := []
+	for i in mini(mine.size(), theirs.size()):
+		if mine[i] != theirs[i]:
+			diff.append(i)
+	if not diff.is_empty():
+		net.send(1, [GIM_REQ, diff])
+
+func _gim_answer(from: int, m: Array) -> void:
+	if objs == null:
+		return
+	var ids := objs.gimmick_addresses()
+	var out := []
+	for i in m[1]:
+		if int(i) >= 0 and int(i) < ids.size():
+			var n := objs.world_node(ids[int(i)])
+			if n != null:
+				out.append([int(i), objs.gimmick_vars(n)])
+	net.send(from, [GIM_VARS, out])
+
+func _gim_apply(m: Array) -> void:
+	if objs == null:
+		return
+	var ids := objs.gimmick_addresses()
+	for e in m[1]:
+		var i := int(e[0])
+		if i >= 0 and i < ids.size():
+			objs.gimmick_vars_apply(objs.world_node(ids[i]), e[1])
+			gim_resynced += 1
+
+# Pause menu Exit Game online (INFERRED, V unsure): the host's Exit aborts the stage for everyone (result -3, END reaches every console), a client's
+# Exit just leaves the team: the connection closes (no LEAVE message: the roster must not compact during a stage; the host's _on_peer_left hides
+# its copy) and the screen goes back to Co-op Mode. Returns true when this console stays in the stage flow (host: the result follows).
+func exit_stage() -> bool:
+	if is_host():
+		abort_stage()
+		return true
+	shutdown()
+	players = []
+	return false
+
+# ---- enemy shots (M5/29, StageObjects "Enemy shots online"): the host announces each tracked shot once (SHOT_NEW = [id, script path, owner enemy index,
+# state], reliable), streams [[id, x, y, rotation, visible, dead], ...] at 30 Hz as the 3rd field of ENEMIES (unreliable) and SHOT_DEL = [ids] (reliable) when one is gone.
+var shots_sent := 0                # SHOT_NEW messages sent (tests)
+var shot_bytes_total := 0          # payload bytes of SHOT_NEW / SHOTS sent (tests)
+
+func _send_shots() -> Array:   # announces / retires shots (reliable); returns the live list for the ENEMIES packet
+	if objs == null:
+		return []
+	var live := []
+	var gone := []
+	var es := objs.all_enemies()
+	for sh in objs.shots:
+		var n = sh.node
+		var alive: bool = is_instance_valid(n) and not n.is_queued_for_deletion() and not (("dead" in n) and n.dead)
+		if not alive:
+			if sh.sent:
+				gone.append(sh.id)
+			sh["sent"] = false
+			sh["done"] = true
+			continue
+		if not sh.sent:
+			sh["sent"] = true
+			shots_sent += 1
+			var nm := [SHOT_NEW, sh.id, n.get_script().resource_path, es.find(sh.owner), objs.shot_state(n)]
+			shot_bytes_total += var_to_bytes(nm).size()
+			_send_members(nm)
+		if n is Node2D:
+			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead])
+	if not gone.is_empty():
+		_send_members([SHOT_DEL, gone])
+	objs.shots = objs.shots.filter(func(sh): return not sh.get("done", false))
+	return live
+
+func _shots_apply(list: Array) -> void:
+	if objs == null:
+		return
+	for e in list:
+		var s = objs.shot_by_id(int(e[0]))
+		if is_instance_valid(s) and s is Node2D:
+			_set_interp(s, s.position, Vector2(float(e[1]), float(e[2])))
+			s.rotation = float(e[3])
+			s.visible = bool(e[4])
+			if "dead" in s and bool(e[5]):
+				s.dead = true
+
+# ---- world events (StageObjects.act): [WORLD_REQ / WORLD, address, kind, arg, slot]. The host orders them: its own input is applied and broadcast,
+# a client's goes to the host first (WORLD_REQ), is applied there and broadcast to every client, the sender included (it did not apply it).
+func _world_act(node: Node, kind: String, arg: float) -> void:
+	var id := objs.world_id(node)
+	if id.is_empty():
+		objs.apply_world(node, kind, arg, local_slot)   # not addressable: local only
+		return
+	if is_host():
+		objs.apply_world(node, kind, arg, local_slot)
+		_send_members([WORLD, id, kind, arg, local_slot])
+	else:
+		net.send(1, [WORLD_REQ, id, kind, arg, local_slot])
+
+func _world_host(m: Array) -> void:
+	if objs == null:
+		return
+	var node := objs.world_node(m[1])
+	if node == null:
+		return
+	objs.apply_world(node, str(m[2]), float(m[3]), int(m[4]))
+	_send_members([WORLD, m[1], m[2], m[3], m[4]])
+
+func _world_apply(m: Array) -> void:
+	if objs == null:
+		return
+	var node := objs.world_node(m[1])
+	if node != null:
+		objs.apply_world(node, str(m[2]), float(m[3]), int(m[4]))
+
+func _on_session_ended(code: int) -> void:
+	if net == null or session == null:
+		return
+	if is_host() and code != -4:
+		_send_members([END, code])
+	if code == -4:
+		return
+	if StageSession.survival():
+		return   # Survival: the live table in the player packets replaces the end-only SCORE message
+	var msg := [SCORE, local_slot, session.total()]   # [fan] Unity SendScore: this console's own total to everyone else
+	if is_host():
+		_send_members(msg)
+	else:
+		net.send(1, msg)
+
+func _score_apply(m: Array) -> void:
+	var slot := int(m[1])
+	if session == null or slot == local_slot or slot < 0 or slot >= roster.size():
+		return
+	var nm := str(roster[slot][R_NAME]) if roster[slot].size() > R_NAME else "Player"
+	session.other_scores[slot] = {"name": nm, "total": int(m[2])}
+
+func _apply_clock(m: Array) -> void:
+	if is_host() or session == null or session.result != 0:
+		return
+	if session.hud != null:
+		session.hud.apply_clock(float(m[1]), float(m[2]), bool(m[3]))
+
+func _physics_process(dt: float) -> void:
+	if net != null:
+		net.tick(dt)   # WebRTC: the own ping
+	if lobby and not started:
+		_lobby_tick(dt)
+	if players.is_empty():
+		return
+	_clock_tick(dt)
+	_gim_tick(dt)
+	for n in _interp.keys():
+		if not is_instance_valid(n):
+			_interp.erase(n)
+			continue
+		var it: Array = _interp[n]
+		it[2] += dt
+		n.position = (it[0] as Vector2).lerp(it[1], minf(it[2] * SEND_HZ, 1.0))
+		if n is Player:
+			n.fx = n.position.x
+			n.fy = n.position.y
+	vis.follow()
+	_send_t += dt
+	if _send_t < 1.0 / SEND_HZ:
+		return
+	var dt_since_send := _send_t
+	_send_t = 0.0
+	var me: Player = players[local_slot]
+	var ps := [PLAYER, local_slot, me.position.x, me.position.y, String(me.spr.animation), me.spr.frame, me.facing, me.hp, me.max_hp, me.dead, me.mp, me.max_mp, status_of(me)]   # [12] = status word (0x82461f50: bit 2 = holds a Water of Life, host +0xa7c)
+	if StageSession.survival() and session != null:   # Survival: every player-state packet carries the sender's Results Total (packet bytes 0x1a..0x1d, 0x8243f738)
+		session.publish_total()
+		ps.append(session.total())
+	net.send(0 if is_host() else 1, ps, false)
+	net.send(0 if is_host() else 1, [VIS, local_slot, vis.collect()], false)
+	if is_host():
+		_send_enemies(dt_since_send, _send_shots())   # the shot stream rides in the ENEMIES packet: a second unreliable packet right behind the big fragmented one would drop it
+
+# ENEMIES = [[index, snapshot], ...], one message per client. A client gets at 30 Hz only the enemies near its own player (INTEREST px, the
+# camera's full-map view included generously) whose snapshot changed since the last send to that client; every enemy, near or far, goes out
+# once per ENEMY_REFRESH seconds (a lost unreliable packet heals, far enemies still creep along, a puppet that missed a change catches up).
+# A sleeping enemy costs nothing, a far one costs 1/60 of a near one.
+const ENEMY_REFRESH := 2.0
+const INTEREST := 1500.0
+var _enemy_last := {}              # peer -> last snapshot sent per enemy index
+var _enemy_refresh_t := 0.0
+var enemy_bytes_total := 0         # all ENEMIES payload bytes sent so far (tests: bytes per second per client)
+var enemy_bytes_sent := 0          # payload bytes of the biggest ENEMIES message of the last tick (tests, bandwidth numbers)
+
+func _send_enemies(dt: float, live_shots := []) -> void:
+	var es := objs.all_enemies()
+	_enemy_refresh_t += dt
+	var refresh := _enemy_refresh_t >= ENEMY_REFRESH
+	if refresh:
+		_enemy_refresh_t = 0.0
+	var snaps := []
+	for e in es:
+		snaps.append(e.net_snapshot())
+	enemy_bytes_sent = 0
+	for r in roster:
+		var peer := int(r[R_PEER])
+		var slot := slot_of(peer)
+		if peer == 1 or _gone.has(peer) or slot < 0 or slot >= players.size():
+			continue
+		var last: Array = _enemy_last.get(peer, [])
+		var full := refresh or last.size() != es.size()
+		if last.size() != es.size():
+			last.resize(es.size())
+			_enemy_last[peer] = last
+		var at: Vector2 = players[slot].position
+		var out := []
+		for i in es.size():
+			var near: bool = absf(es[i].position.x - at.x) <= INTEREST and absf(es[i].position.y - at.y) <= INTEREST
+			if full or (near and snaps[i] != last[i]):
+				last[i] = snaps[i]
+				out.append([i, snaps[i]])
+		if out.is_empty() and live_shots.is_empty():
+			continue
+		var msg := [ENEMIES, out, live_shots]
+		var nb := var_to_bytes(msg).size()
+		enemy_bytes_sent = maxi(enemy_bytes_sent, nb)
+		enemy_bytes_total += nb
+		net.send(peer, msg, false)
+
+func _set_interp(n: Node2D, from: Vector2, to: Vector2) -> void:
+	if from.distance_to(to) > SNAP_DIST:
+		from = to
+	n.position = from
+	_interp[n] = [from, to, 0.0]
+
+func _on_packet(from: int, m: Array) -> void:
+	match int(m[0]):
+		HELLO:
+			if not is_host():
+				return
+			if lobby:
+				_lobby_hello(from, m)
+				return
+			if started or roster.size() >= MAX_PLAYERS:
+				net.kick(from)   # full: no late join in the prototype
+				return
+			roster.append([from, int(m[1])])
+			print("net: peer %d joined as slot %d" % [from, roster.size() - 1])
+			if roster.size() == MAX_PLAYERS:
+				started = true
+				net.send(0, [START, roster])
+				start.emit(roster, local_slot)
+		START:
+			roster = m[1]
+			if m.size() > 2:
+				start_seed = int(m[2])
+			state = State.STARTED
+			for i in roster.size():
+				if int(roster[i][0]) == net.my_id():
+					local_slot = i
+			started = true
+			print("net: session started, local slot %d of %d" % [local_slot, roster.size()])
+			start.emit(roster, local_slot)
+		PLAYER, VIS:
+			if players.is_empty():
+				return   # back in the lobby while the others are still in the stage
+			if is_host() and roster.size() > 2:   # relay to the other clients (a client only talks to the host)
+				for r in roster:
+					if int(r[0]) != 1 and int(r[0]) != from:
+						net.send(int(r[0]), m, false)
+			if int(m[0]) == PLAYER:
+				_apply_player(m)
+			else:
+				vis.apply(int(m[1]), m[2])
+		ENEMIES:
+			if is_host() or objs == null:
+				return
+			var es := objs.all_enemies()
+			for entry in m[1]:
+				var i := int(entry[0])
+				if i < 0 or i >= es.size():
+					continue
+				var e: EnemyBase = es[i]
+				var from_pos := e.position
+				e.apply_snapshot(entry[1])
+				_set_interp(e, from_pos, e.position)
+			if m.size() > 2:
+				_shots_apply(m[2])
+		HIT:
+			if not is_host() or objs == null:
+				return
+			var es := objs.all_enemies()
+			var i := int(m[1])
+			if i >= 0 and i < es.size():
+				var was_own: bool = es[i].own_hit
+				var d: float = es[i].receive_hit(float(m[2]), int(m[3]))
+				es[i].own_hit = was_own   # a remote player's attack: not the host's own hit (kill credit [fan])
+				net.send(from, [HIT_DONE, i, d, int(m[3])])
+		HIT_DONE:
+			_hit_feedback(int(m[1]), float(m[2]), int(m[3]))
+		CHEST_REQ:
+			if is_host():
+				_host_open(m)
+		CHEST:
+			if not is_host():
+				_apply_chest(m)
+		WORLD_REQ:
+			if is_host():
+				_world_host(m)
+		WORLD:
+			if not is_host():
+				_world_apply(m)
+		CLOCK:
+			_apply_clock(m)
+		GIM:
+			if not is_host():
+				_gim_compare(m)
+		GIM_REQ:
+			if is_host():
+				_gim_answer(from, m)
+		SHOT_NEW:
+			if not is_host() and objs != null:
+				objs.spawn_net_shot(int(m[1]), str(m[2]), m[4])
+		PVP_HIT:
+			_pvp_hit_msg(m)
+		PVP_REPORT:
+			_pvp_report_msg(m)
+		SHOT_DEL:
+			if not is_host() and objs != null:
+				for id in m[1]:
+					objs.remove_net_shot(int(id))
+		GIM_VARS:
+			if not is_host():
+				_gim_apply(m)
+		END:
+			if not is_host() and session != null:
+				if StageSession.survival():
+					session.survival_host_ended()   # message 7 only releases the client; it keeps its OWN result (0x8247d3a0, SURVIVAL.md "Round end")
+				else:
+					session.end_remote(int(m[1]))
+		GONE:   # Survival: a member left (the host knows first); clients need it for the "fewer than 2 members" and the time-up rules
+			if not is_host() and int(m[1]) >= 0 and int(m[1]) < roster.size():
+				_gone[int(roster[int(m[1])][R_PEER])] = true
+		SCORE:
+			_score_apply(m)
+			if is_host():
+				for r in roster:   # relay to the other clients (not the sender, not the host)
+					if int(r[R_PEER]) != 1 and int(r[R_PEER]) != from:
+						net.send(int(r[R_PEER]), m)
+		WELCOME, REFUSE, ROSTER, SETTINGS, DISBAND, KICKED, NOTICE:
+			_lobby_client_msg(m)
+		CHAR, READY, REQUEST, LEAVE:
+			_lobby_host_msg(from, m)
+
+const STATUS_WATER := 4   # status bit 2 of +0x1c
+
+static func status_of(p: Object) -> int:
+	return STATUS_WATER if SkeletonForm.holds_water(p) else 0
+
+func _apply_player(m: Array) -> void:
+	var slot := int(m[1])
+	if slot == local_slot or slot < 0 or slot >= players.size():
+		return
+	var p: Player = players[slot]
+	_set_interp(p, p.position, Vector2(float(m[2]), float(m[3])))
+	var a := StringName(m[4])
+	if p.spr.sprite_frames != null and p.spr.sprite_frames.has_animation(a):
+		if p.spr.animation != a:
+			p.spr.frame = 0   # animation_changed fires before the frame resets: Player._place_sprite would read the old frame in the new anim
+			p.spr.animation = a
+		p.spr.pause()
+		p.spr.frame = int(m[5])
+	p.facing = int(m[6])
+	p._place_sprite()
+	p.hp = float(m[7])
+	p.max_hp = float(m[8])
+	p.mp = float(m[10])
+	p.max_mp = float(m[11])
+	if m.size() > 12:   # status bit 2 -> the copy's held-item flag, unless the copy is a skeleton (0x824626f0)
+		p.set_meta("water_of_life", (int(m[12]) & STATUS_WATER) != 0 and not SkeletonForm.is_skeleton(p))
+	if m.size() > 13 and session != null:   # Survival: the sender's Total into the local table (0x82440108)
+		session.scores.set_score(StageSession.net_id(slot), int(m[13]))
+	var was_dead := p.dead
+	p.dead = bool(m[9])
+	if p.dead and not was_dead and session != null and is_host() and not StageSession.survival() and session.all_dead():
+		session.end(-2)   # run end when every player is dead (COOP.md "Run end"); the host owns the result
+
+# ---- hits: a client's attack touched a puppet (EnemyBase.receive_hit -> here). The host applies it; damage 0 here, the HP comes back.
+func _forward_hit(e: EnemyBase, power: float, flags: int) -> float:
+	net.send(1, [HIT, objs.all_enemies().find(e), power, flags])
+	return 0.0
+
+func _hit_feedback(i: int, d: float, flags: int) -> void:   # the attacker's own screen: number, spark, sound, Grimoire count (EnemyBase.receive_hit)
+	var es := objs.all_enemies() if objs != null else []
+	if int(d) <= 0 or i < 0 or i >= es.size():
+		return
+	var e: EnemyBase = es[i]
+	var hb := e.hurt_boxes()
+	var at: Vector2 = Vector2(hb[0].get_center().x, hb[0].position.y) if not hb.is_empty() else e.position + Vector2(0, -40)
+	DamageNumber.spawn(e.get_parent(), at, int(d))
+	SaveData.record_damage(int(d))
+	SePlayer.play_cue(SePlayer.hit_cue(flags), at)
+	HitSpark.spawn(e.get_parent(), hb[0].get_center() if not hb.is_empty() else at, flags)
+
+# ---- chests (GimmickChest.net_open): true = open on this console now.
+func _chest_gate(c: GimmickChest, p: Node2D) -> bool:
+	if p != players[local_slot]:
+		return false   # a press next to a remote copy: that player's console asks for it
+	if is_host():
+		return true    # the host's own open: rolled here, broadcast by _on_chest_opened
+	var me: Player = p
+	net.send(1, [CHEST_REQ, chests.find(c), local_slot, me.position.x, me.position.y, me.lck + me.lck_bonus, int(me.equip_stat.get(0x0e, 0)), int(me.equip_stat.get(0x0a, 0)), _kind(me)])
+	return false
+
+static func _kind(p: Player) -> int:   # character kind of the item permission check 0x823c98b0 = 1-based character id (EQUIP_RULES.md 4)
+	return p.def.char_id if p.def != null else 1
+
+func _host_open(m: Array) -> void:
+	var i := int(m[1]); var slot := int(m[2])
+	if i < 0 or i >= chests.size() or slot < 0 or slot >= players.size():
+		return
+	var p: Player = players[slot]
+	var c: GimmickChest = chests[i]
+	p.position = Vector2(float(m[3]), float(m[4]))   # the opener's console owns its position: check the area where it stood
+	if c.opened or c.state != GimmickChest.S_CLOSED or not c.reaches(p):
+		return   # GimmickChest.try_open's checks; first opener wins (0x823a9c20)
+	# The opener's roll with its character, LCK / Thief / Soul Eater (0x823a8cd0). Not given here: the item, its popup and sound belong to
+	# the opener's console (CHEST); the host's copy of that player gets nothing.
+	var id: int = GimmickChest.WATER_OF_LIFE if c.type == GimmickChest.BLUE and c.coop else c.roll(int(m[8]), float(m[5]), int(m[6]), int(m[7]))
+	_open_here(c, p, id)
+
+func _on_chest_opened(c: GimmickChest, p: Node2D, id: int) -> void:
+	net.send(0, [CHEST, chests.find(c), players.find(p), id])
+	if p != players[local_slot]:
+		_own_roll(c)   # a client opened: the host's player gets its own roll too
+
+# The open on a console that did not roll the opener's item itself: state, anim, boss flag, then this console's own loot.
+func _open_here(c: GimmickChest, opener: Player, id: int) -> void:
+	c.item = id
+	c.open_state(opener)    # SE 0x24, the open anim, the boss flag (every console)
+	if opener == players[local_slot]:
+		c.queue_give(opener, id)   # the host's roll for this console's opener, delivered when the open anim has ended
+	c.chest_opened.emit(c, opener, id)   # host: broadcast + its own roll (_on_chest_opened)
+	if opener != players[local_slot] and not is_host():
+		_own_roll(c)          # client: someone else opened it, this player's own roll
+
+# Every player gets loot from an opened chest (V-OBSERVED 2026-10-31; fan remake ChestN01.cs [fan]): each console rolls the chest's pool
+# with ITS player's character, LCK, Thief / Soul Eater counts and gives it to its own player (real save). Gold chests: gold for everyone.
+# The blue chest in co-op is the opener's Water of Life only (FACTS: "only the opener gets it").
+func _own_roll(c: GimmickChest) -> void:
+	if c.type == GimmickChest.BLUE and c.coop:
+		return
+	var me: Player = players[local_slot]
+	var id := c.roll(_kind(me), me.lck + me.lck_bonus, int(me.equip_stat.get(0x0e, 0)), int(me.equip_stat.get(0x0a, 0)))
+	if id > 0:
+		c.queue_give(me, id)
+	own_loot[c] = id
+
+func _apply_chest(m: Array) -> void:   # same steps as GimmickChest.try_open after the opener's roll; this console's player rolls its own
+	var i := int(m[1]); var slot := int(m[2]); var id := int(m[3])
+	if i < 0 or i >= chests.size() or slot < 0 or slot >= players.size():
+		return
+	var c: GimmickChest = chests[i]
+	if not c.opened:
+		_open_here(c, players[slot], id)
+
+func _on_peer_left(id: int) -> void:
+	if lobby and not started:
+		if is_host():
+			_lobby_remove(id, "")
+		return
+	_gone[id] = true
+	if StageSession.survival() and is_host() and net != null:
+		_send_members([GONE, slot_of(id)])
+	for i in roster.size():
+		if int(roster[i][0]) == id and i < players.size() and is_instance_valid(players[i]):
+			players[i].visible = false   # host: the copy stays out of the way (gap: slot freeing, -4 rule for the host side)
+			print("net: peer %d (slot %d) left" % [id, i])
+
+func _on_lost() -> void:
+	if _closed:
+		return
+	if lobby and not started:   # the lobby: refused while joining, otherwise the team is gone
+		_closed = true
+		net.close()
+		if in_team:
+			disbanded.emit("disconnected")
+		else:
+			refused.emit("unreachable")
+		return
+	print("net: connection to the host lost")
+	net.close()
+	players = []   # nothing more to send; puppets stay as they were
+	if session != null:
+		if StageSession.survival():
+			session.survival_connection_lost()   # Survival: the same state-12 rule as message 7: own result, else You Win after 10.0 s (SURVIVAL.md "Round end")
+		else:
+			session.end(-4)   # result -4 = network drop (COOP.md Stage timer; meaning INFERRED)
+	lost.emit()
+
+# ======================= LOBBY (roadmap M5/21; the exe's flow is MENU_REFERENCE.md "Multiplayer lobby from the exe") =======================
+# Host = slot 0, others in join order. WAITING (joins allowed) -> FINALIZED (closed; the host may reopen with "Search for more members")
+# -> STARTED. The host owns roster and settings; a client sends HELLO / CHAR / READY / REQUEST / LEAVE, the host answers WELCOME / REFUSE and
+# broadcasts ROSTER (roster + state) and SETTINGS. Ready: every member incl. the host; Start only then; settings and characters are frozen
+# while the sender is ready. Own names come from the user config (no gamertags). Protocol and message names are ours.
+
+static func reason_text(reason: String) -> String:   # exe texts where they exist (16/556, 16/553, 16/582, 16/394), the rest is ours (INFERRED)
+	match reason:
+		"disbanded": return "The team has been disbanded."
+		"lost": return "The connection to your opponent has been lost. This game will not count towards your ranking."   # 16/549 (no code reference found: the closest exe text for a Survival connection loss, INFERRED use)
+		"kicked": return "You have been kicked off the team."
+		"unreachable": return "Unable to join the team."
+		"full": return "The team is full."
+		"started": return "The game has already started."
+		"closed": return "The team is closed to new members."
+		"version": return "The game versions do not match."
+		"server": return "Unable to reach the matchmaking server."   # ours (internet play, NET_SERVER.md; INFERRED text)
+		"nocode": return "No team has this code."                      # ours
+		"relay": return "Unable to connect to the team."               # ours: hole punch and relay both failed
+	return "Network error."
+
+# Unlocked-chapter mask of a save: Normal chapters in the low 32 bits, Hard in the high 32 (the exe's member record +0x10).
+static func unlocked_mask(save: SaveData) -> int:
+	var m := 0
+	for hard in [false, true]:
+		if hard and not save.hard_unlocked():
+			continue
+		for c in LevelRegistry.open_numbers(save, hard):
+			m |= 1 << ((c - 1) + (32 if hard else 0))
+	return m
+
+static func mask_open(mask: int, chapter: int, hard: bool) -> bool:
+	return (mask >> ((chapter - 1) + (32 if hard else 0))) & 1 == 1
+
+# Online stage Hard (exe 0x8247cb18): the host uses the team setting, a client also needs its own Hard unlock.
+func stage_hard(save: SaveData = null) -> bool:
+	if not bool(settings.hard):
+		return false
+	if is_host():
+		return true
+	return (save if save != null else SaveData.current()).hard_unlocked()
+
+# The exe's Finalize loop (0x8240b700, HARD_MODE.md RE 6): [chapter, hard] for the team mask and the host's choice.
+# Hard descends through the Hard chapters; when "Hard is open" (Hard ch 1) is closed it falls to Normal from chapter 6 down.
+static func finalize_choice(team: int, chapter: int, hard: bool) -> Array:
+	var c := maxi(chapter, 1)
+	while c >= 1:
+		if c == 1:
+			if not hard or mask_open(team, 1, true):
+				return [1, hard]
+			hard = false
+			c = 6
+			continue
+		if mask_open(team, c, hard):
+			return [c, hard]
+		c -= 1
+	return [1, false]
+
+static func ping_bars(ping_ms: int) -> int:   # 5 - min(ping / 60 ms, 5) (card draw 0x824008a8)
+	return 5 - mini(ping_ms / 60, 5)
+
+func _member(peer: int) -> Array:
+	return [peer, char_id, my_name, my_color, false, 0, false, 0, my_mask]
+
+func host_lobby(p_settings: Dictionary, port := NetTransport.PORT) -> Error:
+	lobby = true
+	var surv := bool(p_settings.get("survival", false))
+	settings = {"max": clampi(int(p_settings.get("max", 6)), 2, LOBBY_MAX), "hard": bool(p_settings.get("hard", false)),
+		"chapter": 1 if surv else maxi(int(p_settings.get("chapter", 1)), 1), "survival": surv}
+	var online := bool(p_settings.get("online", false))
+	var use_rtc := online and OnlineConfig.use_webrtc()
+	var e := host_rtc() if use_rtc else host(port)
+	if e == OK:
+		roster = [_member(1)]
+		state = State.WAITING
+		apply_play_mode()
+		if online:   # internet play: register with the rendezvous server (public or invite only)
+			_start_rendezvous(bool(p_settings.get("public", true)), port, use_rtc)
+	return e
+
+# ---- internet play (docs/NET_SERVER.md). The lobby protocol is untouched: the server only says where the host is.
+func _rendezvous() -> NetRendezvous:
+	if rv == null:
+		rv = NetRendezvous.new(PROTOCOL)
+		rv.name = "NetRendezvous"
+		add_child(rv)
+	return rv
+
+func _rv_info() -> Dictionary:
+	var st := "waiting"
+	match state:
+		State.FINALIZED: st = "finalized"
+		State.STARTED: st = "started"
+	return {"name": my_name, "chapter": int(settings.chapter), "hard": bool(settings.hard), "players": roster.size(), "max": int(settings.max), "state": st,
+		"mode": "survival" if bool(settings.get("survival", false)) else "coop"}
+
+func _start_rendezvous(listed: bool, port: int, p_rtc := false) -> void:
+	_rendezvous()
+	rv.code_changed.connect(func(c: String) -> void:
+		invite_code = c
+		rv_error = ""
+		code_changed.emit(c))
+	rv.start_host(_transport(), _rv_info, listed, port, p_rtc)
+
+func _rv_dirty() -> void:   # roster / settings / state changed: tell the server soon (heartbeat), so the list and counts stay right
+	if rv != null and is_host():
+		rv.mark_dirty()
+
+func _rv_stop() -> void:
+	if rv != null:
+		rv.stop()
+
+# Join a team found by the server (Custom Match list, Quick Match). WebRTC lobbies (`p_rtc`, the server's `rtc` flag) connect through ICE;
+# the others (an ENet host) resolve through hole punch -> relay. On failure `refused(reason)`.
+func join_online(lobby_id: String, p_rtc := false) -> void:
+	lobby = true
+	_join_cancelled = false
+	if p_rtc and not NetTransport.webrtc_available():
+		refused.emit("relay")   # no webrtc-native extension (tools/fetch_webrtc.mjs)
+		return
+	var r := await _rendezvous().client_join(lobby_id, _transport(), func() -> bool: return _join_cancelled or _closed, p_rtc)
+	if _join_cancelled or _closed or not is_inside_tree():
+		return
+	if not bool(r.ok):
+		_closed = true
+		net.close()
+		refused.emit(str(r.reason))
+	else:
+		join_via = str(r.get("via", ""))
+		print("net: joined by %s (%s)" % [join_via, str(r.get("addr", ""))])
+
+func join_code(code: String) -> void:   # the 6-character invite code
+	lobby = true
+	_join_cancelled = false
+	var r := await _rendezvous().by_code(code)
+	if _join_cancelled or _closed or not is_inside_tree():
+		return
+	if not rv.ok(r) or not (r.data is Dictionary) or not r.data.has("id"):
+		refused.emit(NetRendezvous.error_reason(r))
+		return
+	join_online(str(r.data.id), bool(r.data.get("rtc", false)))
+
+# Quick Match: join the best waiting team of the unlocked chapters, or create a public one (max 6, this console's chapter / difficulty).
+func quick_match(p_settings: Dictionary, port := NetTransport.PORT) -> void:
+	lobby = true
+	_join_cancelled = false
+	var r := await _rendezvous().quickmatch(unlocked_chapters(bool(p_settings.get("hard", false))), bool(p_settings.get("hard", false)),
+		"survival" if bool(p_settings.get("survival", false)) else "coop")
+	if _join_cancelled or _closed or not is_inside_tree():
+		return
+	if not rv.ok(r) or not (r.data is Dictionary):
+		refused.emit(NetRendezvous.error_reason(r))
+		return
+	if r.data.get("id") != null:
+		quick_done.emit(false)
+		join_online(str(r.data.id), bool(r.data.get("rtc", false)))
+		return
+	var s := p_settings.duplicate()
+	s["online"] = true
+	s["public"] = true
+	if host_lobby(s, port) != OK:
+		refused.emit("unreachable")
+		return
+	quick_done.emit(true)
+
+func cancel_join() -> void:   # B on the "Searching..." screen
+	_join_cancelled = true
+
+static func unlocked_chapters(hard := false) -> Array:   # chapter numbers this save has open on that difficulty
+	return LevelRegistry.open_numbers(SaveData.current(), hard and SaveData.current().hard_unlocked())
+
+# Play mode of the team (SURVIVAL.md "Mode flag"): the host sets it when the session is created (0x8240f870: session +4 != 0 -> 1, == 0 -> 2), a client when
+# it joins (0x8240fda8 state 3, from the host's Survival flag). Online lobby sessions are never mode 0; the one static getter is `StageSession.survival()`.
+func play_mode() -> int:
+	return StageSession.MODE_SURVIVAL if bool(settings.get("survival", false)) else StageSession.MODE_COOP
+
+func apply_play_mode() -> void:
+	StageSession.play_mode = play_mode()
+
+# Members needed to Finalize Team / Start the Game: 2 in Survival, 1 in Co-op (MENU_REFERENCE.md; SURVIVAL.md "Lobby differences").
+func min_members() -> int:
+	return 2 if bool(settings.get("survival", false)) else 1
+
+func join_lobby(ip: String, port := NetTransport.PORT) -> Error:
+	lobby = true
+	return join(ip, port)
+
+func _send_hello() -> void:
+	if lobby:
+		net.send(1, [HELLO, char_id, my_name, my_color, PROTOCOL, my_mask])
+	else:
+		net.send(1, [HELLO, char_id])
+
+func slot_of(peer: int) -> int:
+	for i in roster.size():
+		if int(roster[i][R_PEER]) == peer:
+			return i
+	return -1
+
+func any_ready() -> bool:
+	for r in roster:
+		if bool(r[R_READY]):
+			return true
+	return false
+
+func all_ready() -> bool:
+	for r in roster:
+		if not bool(r[R_READY]):
+			return false
+	return not roster.is_empty()
+
+func is_full() -> bool:
+	return roster.size() >= int(settings.max)
+
+func _send_members(msg: Array) -> void:   # to every client in the roster (not to peers that are being kicked)
+	for r in roster:
+		if int(r[R_PEER]) != 1:
+			net.send(int(r[R_PEER]), msg)
+
+func _kick_later(id: int) -> void:   # disconnect after a moment so the REFUSE / KICKED message gets out first
+	if is_inside_tree():
+		await get_tree().create_timer(0.3).timeout
+	if net != null:
+		net.kick(id)
+
+func _broadcast_roster() -> void:
+	if is_host() and net != null:
+		_send_members([ROSTER, roster, int(state)])
+	_rv_dirty()
+	roster_changed.emit()
+
+func _broadcast_settings() -> void:
+	if is_host() and net != null:
+		_send_members([SETTINGS, settings])
+	_rv_dirty()
+	settings_changed.emit()
+
+func _set_state(s: int) -> void:
+	if state != s:
+		state = s as State
+		_rv_dirty()
+		state_changed.emit(s)
+
+# ---- host side
+func _lobby_hello(from: int, m: Array) -> void:
+	var why := ""
+	if started or state == State.STARTED:
+		why = "started"
+	elif m.size() < 6 or int(m[4]) != PROTOCOL:
+		why = "version"
+	elif state == State.FINALIZED:
+		why = "closed"
+	elif is_full():
+		why = "full"
+	if why != "":
+		net.send(from, [REFUSE, why])
+		_kick_later(from)   # lets the REFUSE out first
+		return
+	roster.append([from, int(m[1]), str(m[2]), int(m[3]), false, 0, false, 0, int(m[5])])
+	print("net: peer %d joined lobby slot %d" % [from, roster.size() - 1])
+	net.send(from, [WELCOME, roster.size() - 1, settings])
+	_broadcast_roster()
+
+func _lobby_host_msg(from: int, m: Array) -> void:
+	if not is_host() or not lobby:
+		return
+	var i := slot_of(from)
+	if i < 0:
+		return
+	match int(m[0]):
+		CHAR:
+			if started or bool(roster[i][R_READY]):
+				return   # Preparations is exclusive with Ready
+			roster[i][R_CHAR] = int(m[1])
+			roster[i][R_COLOR] = int(m[2])
+			_broadcast_roster()
+		READY:
+			if state != State.FINALIZED:
+				return
+			roster[i][R_READY] = bool(m[1])
+			_broadcast_roster()
+		REQUEST:
+			if state != State.FINALIZED or bool(roster[i][R_READY]):
+				return
+			roster[i][R_REQ_CH] = int(m[1])
+			roster[i][R_REQ_HARD] = bool(m[2])
+			_broadcast_roster()
+		LEAVE:
+			_lobby_remove(from, "")
+			_kick_later(from)
+
+# Removes a member (left, dropped or kicked); the roster compacts before START. `kick_reason` != "" tells the peer first.
+func _lobby_remove(peer: int, kick_reason: String) -> void:
+	var i := slot_of(peer)
+	if i <= 0:
+		return
+	var nm := str(roster[i][R_NAME])
+	if kick_reason != "":
+		net.send(peer, [KICKED, kick_reason])
+		_kick_later(peer)
+	roster.remove_at(i)
+	print("net: %s left the lobby (slot %d)" % [nm, i])
+	_send_members([NOTICE, nm])
+	member_left.emit(nm)
+	_broadcast_roster()
+
+func set_settings(max_players: int, hard: bool, chapter: int) -> bool:
+	if not is_host() or any_ready() or state == State.STARTED:
+		return false
+	max_players = clampi(max_players, maxi(roster.size(), 2), LOBBY_MAX)
+	var surv := bool(settings.get("survival", false))
+	settings = {"max": max_players, "hard": hard, "chapter": 1 if surv else maxi(chapter, 1), "survival": surv}
+	_broadcast_settings()
+	return true
+
+# Finalize Team: closes the session, ANDs every member's unlocked-chapter mask into the team table and lowers the chosen chapter (and Hard)
+# to one everybody has (exe 0x8240cb68); clears every requested chapter.
+func finalize() -> bool:
+	if not is_host() or state != State.WAITING or roster.size() < min_members():
+		return false   # Survival needs 2+ members (NG sound), Co-op works alone
+	var team := -1
+	for r in roster:
+		team &= int(r[R_MASK])
+		r[R_REQ_CH] = 0
+		r[R_REQ_HARD] = false
+		r[R_READY] = false
+	var res := finalize_choice(team, int(settings.chapter), bool(settings.hard))
+	settings.hard = res[1]
+	settings.chapter = res[0]
+	_set_state(State.FINALIZED)
+	_broadcast_settings()
+	_broadcast_roster()
+	return true
+
+# "Search for more members": FINALIZED -> WAITING; refused when the team is full. Ready flags are cleared (INFERRED: the exe record is unread).
+func reopen() -> bool:
+	if not is_host() or state != State.FINALIZED or is_full() or bool(roster[0][R_READY]):
+		return false
+	for r in roster:
+		r[R_READY] = false
+	_set_state(State.WAITING)
+	_broadcast_roster()
+	return true
+
+# Start the Game: only when every member, host included, is ready. A lone host may start (Co-op).
+func try_start() -> bool:
+	if not is_host() or not lobby or state != State.FINALIZED or not all_ready() or roster.size() < min_members():
+		return false
+	start_seed = randi()
+	started = true
+	for r in roster:
+		r[R_REQ_CH] = 0
+		r[R_REQ_HARD] = false
+	_set_state(State.STARTED)
+	_send_members([START, roster, start_seed])
+	start.emit(roster, local_slot)
+	return true
+
+func kick_member(slot: int) -> bool:   # Remove a Member (host only, not while ready, needs 2+ members)
+	if not is_host() or slot <= 0 or slot >= roster.size() or bool(roster[0][R_READY]) or roster.size() < 2:
+		return false
+	_lobby_remove(int(roster[slot][R_PEER]), "kicked")
+	return true
+
+# Break up this team: every client gets DISBAND, then the host closes (a short delay lets the message out).
+func disband() -> void:
+	if is_host() and net != null:
+		_send_members([DISBAND, "disbanded"])
+	_close_later()
+
+func leave() -> void:   # client: Leave This Team
+	if net != null and not is_host():
+		net.send(1, [LEAVE])
+	_close_later()
+
+func _close_later() -> void:
+	_closed = true
+	_rv_stop()
+	if is_inside_tree():
+		await get_tree().create_timer(0.25).timeout
+	if net != null:
+		net.close()
+
+# ---- both sides: own choices
+func set_ready(on: bool) -> bool:
+	if state != State.FINALIZED:
+		return false
+	if is_host():
+		roster[0][R_READY] = on
+		_broadcast_roster()
+	else:
+		net.send(1, [READY, on])
+	return true
+
+func set_character(p_char: int, p_color: int) -> void:
+	char_id = p_char
+	my_color = p_color
+	if roster.is_empty() or local_slot < 0:
+		return
+	if is_host():
+		if not bool(roster[0][R_READY]):
+			roster[0][R_CHAR] = p_char
+			roster[0][R_COLOR] = p_color
+			_broadcast_roster()
+	else:
+		net.send(1, [CHAR, p_char, p_color])
+
+func request_chapter(chapter: int, hard: bool) -> void:   # client: Request a Chapter (shown on the card, cleared by Finalize and Start)
+	if is_host():
+		return
+	net.send(1, [REQUEST, chapter, hard])
+
+# After the stage: the team is back in the lobby (V 2026-11-07): FINALIZED, nobody ready, members that left during the stage are gone.
+func return_to_lobby() -> void:
+	players = []
+	objs = null
+	session = null
+	chests = []
+	_interp.clear()
+	started = false
+	state = State.FINALIZED
+	for r in roster:
+		r[R_READY] = false
+		r[R_REQ_CH] = 0
+	if is_host():
+		for id in _gone.keys():
+			var i := slot_of(int(id))
+			if i > 0:
+				roster.remove_at(i)
+		_gone.clear()
+		_broadcast_roster()
+
+func shutdown() -> void:   # drop the connection now (the screens call it when they leave the online flow)
+	_closed = true
+	_join_cancelled = true
+	_rv_stop()
+	if lobby:
+		StageSession.play_mode = StageSession.MODE_SOLO   # back to a local game (0x822233d8)
+	if net != null:
+		net.close()
+
+func _lobby_tick(dt: float) -> void:
+	_ping_t += dt
+	if _ping_t < 1.0 or not is_host() or net == null:
+		return
+	_ping_t = 0.0
+	var changed := false
+	for r in roster:
+		if int(r[R_PEER]) == 1:
+			continue
+		var p := net.ping_ms(int(r[R_PEER]))
+		if ping_bars(p) != ping_bars(int(r[R_PING])):
+			changed = true
+		r[R_PING] = p
+	if changed:
+		_broadcast_roster()
+
+# ---- client side
+func _lobby_client_msg(m: Array) -> void:
+	if is_host() or not lobby:
+		return
+	match int(m[0]):
+		WELCOME:
+			in_team = true
+			local_slot = int(m[1])
+			settings = m[2]
+			apply_play_mode()
+			settings_changed.emit()
+			roster_changed.emit()
+		REFUSE:
+			_closed = true
+			net.close()
+			refused.emit(str(m[1]))
+		ROSTER:
+			roster = m[1]
+			local_slot = slot_of(net.my_id())
+			if not started:
+				_set_state(int(m[2]))
+			roster_changed.emit()
+		SETTINGS:
+			settings = m[1]
+			apply_play_mode()
+			settings_changed.emit()
+		DISBAND, KICKED:
+			if started:
+				return
+			_closed = true
+			net.close()
+			disbanded.emit(str(m[1]))
+		NOTICE:
+			member_left.emit(str(m[1]))

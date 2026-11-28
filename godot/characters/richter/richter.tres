@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="CharacterDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/common/character_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+air_swing_locks_facing = true
+char_id = 5
+key = "Richter"
+sprite_dir = "res://assets/players/0s_ric"
+ability_mask = 65
+warp_frames = Vector2i(33, 34)
+bust_frame = 243
+use_pivot = true
+sprite_origin = Vector2(0, -24)
+weapon_char_id = 5
+body_box = Rect2(-4, -44, 8, 43)
+low_box = Rect2(-4, -15, 8, 14)
+hp = 300.0
+mp = 100.0
+str_stat = 8.0
+int_stat = 5.0
+con = 5.0
+mnd = 5.0
+lck = 4.0
+slot_bits = 20476
+personal_skill_cost = 0.0

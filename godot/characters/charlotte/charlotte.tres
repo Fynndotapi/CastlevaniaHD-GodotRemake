@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="CharacterDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/common/character_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+char_id = 7
+key = "Charlotte"
+sprite_dir = "res://assets/players/tpf"
+ability_mask = 16
+warp_frames = Vector2i(28, 68)
+bust_frame = 237
+weapon_char_id = 7
+body_box = Rect2(-4, -40, 8, 39)
+low_box = Rect2(-4, -16, 8, 15)
+hp = 300.0
+mp = 100.0
+str_stat = 4.0
+int_stat = 7.0
+con = 3.0
+mnd = 6.0
+lck = 5.0
+slot_bits = 20476
+personal_skill_cost = 10.0
+dive_kick = false
+slide_se2 = true
+look_up_voice_time = 5.65

@@ -1,0 +1,460 @@
+# Collision grid of a stage, decoded from .hit2 by tools/hit2bin.mjs (docs/STAGES.md).
+# cell = (room id, collision type) per 16x16 px tile; bin = u16le W, u16le H, then W*H x (room, type).
+class_name StageHit
+const TILE := 16
+var w := 0
+var h := 0
+var data := PackedByteArray()
+# Dynamic tile overlay (hit map byte layer 0x823c21a8, read by 0x823c31d8): a W x H byte layer next to the grid; a non-zero byte is the tile type of the cell, 0 = the grid shows.
+# Gimmicks write it (cell blocks, break walls, fafniFloor rows, shutters): writing 0 restores the grid type, it does not clear a solid grid cell. Allocated on the first write.
+var overlay := PackedByteArray()
+
+# Per-room .hit2 neighbour lists {room: [rooms]} (file header table from 0x10; hit2bin.mjs writes <stage>_rooms.json beside the bin). Empty = no list data: every box is in scope.
+var hit2: Dictionary = {}
+
+static func load_bin(path: String) -> StageHit:
+	var s := StageHit.new()
+	var b := FileAccess.get_file_as_bytes(path)
+	s.w = b.decode_u16(0)
+	s.h = b.decode_u16(2)
+	s.data = b.slice(4)
+	var rj := path.replace("_hit.bin", "_rooms.json")
+	if rj != path and FileAccess.file_exists(rj):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(rj))
+		if d is Dictionary:
+			for k in d:
+				s.hit2[int(k)] = d[k]
+	return s
+
+# Room scope of the box search 0x823c4e00 (CONFIRMED 2026-11-16, docs/stages/00_00.md fix 5): a query in room q tests the regions registered in room q, in every room of q's
+# .hit2 list, and in room 0 (a 0 byte is appended to the list); other rooms are never tested. The lists are NOT symmetric (00_03 has 6 one-way pairs).
+func hit_rooms(room: int) -> Array:
+	var out := [room]
+	var l = hit2.get(room, [])
+	for r in l:
+		out.append(int(r))
+	out.append(0)
+	return out
+
+# Is a region registered in `region_room` seen by a query registered in `query_room`? (Region rooms 0 = stage-wide: seen from everywhere.) Without list data everything is in scope.
+func scope_sees(query_room: int, region_room: int) -> bool:
+	if hit2.is_empty():
+		return true
+	return region_room in hit_rooms(query_room)
+
+# The same test from two world points (a region's room byte 0 = the room at the centre point of its shape, 0x823c3150: high byte of the tile word, truncated ints).
+func scope_sees_px(query_pt: Vector2, region_pt: Vector2) -> bool:
+	if hit2.is_empty():
+		return true
+	return scope_sees(room_px(Vector2(int(query_pt.x), int(query_pt.y))), room_px(Vector2(int(region_pt.x), int(region_pt.y))))
+
+func type_at(tx: int, ty: int) -> int:
+	if tx < 0 or ty < 0 or tx >= w or ty >= h:
+		return 3  # outside the atlas is solid
+	var i := ty * w + tx
+	if not overlay.is_empty() and overlay[i] != 0:
+		return overlay[i]
+	return data[i * 2 + 1]
+
+## 0x823c2230: the dynamic overlay byte under a pixel (0 without an overlay, outside the map, or on a plain grid cell).
+## The loader 0x823c1db8 zero-fills the layer; only gimmicks write it (0x823c21a8 = set_type). Plain grid walls read 0 (AL-I-2).
+func overlay_px(x: int, y: int) -> int:
+	var tx := x >> 4   # arithmetic shift = the exe's round-down
+	var ty := y >> 4
+	if overlay.is_empty() or tx < 0 or ty < 0 or tx >= w or ty >= h:
+		return 0
+	return overlay[ty * w + tx]
+
+func overlay_point(p: Vector2) -> bool:
+	return overlay_px(int(p.x), int(p.y)) != 0
+
+# Writes one tile's overlay type (gimmicks that change the grid: fafniFloor row, cells, break walls, shutters); 0 gives the grid type back (0x823c21a8).
+func set_type(tx: int, ty: int, t: int) -> void:
+	if tx < 0 or ty < 0 or tx >= w or ty >= h:
+		return
+	if overlay.is_empty():
+		if t == 0:
+			return
+		overlay.resize(w * h)
+	overlay[ty * w + tx] = t
+
+# Rewrites the grid byte itself (tests / tools that carve a clean arena out of a real stage; gimmicks use set_type, which only writes the overlay).
+func set_grid_type(tx: int, ty: int, t: int) -> void:
+	if tx < 0 or ty < 0 or tx >= w or ty >= h:
+		return
+	data[(ty * w + tx) * 2 + 1] = t
+
+# The grid byte under the overlay (tests, tools).
+func grid_type_at(tx: int, ty: int) -> int:
+	if tx < 0 or ty < 0 or tx >= w or ty >= h:
+		return 3
+	return data[(ty * w + tx) * 2 + 1]
+
+func room_at(tx: int, ty: int) -> int:
+	if tx < 0 or ty < 0 or tx >= w or ty >= h:
+		return 0
+	return data[(ty * w + tx) * 2]
+
+func room_px(p: Vector2) -> int:   # 0x823c3150(stage, x, y): room id of the tile under a pixel
+	return room_at(floori(p.x / TILE), floori(p.y / TILE))
+
+# Type bits (floor probe 0x823c2d80 / ceiling-wall probe 0x823c29c8): 0x01 = floor (stood on from above),
+# 0x02 = blocks from below/sides, 0xc0 = slope. Floor-only tiles (bit 0x01 without 0x02, no slope) are one-way
+# (jump-through, drop-through ignores them): 0x01 thin ledges, 0x21, 0x25, 0x35.
+static func is_oneway(t: int) -> bool:
+	return (t & 0xc3) == 0x01
+
+# Is pixel (px,py) inside solid geometry? One-way platforms are excluded (see player.gd).
+func solid(px: int, py: int) -> bool:
+	var t := type_at(px >> 4, py >> 4)
+	if not movers.is_empty() and mover_solid(px, py):
+		return true
+	if t == 3:
+		return true
+	if (t & 0xc0) == 0:
+		return false
+	var s := slope_row(t, px)
+	if (t & 2) == 0:
+		return (py & 15) >= s   # floor slope: solid from its surface row down (0x823c2d80)
+	return (py & 15) <= s       # ceiling slope: solid down to its surface row (0x823c29c8)
+
+# Surface row of a slope cell at pixel column x, CONFIRMED from the floor probe 0x823c2d80 and the ceiling probe 0x823c29c8 (2026-10-31):
+# kind = t >> 6 (1 = 1:1, 2 = 1:2, 3 = 1:4), bit 0x04 mirrors the column (15 - x: "/" floor, "/" ceiling), bits 0x10 / 0x20 add 4 / 8 rows
+# so a 1:2 slope is two cells (0x81 + 0xa1) and a 1:4 slope four (0xc1, 0xd1, 0xe1, 0xf1). Floor slopes (no bit 0x02) are solid at rows
+# >= the surface, ceiling slopes (bit 0x02) at rows <= it. 0x41 / 0x45 / 0x43 / 0x47 give the old 45 deg rules.
+static func slope_row(t: int, x: int) -> int:
+	var c := (15 - x) if (t & 4) != 0 else x
+	return ((c & 15) >> ((t >> 6) - 1)) + ((t >> 2) & 0xc)
+
+# Tile water, the tile part of 0x823c2340 (CONFIRMED 2026-11-15, docs/stages/00_09.md step 2): a tile with bit 0x08 is water; on a slope cell only the empty
+# side (floor slope: above the surface row, ceiling slope: below it; t & 1 picks the side as the exe does). The sluiceWater type 8 colliders are separate (GimmickSluiceWater).
+func is_water(x: int, y: int) -> bool:
+	var t := tile_px(x, y)
+	if (t & 8) == 0:
+		return false
+	if (t & 0xc0) == 0:
+		return true
+	var row := slope_row(t, x)
+	var d := (row - (y & 15)) if (t & 2) == 0 else ((y & 15) - row)
+	return d >= 0 if (t & 1) != 0 else d <= 0
+
+# --- exe terrain probes (no room boxes / movers: 0x823c3f30 not modelled) -------------------------------------------------------------
+# 0x823c31d8: tile type under a pixel (3 outside the map).
+func tile_px(x: int, y: int) -> int:
+	return type_at(x >> 4, y >> 4)
+
+# 0x823c2d80(x, y, out, skip_oneway): floor probe. Returns <= 0, the y offset that lifts (x, y) out of the floor to the free row above it:
+# a floor-bit cell (0x01) moves up to the row above the cell (-1 - (y & 15)) and the walk repeats; it stops on a free cell or once the sum
+# is below -16; a floor slope returns min(sum + surface - (y & 15) - 1, 0); a ceiling slope or a non-floor cell ends it; half cells
+# (0x20 without 0xc4; 0x10 = lower half) count from row 8. skip_oneway: floor-only cells (no 0x02) end the walk. CONFIRMED (decompile).
+func floor_ofs(x: int, y: int, skip_oneway := false) -> int:
+	var acc := 0
+	while true:
+		var t := tile_px(x, y)
+		if (t & 1) == 0 or (skip_oneway and (t & 2) == 0):
+			return acc
+		var d := -1 - (y & 15)
+		if t != 0xff:
+			if (t & 0xc0) != 0:
+				if (t & 2) != 0:
+					return acc
+				return mini(acc + slope_row(t, x) - (y & 15) - 1, 0)
+			var half := 0
+			if (t & 0xc4) == 0 and (t & 0x20) != 0:
+				half = 2 if (t & 0x10) != 0 else 1
+			if half == 2:
+				if d > -8:
+					return acc
+				return acc + d + 8
+			if half == 1 and d < -8:
+				return acc
+		acc += d
+		y += d
+		if acc < -16:
+			return acc
+	return acc
+
+# 0x823c29c8(x, y): ceiling probe. Returns >= 0, the y offset that pushes (x, y) down out of a ceiling to the free row below: a cell with
+# bit 0x02 moves to the next cell top (16 - (y & 15)) and repeats until free or the sum passes 16; a slope returns max(sum + surface -
+# (y & 15) + 1, 0); half cells from row 8. CONFIRMED (decompile).
+func ceil_ofs(x: int, y: int) -> int:
+	var acc := 0
+	while true:
+		var t := tile_px(x, y)
+		if (t & 2) == 0:
+			return acc
+		var d := 16 - (y & 15)
+		if t != 0xff:
+			if (t & 0xc0) != 0:
+				return maxi(acc + slope_row(t, x) - (y & 15) + 1, 0)
+			var half := 0
+			if (t & 0xc4) == 0 and (t & 0x20) != 0:
+				half = 2 if (t & 0x10) != 0 else 1
+			if half == 1:
+				return 0 if d < 8 else acc + d - 8
+			if half == 2:
+				return 0 if d > 8 else acc + d
+		acc += d
+		y += d
+		if acc > 16:
+			return acc
+	return acc
+
+# 0x823c2720(x, y, out, slope=0): right-side wall edge. A cell with bit 0x02 (not a slope) gives -1 - (x & 15) (the last free column left
+# of it); a half-wall cell in its open half, a slope, a cell without 0x02: 0. CONFIRMED (decompile; 0xff taken as solid).
+func edge_r(x: int, y: int) -> int:
+	var t := tile_px(x, y)
+	if (t & 2) == 0 or (t != 0xff and (t & 0xc0) != 0):
+		return 0
+	if t != 0xff and _half_open(t, y):
+		return 0
+	return -1 - (x & 15)
+
+# 0x823c2468(x, y, out, slope=0): left-side wall edge, 16 - (x & 15) (the first free column right of the cell); same rules as edge_r.
+func edge_l(x: int, y: int) -> int:
+	var t := tile_px(x, y)
+	if (t & 2) == 0 or (t != 0xff and (t & 0xc0) != 0):
+		return 0
+	if t != 0xff and _half_open(t, y):
+		return 0
+	return 16 - (x & 15)
+
+func _half_open(t: int, y: int) -> bool:   # half-wall cell (0x20, no 0xc4; 0x10 = side 2): open half by the row
+	if (t & 0xc4) != 0 or (t & 0x20) == 0:
+		return false
+	var side := 2 if (t & 0x10) != 0 else 1
+	return side == 2 if (y & 15) < 9 else side == 1
+
+# Surface for wall/ceiling crawlers (spittle bone): solid plus the top ONEWAY_PX rows of a one-way ledge tile, so the crawler follows the
+# thin plates it meets (V 2026-10-25: it passed through them). Plate thickness INFERRED (art is a thin plate on the tile's top rows).
+const ONEWAY_PX := 8
+func crawl_point(p: Vector2) -> bool:
+	var px := int(p.x)
+	var py := int(p.y)
+	if solid(px, py):
+		return true
+	return (py & 15) < ONEWAY_PX and is_oneway(type_at(px >> 4, py >> 4))
+
+# 0x823c37d0(result, x0, y0, x1, y1, mode) line probe, CONFIRMED from the decompile: it walks the integer point from (x0, y0) to (x1, y1)
+# from one tile boundary to the next (axis lines: whole 16 px steps; else the nearer of the next x / y boundary, the other axis by the
+# integer slope, C truncation), clamps the last step to the end point and tests every cell it lands on, start and end included:
+# a hit is a cell whose tile type (0x823c31d8) has a bit of mode & 0xb (mode 3 = floor-only, solid and slope tiles alike; the whole
+# 16 x 16 cell counts, no sub-tile slope test). Entering a new room it also tests that room's registered boxes (0x823c3d40) whose
+# flags share a bit of mode; Godot tests the movers (solid box = 0x20000003, one-way top = 0x20000001) the segment crosses, wherever
+# they are (room filter not kept). Mode bits 0x100 / 0x200 (skip tiles / skip room boxes) are honoured. Returns true on a hit.
+func ray_hit(a: Vector2, b: Vector2, mode := 3) -> bool:
+	if (mode & 0x300) != 0x100 and _movers_cross(a, b, mode & 0xb):
+		return true
+	return ray_cast(a, b, mode) != Vector2.INF
+
+# The tile part of ray_hit with the point where it stopped: the integer point of the first cell hit (start cell included), Vector2.INF when
+# nothing is hit. Room boxes / movers are not tested (ray_hit does that first).
+func ray_cast(a: Vector2, b: Vector2, mode := 3) -> Vector2:
+	var tile_bits := mode & 0xb
+	var x := int(a.x)
+	var y := int(a.y)
+	var ex := int(b.x)
+	var ey := int(b.y)
+	var dx := ex - x
+	var dy := ey - y
+	var sx := -1 if dx < -1 else (1 if dx >= 2 else dx)
+	var sy := -1 if dy < -1 else (1 if dy >= 2 else dy)
+	var k := 0
+	if dx != 0 and dy != 0:
+		k = 1 if dx * dy >= 0 else -1
+	var done := dx == 0 and dy == 0   # the exe never stops on a zero segment; Godot tests the one cell
+	while true:
+		if (mode & 0x300) != 0x200 and (type_at(x >> 4, y >> 4) & tile_bits) != 0:
+			return Vector2(x, y)
+		if done:
+			return Vector2.INF
+		var stx := 0
+		var sty := 0
+		if dx == 0 or dy == 0:
+			stx = sx * 16
+			sty = sy * 16
+		else:
+			var ux := x & 15
+			if sx >= 0: ux = 15 - ux
+			var uy := y & 15
+			if sy >= 0: uy = 15 - uy
+			var ka := (ux + 1) * k
+			var kb := (uy + 1) * k
+			if (ka * dy) / dx < (kb * dx) / dy:
+				stx = (ux + 1) * sx
+				sty = (ka * sy * dy) / dx
+			else:
+				sty = (uy + 1) * sy
+				stx = (kb * sx * dx) / dy
+		x += stx
+		y += sty
+		if (sx < 0 and x < ex) or (sx > 0 and ex < x):
+			done = true
+			x = ex
+		if (sy < 0 and y < ey) or (sy > 0 and ey < y):
+			done = true
+			y = ey
+	return Vector2.INF
+
+# Gergoth beam row 0x824b6058(out, point, dir): line probe 0x823c37d0 mode 3 from (x0, y) to x0 + dir x 8192 (axis line: 16 px steps from x0,
+# last step clamped, start cell tested; floor-only, solid and slope cells all hit), then the hit x is moved to the cell face by the edge
+# helper (dir > 0: 0x823c2720, dir <= 0: 0x823c2468, both with the slope flag 0): only cells with bit 0x02 move (floor-only cells and slopes
+# keep the landing point); a half-wall cell (0x20 set, 0xc4 clear; 0x10 picks the side) keeps the landing point in its open half
+# (row y & 15 < 9 with side 2, else side 1); else dir > 0 -> -1 - (x & 15), dir < 0 -> 16 - (x & 15). Returns (hit x - x0) x dir, 8192 when
+# nothing is hit. CONFIRMED from the decompile 2026-10-31 except: type 0xff in 0x823c2720 (branch not decompiled, taken as solid) and the
+# box test 0x823c3f30 / room boxes (movers not tested here).
+## SO-P7-7: the row probe 0x823c37d0 mode 3 also hits room boxes (movers: solid 0x20000003 and one-way 0x20000001 share the mode); the nearest active mover whose rect spans row y
+## and whose near edge lies ahead of x0 within the tile hit distance ends the row at (near edge - 1) for dir > 0 / (near edge + 1) for dir < 0 (the face push of a kind-2 collider).
+func beam_row(x0: float, y: float, dir: int) -> float:
+	var d := _beam_row_tiles(x0, y, dir)
+	for m in movers:
+		if not is_instance_valid(m) or not m.active():
+			continue
+		var r: Rect2 = m.rect()
+		if y < r.position.y or y >= r.end.y:
+			continue
+		var gap: float
+		if dir > 0:
+			if r.position.x <= x0:
+				continue
+			gap = r.position.x - 1.0 - x0
+		else:
+			if r.end.x > x0:
+				continue
+			gap = x0 - (r.end.x + 1.0)
+		if gap < d:
+			d = gap
+	return d
+
+func _beam_row_tiles(x0: float, y: float, dir: int) -> float:
+	var x := int(x0)
+	var yi := int(y)
+	var ex := x + dir * 8192
+	while true:
+		var t := type_at(x >> 4, yi >> 4)
+		if (t & 3) != 0:
+			var off := 0
+			if (t & 2) != 0 and (t == 0xff or (t & 0xc0) == 0):
+				off = (-1 - (x & 15)) if dir > 0 else (16 - (x & 15))
+				if t != 0xff and (t & 0xc4) == 0 and (t & 0x20) != 0:
+					var side := 2 if (t & 0x10) != 0 else 1
+					if (side == 2) if (yi & 15) < 9 else (side == 1):
+						off = 0
+			return float((x + off - int(x0)) * dir)
+		if x == ex:
+			return 8192.0
+		x += 16 * dir
+		if (dir > 0 and x > ex) or (dir < 0 and x < ex):
+			x = ex
+	return 8192.0
+
+func _movers_cross(a: Vector2, b: Vector2, bits: int) -> bool:
+	for m in movers:
+		if not is_instance_valid(m) or not m.active():
+			continue
+		var kind := 0x3 if m.solid_kind() else 0x1
+		if (kind & bits) == 0:
+			continue
+		var r: Rect2 = m.rect()
+		if r.has_point(a) or r.has_point(b) or Geometry2D.segment_intersects_segment(a, b, r.position, r.position + Vector2(r.size.x, 0)) != null \
+				or Geometry2D.segment_intersects_segment(a, b, r.position, r.position + Vector2(0, r.size.y)) != null \
+				or Geometry2D.segment_intersects_segment(a, b, r.end, r.end - Vector2(r.size.x, 0)) != null \
+				or Geometry2D.segment_intersects_segment(a, b, r.end, r.end - Vector2(0, r.size.y)) != null:
+			return true
+	return false
+
+func point(p: Vector2) -> bool:   # solid() for a Vector2: the `solid` Callable of BodyProbe (body_probe.gd)
+	return solid(int(p.x), int(p.y))
+
+# ---- moving colliders (gimmicks: moveFloor, elevator, drawBridge ...). Each mover: rect() -> Rect2 world, solid_kind() -> bool
+# (true = 0x20000003 solid box, false = 0x20000001 one-way top, INFERRED from the moveFloor p2 kinds), active() -> bool.
+var movers: Array = []
+
+# Performance (V 2026-10-26, lag): solid() runs many times per enemy per frame and each call used to ask every mover (12+ move floors, elevators ...)
+# active() / solid_kind() / rect() through method calls. The rects (grown by MOVER_PAD, more than any mover travels in one frame) are cached and rebuilt on the first probe after
+# `invalidate_movers()` (StageObjects calls it right after the movers update), on a new physics frame or when the mover list changed; only the
+# movers whose rect holds the point get the exact test, which is unchanged (state is never cached).
+const MOVER_PAD := 24.0   # covers the per-frame motion of a mover that updates after the cache was built
+var _cand_rects: Array = []
+var _cand_frame := -1
+var _cand_count := -1
+func invalidate_movers() -> void:
+	_cand_frame = -1
+
+func mover_solid(px: int, py: int) -> bool:
+	if _cand_frame != Engine.get_physics_frames() or _cand_count != movers.size():
+		_cand_frame = Engine.get_physics_frames()
+		_cand_count = movers.size()
+		_cand_rects.clear()
+		for m in movers:
+			_cand_rects.append(m.rect().grow(MOVER_PAD))
+	var p := Vector2(px, py)
+	for i in _cand_rects.size():
+		if _cand_rects[i].has_point(p):
+			var m = movers[i]
+			if m.active() and m.solid_kind() and (m.contains(p) if m.has_method("contains") else m.rect().has_point(p)):
+				return true
+	return false
+
+## WA-AL09i (weapon-art-alucard.md "kind words"): the tile slot 0x823c4300 mask 3 of a Daybreak unit: the first active mover (list = registration order) whose rect contains the
+## point with all four edges inclusive (box shape test 0x825ffa78) decides; its kind-word bit 29 (`moving_flag`) is returned. Room scoping is not modelled (as `mover_solid`).
+func moving_collider_at(px: int, py: int) -> bool:
+	for m in movers:
+		if not m.active():
+			continue
+		var r: Rect2 = m.rect()
+		if float(px) >= r.position.x and float(px) <= r.end.x and float(py) >= r.position.y and float(py) <= r.end.y:
+			return m.moving_flag
+	return false
+
+# One-way floor directly at feet row py: tile rule (row = top of a jump-through tile) or the top row of a one-way mover.
+func oneway_floor(px: int, py: int) -> bool:
+	if (py & 15) == 0 and is_oneway(type_at(px >> 4, py >> 4)):
+		return true
+	for m in movers:
+		if m.active() and not m.solid_kind():
+			if m.has_method("oneway_y"):   # a tilted slab (chandelier): the top row depends on px
+				if py == m.oneway_y(px):
+					return true
+				continue
+			var r: Rect2 = m.rect()
+			if py == int(floor(r.position.y)) and px >= r.position.x and px < r.end.x:
+				return true
+	return false
+
+# The shot base tile test at pixel (x, y) (base update 0x824823a0 -> contact check 0x82482ac0, slots +0x15e / +0x160 = 0; Alucard's Tulkas fireball and Shotel, the DLL shots
+# through SomaDllShot.shell_tile): t = the tile type; t = 0 -> contact only on a floor / right-edge probe hit or a solid mover; t != 0 -> none on a water tile with t & 3 == 0,
+# none for half-cell bits 0x30 without slope bits 0xc0, else contact.
+func shot_contact(x: int, y: int) -> bool:
+	var tt := tile_px(x, y) & 0xff
+	if tt == 0:
+		return floor_ofs(x, y) != 0 or edge_r(x, y) != 0 or mover_solid(x, y)
+	if is_water(x, y) and (tt & 3) == 0:
+		return false
+	if (tt & 0xc0) == 0 and (tt & 0x30) != 0:
+		return false
+	return true
+
+# Tile normal of the Shotel's wall bounce (0x8224f660, weapon-art-alucard.md row 15), y down (a floor gives (0, -1)); ZERO when the tile gives none.
+func tile_normal(x: int, y: int) -> Vector2:
+	var t := tile_px(x, y)
+	if t == 0 or (t & 8) != 0:
+		return Vector2.ZERO
+	if (t & 0xc0) != 0:
+		var m := float(1 << ((t >> 6) - 1))
+		var sy := 1.0 if (t & 2) != 0 else -1.0
+		var sx := -1.0 if (t & 4) != 0 else 1.0
+		if (t & 2) != 0:
+			sx = 1.0 if (t & 4) != 0 else -1.0
+		return Vector2(sx, sy * m).normalized()
+	var fl := floor_ofs(x, y)
+	var ce := ceil_ofs(x, y)
+	var el := edge_l(x, y)
+	var er := edge_r(x, y)
+	if fl == 0 or ce == 0 or el == 0 or er == 0:
+		return Vector2.ZERO
+	var v := ce if ce * ce <= fl * fl else fl
+	var h := er if er * er < el * el else el
+	if v * v < h * h:
+		return Vector2(0.0, -1.0 if v < 0 else 1.0)
+	return Vector2(-1.0 if h < 0 else 1.0, 0.0)

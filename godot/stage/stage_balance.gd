@@ -1,0 +1,278 @@
+﻿# balance (scale with two pans, set.dat class 5, ctor 0x8237d620, vtable 0x821e5968), docs/gimmicks/balance.md, roadmap M1/46.
+# p0 = gap between the pans' inner edges (x -/+ p0/2), p1 = chain length, max travel = max(p1 - 32, 0) (+0xfc).
+# Weigh 0x8237ed70: sum of rider weights, left minus right. Move 0x8237dae0: heavier pan sinks, other rises at 40 px/s
+# (0x821d8f34), 0.4 s delay when the heavy side changes (0x821c06c4), empty -> back to level at 40 px/s.
+# SE_GM_TENBIN_KASHIGU 0xf1 every 1.0 s while moving (counted in `se_count` / signal `se`, played at the scale's position).
+# Pan box 0x8237f228 (CONFIRMED): [cx-24, ty]..[cx+24, ty+8], cx = x -/+ (p0/2 + 24), ty = y + p1 + 121 + off (left) / - off (right);
+# positive off = left pan lower (constants 0x821df934 = 121, 0x821cba90 = 24). The pans are the ONE-WAY kind (0x20000001, collider 0x82372cf8; stand from above, solid = false).
+# Move probe (0x8237dae0, read 2026-11-14): when the integer offset changes by d, the SINKING pan's box (x0 + 4 .. x1 - 4) shifted down by d is probed: the bottom line
+# (y1 + d) with 0x823c37d0 mode 0x201 (room boxes only: other platforms; StageHit.ray_hit takes 0x200 as "skip tiles"), else the top line (y0 + d) with mode 0x101
+# (tiles only); on a hit the floor probe 0x823c2d80 at the line's left end (a room-box hit: INFERRED the same point) gives depth = -ofs (minus 8 when > 8) and the
+# step becomes d - depth (depth 0 = no change). So the pan stops when its TOP reaches the floor tiles. Each player weighs 1 (0x204 weight +0x1c = 1, the player move step 0x82457b80, CONFIRMED 2026-11-15);
+# the delay also applies when starting from level/rest (INFERRED).
+# Enemies are never weighed (they never send 0x204, FAITHFUL). Gaps: no co-op weight replication.
+# Draw 0x8237e1b8 (read 2026-11-16, balance.md "Draw read", CONFIRMED unless tagged; `BalanceDraw`): beam frame 0 rotated off / 24 rad at (X -+ half, Y + 48); hooks anim 1 / 2 (9 / 10
+# while moving) at (X -+ half, Y); pans frame 3 + frame 8 at (X -+ (half + 24), Y + 48 + len +- off); chain = one textured item (libra_chain 2 x 2 atlas, links tile-size quads): top run
+# (ceil(p0 / 8) links from x0 = -5 - (off rem 16) - half, y Y + 16, tiles TL / BL by parity) and two vertical runs (x X - half - 32 / X + half + 16, L = len +- off, links 8 apart
+# from Y + L + 35, tiles TR / BR by parity), depth 5065.536 layer 3. INFERRED: the layer / depth of the eight OPD instances (layer 3, behind the players), the beam rotation sign
+# (the same as the gear picture: positive = counter-clockwise), the vertical link quad hanging below its anchor line Y + L + 35 - 8 i (doc wording "above" read as render y-up). Online receive (0x8237eb20) stays M5.
+class_name GimmickBalance extends Node
+const SPEED := 40.0
+const DELAY := 0.4
+const SE_PERIOD := 1.0
+const SE_ID := 0xf1
+const PAN_W := 48.0
+const PAN_H := 8.0
+signal se(id: int)
+
+var origin := Vector2.ZERO
+var dist := 0.0       # p0
+var chain := 0.0      # p1
+var max_travel := 0.0 # +0xfc
+var offset := 0.0     # +0x100: positive = left pan lower, right pan higher
+var side := 0         # current heavier side: -1 left heavy, +1 right heavy, 0 balanced/empty
+var wait := 0.0
+var se_t := 0.0
+var se_count := 0
+var moving := false
+var left: Pan
+var right: Pan
+var hit: StageHit = null   # the stage grid (move probe)
+var draw_node: Node2D = null
+
+class Pan extends StageMover:   # one solid pan; the left one steps the whole scale before its own move
+	func _init() -> void:
+		moving_flag = true   # kind 0x20000001 (0x8237da18)
+	var bal: GimmickBalance
+	var is_left := false
+	var _players: Array = []
+	func update(dt: float, players: Array) -> void:
+		_players = players
+		super.update(dt, players)
+	func step(dt: float) -> void:
+		if is_left:
+			bal.step(dt, _players)
+		position = bal.pan_pos(is_left)
+
+static func add_to(so: Node, o: Dictionary) -> GimmickBalance:
+	var p: Array = o.get("params", [0, 0])
+	var b := GimmickBalance.new()
+	b.setup(Vector2(int(o.x), int(o.y)), float(p[0]), float(p[1]))
+	b.hit = so.hit
+	so.add_child(b)
+	for pan in [b.left, b.right]:
+		so.add_child(pan)
+		if so.hit:
+			so.hit.movers.append(pan)
+	b.draw_node = BalanceDraw.make(b)
+	so.add_child(b.draw_node)
+	so.movers.append(b.left)   # left first: its step advances the scale
+	so.movers.append(b.right)
+	return b
+
+func setup(at: Vector2, p0: float, p1: float) -> void:
+	origin = at
+	dist = p0
+	chain = p1
+	max_travel = maxf(p1 - 32.0, 0.0)
+	left = Pan.new()
+	right = Pan.new()
+	for pan in [left, right]:
+		pan.w = PAN_W; pan.h = PAN_H; pan.solid = false   # collider kind word 0x20000001 = one-way
+		pan.bal = self
+	left.is_left = true
+	left.position = pan_pos(true)
+	right.position = pan_pos(false)
+
+func line_y() -> float:
+	return origin.y + chain + 121.0
+
+func pan_pos(is_left: bool) -> Vector2:   # top-centre of the pan box
+	return Vector2(origin.x - (dist * 0.5 + 24.0), line_y() + offset) if is_left else Vector2(origin.x + dist * 0.5 + 24.0, line_y() - offset)
+
+func weigh(players: Array) -> int:   # 0x8237ed70: left minus right
+	var wl := 0
+	var wr := 0
+	for p in players:
+		if left._riding(p): wl += 1
+		elif right._riding(p): wr += 1
+	return wl - wr
+
+func step(dt: float, players: Array) -> void:   # 0x8237dae0
+	var wsum := weigh(players)
+	var s := 0 if wsum == 0 else (-1 if wsum > 0 else 1)
+	if s != side:
+		side = s
+		wait = DELAY if s != 0 else 0.0
+	var target := 0.0
+	if side == -1: target = max_travel      # left heavy: left sinks (offset > 0)
+	elif side == 1: target = -max_travel
+	if wait > 0.0:
+		wait -= dt
+		_set_moving(false, dt)
+		return
+	var before := offset
+	offset = move_toward(offset, target, SPEED * dt)
+	if side != 0 and int(offset) != int(before):
+		offset = _probe(before, offset)
+	_set_moving(offset != before, dt)
+
+# 0x8237dae0 probe of the sinking pan (left when side == -1, right when side == +1): returns the offset after the floor stop.
+func _probe(old: float, new: float) -> float:
+	if hit == null:
+		return new
+	var pan: Pan = left if side == -1 else right
+	var d := absi(int(new) - int(old))
+	var r := pan.rect()
+	var x0 := int(r.position.x) + 4
+	var x1 := int(r.end.x) - 4
+	var y0 := int(r.position.y) + d
+	var y1 := int(r.end.y) + d
+	var depth := 0
+	var own := hit.movers.duplicate()   # the pans themselves are room boxes of this scale: keep them out of the bottom-line probe
+	hit.movers = hit.movers.filter(func(m): return m != left and m != right)
+	var hit_it := hit.ray_hit(Vector2(x0, y1), Vector2(x1, y1), 0x201)   # room boxes only (other platforms)
+	hit.movers = own
+	var py := y1
+	if not hit_it:
+		hit_it = hit.ray_hit(Vector2(x0, y0), Vector2(x1, y0), 0x101)   # tiles only
+		py = y0
+	if not hit_it:
+		return new
+	depth = -hit.floor_ofs(x0, py)
+	if depth > 8:
+		depth -= 8
+	if depth == 0:
+		return new
+	return old + (d - depth) if side == -1 else old - (d - depth)
+
+func _set_moving(m: bool, dt: float) -> void:
+	if m and not moving:
+		se_t = 0.0
+	if m:
+		se_t -= dt
+		if se_t <= 0.0:
+			se_t += SE_PERIOD
+			se_count += 1
+			se.emit(SE_ID)
+			SePlayer.play(SE_ID, origin)   # SE_GM_TENBIN_KASHIGU
+	moving = m
+
+
+# ---- draw (0x8237e1b8)
+class BalanceDraw extends Node2D:
+	const DIR := "res://assets/gimmicks/libra"
+	var bal: GimmickBalance
+	var frames: Array = []        # Texture2D by OPD frame index
+	var meta: Array = []          # {ox, oy}
+	var anims: Array = []
+	var chain_tex: Texture2D = null
+	var chain_node: Node2D = null
+	var clock := 0.0
+
+	static func make(b: GimmickBalance) -> BalanceDraw:
+		var d := BalanceDraw.new()
+		d.bal = b
+		d.z_index = DrawOrder.layer_depth(3, 5000.0)   # the eight OPD instances: INFERRED layer 3, behind the players
+		d.z_as_relative = false
+		if FileAccess.file_exists(DIR + "/object.json"):
+			var data = JSON.parse_string(FileAccess.get_file_as_string(DIR + "/object.json"))
+			for f in data.frames:
+				d.frames.append(load(DIR + "/" + f.png) if f.png != null else null)
+				d.meta.append(Vector2(f.ox, f.oy))
+			d.anims = data.anims
+			d.material = OpdLoader.make_material(DIR)
+		if ResourceLoader.exists(DIR + "/libra_chain.png"):
+			d.chain_tex = load(DIR + "/libra_chain.png")
+		d.chain_node = Node2D.new()   # the chain item: depth 5065.536, layer 3 (behind the pans / beam of the same band: added first)
+		d.chain_node.z_index = DrawOrder.layer_depth(3, 5065.536)
+		d.chain_node.z_as_relative = false
+		d.chain_node.draw.connect(d._draw_chain)
+		d.add_child(d.chain_node)
+		return d
+
+	func _physics_process(dt: float) -> void:
+		clock += dt
+		queue_redraw()
+		chain_node.queue_redraw()
+
+	func half() -> int:
+		return int(bal.dist / 2.0)   # +0xf4 = p0 / 2 truncated toward 0
+
+	func anim_frame(anim: int) -> int:   # looping anim steps {frame, ticks} at the OPD tick rate (60)
+		if anim < 0 or anim >= anims.size():
+			return 0
+		var steps: Array = anims[anim].steps
+		var total := 0
+		for st in steps:
+			total += int(st.dur)
+		var k := int(clock * 60.0) % maxi(total, 1)
+		for st in steps:
+			k -= int(st.dur)
+			if k < 0:
+				return int(st.frame)
+		return int(steps[-1].frame)
+
+	func _frame_at(f: int, pos: Vector2, rot := 0.0) -> void:
+		if f < 0 or f >= frames.size() or frames[f] == null:
+			return
+		draw_set_transform(pos, rot)
+		draw_texture(frames[f], meta[f])
+
+	func _draw() -> void:
+		if frames.is_empty():
+			return
+		var x := bal.origin.x
+		var y := bal.origin.y
+		var h := float(half())
+		var off := int(bal.offset)
+		var ang := fposmod(float(off) / 24.0, TAU)   # off x 2 pi x 0.00663146
+		_frame_at(0, Vector2(x - h, y + 48.0), -ang)   # beam ends, same angle (rotation sign INFERRED = the gear picture's)
+		_frame_at(0, Vector2(x + h, y + 48.0), -ang)
+		_frame_at(anim_frame(9 if bal.moving else 1), Vector2(x - h, y))   # hooks
+		_frame_at(anim_frame(10 if bal.moving else 2), Vector2(x + h, y))
+		var pl := Vector2(x - h - 24.0, y + 48.0 + bal.chain + off)
+		var pr := Vector2(x + h + 24.0, y + 48.0 + bal.chain - off)
+		_frame_at(3, pl)
+		_frame_at(3, pr)
+		_frame_at(8, pl)   # frame 8: drawn after (rim / front layer)
+		_frame_at(8, pr)
+		draw_set_transform(Vector2.ZERO, 0.0)
+
+	func _tile(u: int, v: int) -> Rect2:   # atlas quadrant: TL (0, 0), BL (0, 1), TR (1, 0), BR (1, 1)
+		var tw := chain_tex.get_width() / 2.0
+		var th := chain_tex.get_height() / 2.0
+		return Rect2(u * tw, v * th, tw, th)
+
+	# The chain links as [world rect, atlas tile (u, v)] in draw order (top run, then the left and right vertical runs, odd indices first).
+	func chain_quads() -> Array:
+		var out := []
+		if chain_tex == null:
+			return out
+		var tw := chain_tex.get_width() / 2.0
+		var th := chain_tex.get_height() / 2.0
+		var x := bal.origin.x
+		var y := bal.origin.y
+		var h := float(half())
+		var off := int(bal.offset)
+		var n_top := int(ceil(bal.dist / 8.0))   # +0x110
+		var x0 := -5.0 - float(off - 16 * int(off / 16.0)) - h   # off rem 16 (C remainder)
+		for i in n_top:
+			out.append([Rect2(x + x0 + 8.0 * i, y + 16.0, tw, th), Vector2i(0, i & 1)])   # TL even, BL odd
+		for side in 2:
+			var l := bal.chain + (off if side == 0 else -off)
+			var cx := x - h - 32.0 if side == 0 else x + h + 16.0
+			var n := maxi(int(ceil((l + 7.0) / 8.0)), 0)
+			for pass_odd in [1, 0]:   # two passes (odd, then even indices) into the same item
+				for i in n:
+					if (i & 1) != pass_odd:
+						continue
+					var top := y + l + 35.0 - 8.0 * i   # anchor line = the quad top (the doc "+ texH / 2 above that" is render y-up: the quad reaches texH / 2 further in the pan direction; reading INFERRED from the render, the last link then overlaps the pan ring)
+					out.append([Rect2(cx, top, tw, th), Vector2i(1, 0 if pass_odd == 1 else 1)])   # TR odd, BR even
+		return out
+
+	func _draw_chain() -> void:
+		if chain_tex == null:
+			return
+		for q in chain_quads():
+			chain_node.draw_texture_rect_region(chain_tex, q[0], _tile(q[1].x, q[1].y))

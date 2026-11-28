@@ -1,0 +1,39 @@
+# Contributing
+
+## 1. What you need
+- **Your own copy of the game** (XBLA): the package zip, and optionally the December 2011 title update and the DLC packages. Never commit or share them.
+- **Godot 4.7.2** (standard build, not .NET): https://godotengine.org/download
+- **Node.js 18 or newer** (22 recommended): runs the asset tool. No npm packages are needed.
+- For sound: **ffmpeg** with libvorbis and **vgmstream-cli** on your PATH (or `VGMSTREAM=<path to vgmstream-cli>`).
+
+## 2. Put the game files in place
+```
+game/base/     the XBLA zip (e.g. "Castlevania - Harmony of Despair (World) (XBLA).zip")
+game/update/   the title update file TU_* (optional, recommended: the project targets the patched game)
+game/dlc/      DLC packages (optional)
+```
+
+## 3. Build the assets
+```
+node tools/rebuild_assets.mjs
+```
+This extracts your game files into `_scratch/rebuild/` and writes `godot/assets/` (both git-ignored). It takes a while the first time; later runs skip finished steps (`--force` redoes them).
+Check the result against the reference checksums: `node tools/rebuild_assets.mjs --verify` (audio may differ slightly with other ffmpeg versions; that is only a warning).
+
+Online play on desktop also needs the WebRTC plugin: `node tools/fetch_webrtc.mjs` (downloads the official godotengine/webrtc-native release into `godot/addons/webrtc_native/`).
+
+## 4. Open and run
+Open `godot/project.godot` in Godot 4.7.2 and press F5. The first open imports all assets (slow once).
+
+## 5. Tests
+Tests are headless scripts under `godot/tests/<area>/`. Run the ones for what you changed:
+```
+godot --headless --path godot --script res://tests/<area>/<name>.gd
+```
+A test prints `FAIL ...` lines and exits non-zero on failure. Some tests expect the original author's Windows tool layout (`tools_ext/`) or the online server and skip or fail without them; `godot/tests/tools/` holds render / probe scripts, not tests.
+
+## 6. How the code is written
+- **Faithful, not guessed.** Behaviour comes from the original game (its code, data, or careful observation), not from other Castlevania games or memory. Comments like `# 0x822be200` point at the original routine a piece of code was taken from; keep them.
+- **No game assets in git**: no extracted art, sound, text dumps, or game files. Only code.
+- Keep the existing style: state machines that mirror the original (`match state` / `match sub`), named constants, short comments.
+- One change per pull request, with the tests of the touched area passing. Describe what you changed and how you checked it (test, or what you saw in play).

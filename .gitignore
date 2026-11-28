@@ -1,0 +1,17 @@
+# your game files and everything generated from them: never commit
+/game/
+*.zip
+TU_*
+/_scratch/
+/assets/
+/godot/assets/
+# Godot
+.godot/
+/godot/build_info.txt
+/godot/.vscode/
+bin/
+# WebRTC plugin binaries (node tools/fetch_webrtc.mjs)
+/godot/addons/webrtc_native/
+# local tool installs
+/tools_ext/
+__pycache__/

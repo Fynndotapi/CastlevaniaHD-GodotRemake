@@ -1,0 +1,99 @@
+# A generic effect object of the p_com00 set (class vtable 0x821e08c8: ctors 0x8222d4d0 (anims 0 1 2 3 4 5 10 11), 0x8222d6d0 (hit anims), 0x8222de38 (anims
+# 0x34..0x36), 0x8222dd18 (smoke 0x21)). Base update 0x822285a8: pos += vel x dt, vel += accel x dt (px/s, px/s^2). Plays its anim once (or loops for `life`), then is
+# removed. Runs itself and frees itself.
+class_name FxSprite extends AnimatedSprite2D
+
+const DIR := "res://assets/fx/common/com00"
+static var _sf: SpriteFrames = null
+static var _mat: ShaderMaterial = null
+
+var vel := Vector2.ZERO
+var accel := Vector2.ZERO
+var spin := 0.0                  # rad/s
+var grow := 0.0                  # scale per second
+var life := -1.0                 # < 0: until the anim ends
+var fade_out := false            # alpha 1 -> 0 over `life`
+var alpha := 1.0                 # start alpha (colour alpha byte / 255): with fade_out, alpha -> 0 over `life` (mode bit 1 of 0x822338e0)
+var _age := 0.0
+var flip_x := false              # effect object +0x5a bit 1 (the draw's flip argument; DLL effect record [6]): mirrored about the frame pivot
+var flip_y := false              # +0x5a bit 0
+
+static func spawn(parent: Node, anim: int, at: Vector2, loop := false) -> FxSprite:
+	if parent == null or not FileAccess.file_exists(DIR + "/object.json"):
+		return null
+	if _sf == null:
+		_sf = OpdLoader.load_object(DIR)
+		_mat = OpdLoader.make_material(DIR)
+	return spawn_from(parent, _sf, _mat, anim, at, loop)
+
+# The same effect object with another OPD's anim (an enemy's own sprite set, e.g. Astarte's kirakira anims 4 / 5: 0x82233840 with p_asyu).
+static func spawn_from(parent: Node, frames: SpriteFrames, mat: Material, anim: int, at: Vector2, loop := false, start_s := 0.0) -> FxSprite:
+	if parent == null or frames == null:
+		return null
+	var s := FxSprite.new()
+	s.sprite_frames = frames
+	s.material = mat
+	s.centered = false
+	s.position = at
+	s.z_index = DrawOrder.EFFECT
+	var n := "a%03d" % anim
+	frames.set_animation_loop(n, loop)
+	parent.add_child(s)
+	s.animation = n
+	if start_s > 0.0:   # anim start time (the heart's end sparkles start at frand(0, 0.13) s)
+		var ticks := int(start_s * 60.0)
+		var fc := frames.get_frame_count(n)
+		var k := 0
+		while fc > 0 and ticks > 0:
+			var d := int(round(frames.get_frame_duration(n, k) * 60.0 / maxf(frames.get_animation_speed(n), 0.001)))
+			if ticks < maxi(d, 1):
+				break
+			ticks -= maxi(d, 1)
+			k = (k + 1) % fc
+		s.frame = k
+	s.frame_changed.connect(s._place)
+	s.animation_finished.connect(s.queue_free)
+	s.play(n)
+	s._place()
+	return s
+
+# p_com00 smoke 0x8222dd18 (anim 0x21 ani_smoke02, looping) from its argument block {pos, life, start scale, end scale, colour 0xffffff80,
+# rise, type 2} (grasha.md): scale start -> end linear over the life, alpha 0x80 -> 0, velocity (0, -rise); depth 65535 (layer 3).
+static func smoke(parent: Node, at: Vector2, life_s: float, s0: float, s1: float, rise: float, alpha_byte := 128, rgb := Color(1, 1, 1)) -> FxSprite:
+	var s := spawn(parent, 0x21, at, true)
+	if s == null:
+		return null
+	s.life = life_s
+	s.scale = Vector2.ONE * s0
+	s.grow = (s1 - s0) / life_s
+	s.alpha = float(alpha_byte) / 255.0   # the colour's alpha byte: 0x80, the Treant adds rand(-60, 60) (0x8230d0b8)
+	s.fade_out = true
+	s.modulate = Color(rgb.r, rgb.g, rgb.b, s.alpha)
+	s.vel = Vector2(0.0, -rise)
+	s.z_index = DrawOrder.EFFECT_ORTHO + 1
+	return s
+
+func _place() -> void:
+	var o: Vector2 = sprite_frames.get_meta("offsets")[animation][frame]
+	if flip_x or flip_y:
+		var tex := sprite_frames.get_frame_texture(animation, frame)
+		if flip_x and tex != null:
+			o.x = -(o.x + float(tex.get_width()))
+		if flip_y and tex != null:
+			o.y = -(o.y + float(tex.get_height()))
+		flip_h = flip_x
+		flip_v = flip_y
+	offset = o
+
+func _physics_process(dt: float) -> void:
+	position += vel * dt
+	vel += accel * dt
+	rotation += spin * dt
+	if grow != 0.0:
+		scale += Vector2.ONE * grow * dt
+	_age += dt
+	if life > 0.0:
+		if fade_out:
+			modulate.a = alpha * clampf(1.0 - _age / life, 0.0, 1.0)
+		if _age >= life:
+			queue_free()

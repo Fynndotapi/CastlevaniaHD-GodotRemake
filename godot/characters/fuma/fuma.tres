@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="CharacterDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/common/character_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+char_id = 11
+key = "Fuma"
+spin_jump_attack = true
+sprite_dir = "res://assets/players/fuma"
+ability_mask = 0
+warp_frames = Vector2i(26, 68)
+bust_frame = -1
+weapon_char_id = 11
+body_box = Rect2(-4, -30, 8, 29)
+low_box = Rect2(-4, -16, 8, 15)
+hp = 300.0
+mp = 100.0
+str_stat = 7.0
+int_stat = 7.0
+con = 4.0
+mnd = 5.0
+lck = 4.0
+slot_bits = 20476
+personal_skill_cost = 0.0

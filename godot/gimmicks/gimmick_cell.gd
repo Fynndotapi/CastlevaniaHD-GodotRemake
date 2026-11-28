@@ -1,0 +1,439 @@
+# cell (00_02; never placed: spawned by cellController; create 0x82383918, vtable 0x821e5dd0, Init 0x82383c18, Load 0x82383e48, region slot 0x82383e90, Update 0x82383f60,
+# Draw 0x82384310, messages 0x82384380, hit check 0x823873c0, jelly mesh 0x823847f8 / physics 0x82384a80 / kick 0x823852f8, burst setup 0x82385748 / step 0x82385ce0 / draw 0x82386328;
+# docs/gimmicks/cell.md "RE", "pass 2a", "pass 2b"). A breakable flesh block: solid (tile 3 in the live grid) until one hit breaks it into 16 flying pieces.
+# - Type table 0x821d70c8: 0 / 1 / 2 = 32 / 64 / 128 px, cell0_01 / 00 / 02, broken by player-side attacks; 3 / 4 / 5 the same sizes (cell1_01 / 00 / 02 + _nrm), broken only by
+#   enemy-side regions whose owner has object flag 0x40 (Menace ctor 0x8229d490 and Brauner ctor 0x82268368: in 00_02 only Menace's attacks).
+# - States (+0x108): 0 request textures (type 7: wait forever) -> 1 mesh setup, start delay frand(0, 1) -> 2 timer to the delay (drawn, not breakable) -> 3 jelly physics (types 0..2) +
+#   hit check; a hit: broken, tiles cleared to 0, burst setup, SE 0x119 at the centre -> 4 burst step until every piece's life is 0 -> 5 dead.
+# - Init: tile byte 3 written under every 16 x 16 cell of the block from (x - w/2 + 1, y - h/2 + 1); region = the block + 4 px each side.
+# - Strength: player-side region 200 along the attack direction; flagged enemy-side region = |knock| capped at 600.
+# INFERRED (kept open in the doc): the player attack direction (the exe's 0x82227f00 is unread: attacker -> cell centre), the enemy region knock vector / strength (Menace's regions carry no
+# knock here: region centre -> cell centre, strength 200), the border-kick parity (edge nodes with even index, side rows with even index), the UV mapping (rest-grid fraction), the
+# piece alpha (min(life, 1)), the mini-jelly start (rest, never kicked), the normal-map shader (n . L, as viscera), the draw layer (behind the characters), vertex colours of types 3..5 (white).
+# Online relay (0x205 to the controller, 0x210 batches) is M5: not built.
+class_name GimmickCell extends Node2D
+
+const SIZES := [32, 64, 128, 32, 64, 128]
+const TEXTURES := ["cell0_01", "cell0_00", "cell0_02", "cell1_01", "cell1_00", "cell1_02"]   # 0x821d70b0
+const DIR := "res://assets/gimmicks_arc/"
+const SE_BREAK := 0x119          # SE_GM_CELL_TSUBUSU2
+const PLAYER_STRENGTH := 200.0   # 0x821d7aa4
+const KNOCK_CAP := 600.0         # 0x821c6d4c
+const NODES := 5
+const K := 90.0                  # +0x6b0
+const DAMP := 0.95
+const ENERGY_MIN := 0.06
+const KICK_INNER := 40.0
+const KICK_BORDER := 130.0
+const PIECES := 16
+const GRAVITY := 500.0
+const PIECE_LIFE := 1.2          # x size / 8 (pass 2c: burst setup life = 1.2 x h x 0.25 x 0.5)
+const SE_BURST_SMALL := 0x119    # type table word +4, types 0..2 (burst setup 0x82385748)
+const SE_BURST_ENEMY := 0x19f    # types 3..5 (SE_GM_SHOKUDAI_HAKAI_STONE)
+const DENT_PLAYER := 0.125       # 0x821dc450: dent depth = w x 0.125 (neighbours x 0.5)
+const NORMAL_SHADER := """shader_type canvas_item;
+uniform sampler2D nrm : filter_linear, repeat_enable;
+uniform vec3 light_dir = vec3(0.0, 0.0, 1.0);
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	vec3 n = normalize(texture(nrm, UV).xyz * 2.0 - 1.0);
+	float d = clamp(dot(n, normalize(light_dir)), 0.0, 1.0);
+	COLOR = vec4(c.rgb * d, c.a);
+}
+"""
+
+var type := 0                    # +0x10c
+var size := 32                   # w = h
+var state := 0                   # +0x108
+var broken := false              # +0x2858
+var dead := false                # +0x2859
+var variant := 0                 # +0x118 = rand(0, 2)
+var corners := PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE])   # types 3..5 quad corners TL, TR, BR, BL (+0x27fc..+0x2804, written at load, fix 13)
+var delay := 0.0                 # +0x6b8
+var timer := 0.0                 # +0x11c
+var energy := 1.0                # +0x6ac
+var quiver_t := 0.0
+var jclock := 0.0                # the jelly clock (+0x11c)
+var nodes: Array = []            # 25 {rest, disp, vel, kick, kicked, pinned}
+var dir := Vector2.ZERO          # +0x284c / +0x2850 (y down here)
+var strength := 0.0              # +0x2854
+var pieces: Array = []
+var controller: Node = null
+var tex: Texture2D = null
+var nrm: Texture2D = null
+var hit: StageHit = null
+var so: Node = null
+var mat: ShaderMaterial = null
+var kicks := 0
+var burst_done := false
+
+static func add_to(p_so: Node, centre: Vector2, p_type: int, p_ctrl: Node = null) -> GimmickCell:
+	var c := GimmickCell.new()
+	c.type = p_type
+	c.size = SIZES[p_type] if p_type >= 0 and p_type < 6 else 0
+	c.position = centre
+	c.controller = p_ctrl
+	c.so = p_so
+	c.hit = p_so.get("hit")
+	c.z_index = DrawOrder.layer_depth(3, 20000.0)   # layer 3 ORTHO2D depth 20000 (pass 2c): in front of the characters
+	p_so.add_child(c)
+	c.init_cell()
+	return c
+
+func _tiles(v: int) -> void:   # every 16 x 16 cell under the block, from (x - w/2 + 1, y - h/2 + 1): w / 16 x h / 16 cells (0x823c21a8)
+	if hit == null:
+		return
+	var x0 := int(position.x - size * 0.5 + 1.0)
+	var y0 := int(position.y - size * 0.5 + 1.0)
+	for j in size / 16:
+		for i in size / 16:
+			hit.set_type((x0 + i * 16) >> 4, (y0 + j * 16) >> 4, v)
+
+func hurt_rect() -> Rect2:   # region +0x2818..+0x2824: the block + 4 px each side
+	return Rect2(position.x - size * 0.5 - 4.0, position.y - size * 0.5, size + 8.0, size)
+
+func init_cell() -> void:   # Init 0x82383c18
+	if size == 0:
+		return
+	_tiles(3)
+	variant = randi() % 2   # Load 0x82383e48: rand(0, 2)
+	corners = roll_corners(type, variant)
+	if type < 3 and so != null and "candles" in so:
+		so.candles.append(self)   # types 0..2: any player-side attack (the shared candle list: hurt_rect / take_hit)
+	_load_textures()
+
+func _load_textures() -> void:   # 0x823844e0
+	var n: String = TEXTURES[type]
+	var p: String = DIR + n + "/" + n + ".png"
+	if ResourceLoader.exists(p):
+		tex = load(p)
+	if type >= 3:
+		var pn: String = DIR + n + "/" + n + "_nrm.png"
+		if ResourceLoader.exists(pn):
+			nrm = load(pn)
+			var sh := Shader.new()
+			sh.code = NORMAL_SHADER
+			mat = ShaderMaterial.new()
+			mat.shader = sh
+			mat.set_shader_parameter("nrm", nrm)
+			material = mat
+
+# ---- jelly mesh 0x823847f8: 25 nodes (5 x 5); rest = (col w / 4 - w / 2, h / 2 - row h / 4) with y UP; displacement state from 0; centre pinned
+func _mesh_setup() -> void:
+	nodes.clear()
+	for n in NODES * NODES:
+		var col := n % NODES
+		var row := n / NODES
+		var border := col == 0 or col == NODES - 1 or row == 0 or row == NODES - 1
+		nodes.append({"rest": Vector2(col * size / 4.0 - size / 2.0, size / 2.0 - row * size / 4.0), "disp": Vector2.ZERO, "vel": Vector2.ZERO,
+			"kick": randf_range(0.0, 0.3) if border else randf_range(0.0, 0.5), "kicked": false, "pinned": n == 12, "dent": false, "border": border})
+	energy = 1.0
+	jclock = 0.0
+	quiver_t = 0.0
+
+func _neigh(n: int) -> Array:
+	var col := n % NODES
+	var out := []
+	if n >= NODES:
+		out.append(n - NODES)
+	if n < NODES * (NODES - 1):
+		out.append(n + NODES)
+	if col > 0:
+		out.append(n - 1)
+	if col < NODES - 1:
+		out.append(n + 1)
+	return out
+
+# kick 0x823852f8: inner node velocity += (frand(-40, 40), frand(-40, 40)); border nodes += normalize(rest) x 130 under the parity rules (INFERRED reading)
+func _kick(n: int) -> void:
+	var nd: Dictionary = nodes[n]
+	kicks += 1
+	if not nd.border:
+		nd.vel += Vector2(randf_range(-KICK_INNER, KICK_INNER), randf_range(-KICK_INNER, KICK_INNER))
+		return
+	var col := n % NODES
+	var row := n / NODES
+	var on_tb := row == 0 or row == NODES - 1
+	var on_side := col == 0 or col == NODES - 1
+	if (on_tb and n % 2 == 0) or (on_side and row % 2 == 0):
+		nd.vel += nd.rest.normalized() * KICK_BORDER
+
+# physics 0x82384a80 (types 0..2, state 3, every frame)
+func _dents(players: Array) -> void:   # 0x82386ef8 (pass 2c): the 0x204 contacts = the standing players' feet; the five top-row pin flags are cleared every frame first
+	for n in NODES:
+		nodes[n].dent = false
+	var h := float(size)
+	var r := hurt_rect()
+	for p in players:
+		if not is_instance_valid(p) or not ("fx" in p) or not p.on_ground or p.dead:
+			continue
+		if not r.has_point(Vector2(p.fx, p.fy + 1.0)):
+			continue
+		var best := -1
+		var bd := h
+		for n in NODES:
+			var dd := absf(p.fx - (position.x + nodes[n].rest.x))
+			if dd < bd:
+				bd = dd
+				best = n
+		if best < 0:
+			continue
+		nodes[best].dent = true
+		nodes[best].disp.y = -size * DENT_PLAYER
+		for m in [best - 1, best + 1]:
+			if m < 0 or m >= NODES:
+				continue
+			if absf(p.fx - (position.x + nodes[m].rest.x)) <= h * 0.0625 + h * 0.25:
+				nodes[m].dent = true
+				nodes[m].disp.y = -size * DENT_PLAYER * 0.5
+
+func _jelly(dt: float) -> void:
+	var d := pow(DAMP, 60.0 * dt)
+	jclock += dt
+	energy *= d
+	for n in nodes.size():
+		var nd: Dictionary = nodes[n]
+		if nd.pinned or nd.dent:   # a pinned node is neither spring- nor velocity-integrated (0x82384a80 skips +0x28 != 0)
+			continue
+		if energy >= ENERGY_MIN:
+			nd.vel *= d
+		if not nd.kicked and jclock > nd.kick:
+			nd.kicked = true
+			_kick(n)
+		var sum := Vector2.ZERO
+		for m in _neigh(n):
+			sum += nodes[m].disp - nd.disp
+		nd.vel += sum * K * dt
+		nd.disp += nd.vel * dt
+	if energy < ENERGY_MIN:   # settled: after 1 s the cell quivers again (new delays frand(0, 0.3), kicks re-armed)
+		quiver_t += dt
+		if quiver_t >= 1.0:
+			quiver_t = 0.0
+			jclock = 0.0
+			energy = 1.0
+			for nd in nodes:
+				nd.kick = randf_range(0.0, 0.3)
+				nd.kicked = false
+
+func is_breakable_by_player() -> bool:
+	return type < 3
+
+# ---- break: hit check 0x823873c0 / message 0x205
+func take_hit(_power: float, by: Node2D = null) -> bool:   # a player-side region (types 0..2 only: types 3..5 are not on the candle list)
+	if type >= 3 or state != 3 or broken:
+		return false
+	var d := Vector2(1, 0)   # attack direction 0x82227f00 (fix 15): the attack region's knock vector when non-zero, else cell region centre - attack region centre
+	if has_meta("attack_centre"):
+		d = hurt_rect().get_center() - (get_meta("attack_centre") as Vector2)   # the player attack regions carry no knock vector here (INFERRED zero, roadmap M4/09)
+		remove_meta("attack_centre")
+	elif by != null and is_instance_valid(by):
+		d = position - (by.position + Vector2(0, -16))   # no attack box known (a message relay): attacker -> cell stand-in
+	var imp := player_impulse(d)
+	_break(imp, imp.length())
+	return true
+
+# Player-side region impulse (read 2026-11-16): d = normalize(attack direction, zero passes through), impulse = (d.x x 200, -d.y x 200); the exe negates y because its piece space is
+# render y-up, Godot's pieces are y-down, so here the same impulse is (d.x x 200, d.y x 200).
+static func player_impulse(d: Vector2) -> Vector2:
+	return d.normalized() * PLAYER_STRENGTH
+
+func take_enemy_region(region_centre: Vector2, knock := Vector2.ZERO) -> bool:   # a flagged enemy-side region (types 3..5): |knock| capped at 600
+	if state != 3 or broken:
+		return false
+	var k := knock
+	var s := minf(k.length(), KNOCK_CAP)   # fix 16: a zero knock vector = direction 0, strength 0 (the pieces only fall)
+	_break(k, s)
+	return true
+
+func message_impulse(v: Vector2) -> void:   # 0x205 {vector} while not broken (the controller's break order / relay)
+	if not broken and state >= 3:
+		_break(v, v.length())
+
+func _break(d: Vector2, s: float) -> void:
+	broken = true
+	dir = d.normalized()   # zero stays zero (the engine normalize passes (0, 0) through)
+	strength = s
+
+func _start_burst() -> void:   # 0x82385748
+	_tiles(0)   # the region slot: every grid cell of the block cleared to 0
+	pieces.clear()
+	var q := size / 4.0
+	for k in PIECES:
+		var col := k & 3
+		var row := k >> 2
+		var ang := deg_to_rad(randf_range(-40.0, 40.0))
+		var sp := randf_range(-100.0, 100.0) + strength
+		pieces.append({"col": col, "row": row, "pos": Vector2(col * q + q * 0.5 - size / 2.0, row * q + q * 0.5 - size / 2.0), "rate": randf_range(1.0, 8.0),
+			"life": PIECE_LIFE * size / 8.0, "scale_k": randf_range(0.5, 2.0), "vel": dir.rotated(ang) * sp, "angle": 0.0, "spin": randf_range(-3.0 * PI, 3.0 * PI)})
+	timer = 0.0
+	SePlayer.play(SE_BURST_ENEMY if type >= 3 else SE_BURST_SMALL, position)   # the type table's word +4
+
+func _burst_step(dt: float) -> bool:   # 0x82385ce0: false when every piece's life is 0
+	var alive := false
+	for p in pieces:
+		p.life = maxf(p.life - p.rate * dt, 0.0)   # rate = frand(1, 8): the raw life is in 1.2 x h / 8 units
+		p.vel.y += GRAVITY * dt   # gravity 500 px/s^2 (y down here; the exe works y up with y -= 500 dt)
+		p.pos += p.vel * dt
+		p.angle += p.spin * dt
+		if p.life > 0.0:
+			alive = true
+	return alive
+
+# ---- Update 0x82383f60
+func step(dt: float) -> void:
+	if size == 0:
+		return
+	if type >= 3 and controller != null and state >= 2 and state <= 4:
+		if mat != null:   # the controller's sway cone vector reaches the draw (use INFERRED: the normal-map light direction)
+			mat.set_shader_parameter("light_dir", controller.sway_vec)   # cone vector (cos a sin b, -sin a, cos a cos b), unit length
+	match state:
+		0:   # request textures; type 7 (no row) waits forever
+			state = 1
+		1:   # textures ready: mesh setup, start delay frand(0, 1), timer 0
+			_mesh_setup()
+			delay = randf_range(0.0, 1.0)
+			timer = 0.0
+			state = 2
+		2:
+			timer += dt
+			if timer >= delay:
+				timer = 0.0
+				state = 3
+		3:
+			if not broken:
+				if type < 3:
+					_dents(so.players if so != null and "players" in so else [])
+					_jelly(dt)
+				if type >= 3:
+					_enemy_check()
+			if broken:   # the next Update: its own SE 0x119, tiles cleared, burst setup (+ the type table SE), timer 0
+				SePlayer.play(SE_BREAK, position)
+				_start_burst()
+				state = 4
+		4:
+			timer += dt
+			if not _burst_step(dt):
+				dead = true
+				state = 5
+				visible = false
+				if so != null and "candles" in so:
+					so.candles.erase(self)
+				queue_free()
+	if state <= 2 or state == 4 or (state == 3 and type < 3):   # nothing changes in a settled type 3..5 cell
+		queue_redraw()
+
+# types 3..5: a region of an enemy whose owner carries object flag 0x40 (Menace, Brauner: the only owners in the exe; 0x823873c0 mask 0x40000040)
+func _enemy_check() -> void:
+	if so == null or not so.has_method("all_enemies"):
+		return
+	var r := hurt_rect()
+	for e in so.all_enemies():
+		if not is_instance_valid(e) or not (e is EnemyMenace or e is EnemyBrauner) or e.removed or e.hp <= 0.0:
+			continue
+		for b in e.contact_boxes():
+			if b is Rect2 and r.intersects(b):
+				take_enemy_region(b.get_center())
+				return
+
+func _physics_process(dt: float) -> void:
+	step(minf(dt, Player.DT_MAX))
+
+# ---- draw: 4 x 4 deformed quads (0x82384f40; vertex = rest + displacement, halved on the 16 border nodes, UV = rest-grid fraction INFERRED); state 4 the burst pieces
+func node_pos(n: int) -> Vector2:   # node n drawn position (y down), local to the cell centre
+	var nd: Dictionary = nodes[n]
+	var disp: Vector2 = nd.disp * (0.5 if nd.border else 1.0)
+	disp = Vector2(int(disp.x), int(disp.y))   # truncated toward zero to whole pixels (fctiwz, 0x82384f40)
+	var v: Vector2 = nd.rest + disp
+	return Vector2(v.x, -v.y)
+
+func _draw() -> void:
+	if tex == null or size == 0:
+		return
+	if state == 4:
+		_draw_burst()
+		return
+	if nodes.is_empty() or state < 2:
+		return
+	if type >= 3:   # types 3..5 = ONE quad (0x82384f40: cols = rows = 1); vertex colours = `corners` (written at load, fix 13)
+		var hs := size * 0.5
+		var cp := PackedVector2Array([Vector2(-hs, -hs), Vector2(hs, -hs), Vector2(hs, hs), Vector2(-hs, hs)])
+		_quad(cp, _uvs(0, 0, 1, 1), Color.WHITE, corners)
+		return
+	for row in NODES - 1:
+		for col in NODES - 1:
+			var n := row * NODES + col
+			var pts := PackedVector2Array([node_pos(n), node_pos(n + 1), node_pos(n + NODES + 1), node_pos(n + NODES)])
+			_quad(pts, _uvs(col, row, 4, 4), Color.WHITE)
+
+# UV of quad (c, r) of a cols x rows grid = (c / cols, r / rows) .. ((c + 1) / cols, (r + 1) / rows); the outer edge is pulled in by half a texel (0x823876b8)
+func _uvs(col: int, row: int, cols: int, rows: int) -> PackedVector2Array:
+	var tw := float(tex.get_width()) if tex != null else 1.0
+	var th := float(tex.get_height()) if tex != null else 1.0
+	var u0 := float(col) / cols + (0.5 / tw if col == 0 else 0.0)
+	var u1 := float(col + 1) / cols - (0.5 / tw if col == cols - 1 else 0.0)
+	var v0 := float(row) / rows + (0.5 / th if row == 0 else 0.0)
+	var v1 := float(row + 1) / rows - (0.5 / th if row == rows - 1 else 0.0)
+	if variant == 1:   # fix 14: the variant mirrors u (u = 1 - u, step -du; cell draw 0x82384f40 and burst draw 0x82386328 pass +0x118 to 0x823876b8)
+		u0 = 1.0 - u0
+		u1 = 1.0 - u1
+	return PackedVector2Array([Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1)])
+
+# one textured quad as two triangles (draw_polygon fails to triangulate a quad whose corners cross or collapse)
+func _quad(pts: PackedVector2Array, uvs: PackedVector2Array, col: Color, cols := PackedColorArray()) -> void:
+	for t in [[0, 1, 2], [0, 2, 3]]:
+		var tp := PackedVector2Array([pts[t[0]], pts[t[1]], pts[t[2]]])
+		if absf((tp[1] - tp[0]).cross(tp[2] - tp[0])) < 1e-6:
+			continue
+		var cc := PackedColorArray([col, col, col]) if cols.size() < 4 else PackedColorArray([cols[t[0]], cols[t[1]], cols[t[2]]])
+		draw_polygon(tp, cc, PackedVector2Array([uvs[t[0]], uvs[t[1]], uvs[t[2]]]), tex)
+
+func alpha_of(life: float) -> float:   # n = life x 8 / h; 1 when n >= 0.3 (0x821c1240), else clamp(n x 3.3333, 0, 1)
+	var n := life * 8.0 / size
+	return 1.0 if n >= 0.3 else clampf(n * 3.3333, 0.0, 1.0)
+
+func _draw_burst() -> void:   # 0x82386328: 8 x 8 quads; each piece = 2 x 2 quads of its 3 x 3 mini-jelly (rest), rotated by the spin angle, corners truncated to whole pixels
+	var q := size / 4.0
+	for p in pieces:
+		if p.life <= 0.0:
+			continue
+		var col := Color(1, 1, 1, alpha_of(p.life))
+		var rot: float = p.angle
+		for sr in 2:
+			for sc in 2:
+				var pts := PackedVector2Array()
+				for cn in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+					var lp: Vector2 = Vector2((sc + cn.x - 1.0) * q * 0.5, (sr + cn.y - 1.0) * q * 0.5).rotated(rot) + p.pos
+					var wp := position + lp
+					pts.append(Vector2(int(wp.x), int(wp.y)) - position)
+				_quad(pts, _uvs(int(p.col) * 2 + sc, int(p.row) * 2 + sr, 8, 8), col)
+
+# Corner colours (Load 0x82383e48 -> 0x823846a8, batch 5 read, fix 13): types 0..2 white; types 3..5: r = frand(0, 100); r < 12.5 all white; else i, j = rand(0, 6), level(k) = (k + 5) x 20 for
+# k = 0..4, 255 for k = 5: bottom-right (+0x27fc) = grey level(i), bottom-left (+0x2800) = grey level(j), the non-white top corner (+0x2804) = grey min(int(0.9 x (level(i) + level(j))), 255);
+# alpha 255. The other top corner is white: top-left for variant 0, top-right for variant 1 (the doc's rule for the mirrored cell). INFERRED: for variant 1 the whole quad's colours are
+# mirrored left-right with the texture (the doc only states the white corner moves to the top right; roadmap M4/09). Returns TL, TR, BR, BL.
+static func level_of(k: int) -> int:
+	return 255 if k >= 5 else (k + 5) * 20
+
+static func roll_corners(t: int, v: int, rnd := RandomNumberGenerator.new()) -> PackedColorArray:
+	var w := Color.WHITE
+	if t < 3 or rnd.randf_range(0.0, 100.0) < 12.5:
+		return PackedColorArray([w, w, w, w])
+	var li := level_of(rnd.randi_range(0, 5))
+	var lj := level_of(rnd.randi_range(0, 5))
+	var br := Color8(li, li, li)
+	var bl := Color8(lj, lj, lj)
+	var tg := mini(int(0.9 * float(li + lj)), 255)
+	var top := Color8(tg, tg, tg)
+	if v == 1:
+		return PackedColorArray([top, w, bl, br])   # mirrored left-right
+	return PackedColorArray([w, top, br, bl])
+
+# The player attack that hit this cell (note_attack from the attack walks, before hit_candle): the box overlapping the cell's region; its centre is the attack region centre of 0x82227f00.
+static func note_attack(c: Object, boxes: Array) -> void:
+	if not (c is GimmickCell):
+		return
+	var b = HitCheck.first(boxes, c.hurt_rect())
+	if b == null:
+		return
+	var r: Rect2 = b if b is Rect2 else b.bounds()
+	c.set_meta("attack_centre", r.get_center())

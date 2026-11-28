@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="LevelDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://stage/level_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+number = 9
+title = "Lord of Flies"
+stage_id = "00_09"
+provenance = "Chapters 7-11 = DLC stages (stage def index field, DLC.md); title = DLC package name, INFERRED (the exe/DLC chapter title text is not read yet, roadmap M4/06); empty map."

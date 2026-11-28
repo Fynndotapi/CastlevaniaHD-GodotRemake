@@ -1,0 +1,303 @@
+# ironMaiden (vtable 0x821e6698, create 0x82393ef8, init 0x82394090, pre-update 0x823942a8, update 0x823944b8, message 0x82395020, draw 0x82394e18;
+# docs/gimmicks/ironMaiden.md). The open maiden traps a player who walks into the 16 x 32 rect at its base (param[0] == 0); the Puppet Master's
+# switch (event 0x211) makes it take its target from anywhere. Door: anim 4 "close" (paused on its first frame = open while idle), plays to close,
+# anim 2 "temae" held 0.6 s, anim 3 "open"; the caught player is held (0x82449328), pulled to the maiden x over 0.27 s, hidden and immune (DLL
+# vt+0x3b0(1): draw skip 0x824476b8, resolver 0x8244bf10 returns -1), released at 0.35 x the open anim length with direct damage (0x82452010 kind 5)
+# = max HP x 0.4 + 0.5 (Normal) / max HP + 0.5 (Hard), then the blood anim (p_puppet anim 15 "brood", 4 px up). SE 0xf9 (closing), 0x154 (release),
+# 0xfa (empty reopen). A PushBox on top seals it (0x82395468). INFERRED: the end of state 5 (the exe waits for the door anim flag +0x124, which
+# can follow the release (fixed: state 5 now ends at the door anim end)), the player warp offset of 0x82395288.
+class_name GimmickIronMaiden extends StageMover
+const DIR := "res://assets/gimmicks/ironma"
+const BLOOD_DIR := "res://assets/enemies/boss_puppet"
+const PULL_T := 0.27        # 0x821de1a0 / 1 / 0x821dfd20
+const CLOSED_T := 0.6       # 0x821c5144
+const BOSS_DECIDE := 0.3    # 0x821c1240 (fraction of the close anim)
+const RELEASE_K := 0.35     # 0x821e0208: a double (lfd), corrected 2026-11-16 from the misread float 1.675
+
+var param0 := 0             # +0xf0: 0 = dropped to the floor, walk-in trap on; 1 = on its pedestal (part 0 drawn)
+var boss_room := false      # +0xf4: set.dat param[1] != 0
+var sealed := false         # !+0xf5
+var state := 2              # +0xe4 (0 / 1 = load)
+var pending := false        # +0x110
+var who: Node2D = null      # +0x114
+var boss_req := false       # +0x118
+var caught := false         # +0x119
+var decided := false        # +0x11a
+var start_x := 0.0          # +0x108
+var t := 0.0                # +0x10c
+var door_t := 0.0           # door anim time
+var door_anim := 4          # +0x11c
+var door_play := false      # +0x128
+var se_done := false        # +0x12d
+var hidden_player := false  # +0xf6
+var boss: Node = null       # [0x8291d8f4]+0x28c
+var hard := false
+var box_on_top: Callable = Callable()   # (point) -> bool: a PushBox at x -22 / 0 / +22, y - 16
+var sf: SpriteFrames
+var parts: Array = []        # 0 daiza, 1 oku, 2 door, 3 blood
+var blood: AnimatedSprite2D = null
+var blood_on := false
+
+static func add_to(so: Node, o: Dictionary) -> GimmickIronMaiden:
+	var m := GimmickIronMaiden.new()
+	var p: Array = o.get("params", [0, 0])
+	m.param0 = int(p[0]) if p.size() > 0 else 0
+	m.boss_room = p.size() > 1 and int(p[1]) != 0
+	var pos := Vector2(int(o.x), int(o.y))
+	if m.param0 == 0 and so.get("hit") != null:   # 0x82377178(x, y, 0x40): down to the floor
+		pos.y = BodyProbe.drop_to_floor(so.hit.point, pos, 64)
+	m.position = pos
+	m.hard = so.get("hard") == true
+	m.box_on_top = func(pt: Vector2) -> bool: return push_box_at(so, pt)   # 0x82395468 (fix 2)
+	so.add_child(m)
+	so.movers.append(m)
+	m._make_sprites()
+	return m
+
+# 0x82395468: a PushBox room object at (x - 22 / x / x + 22, y - 16) seals the maiden (the points are tested against the crates' regions).
+static func push_box_at(so: Node, pt: Vector2) -> bool:
+	for dx in [-22.0, 0.0, 22.0]:
+		var q := Vector2(pt.x + dx, pt.y - 16.0)
+		for c in so.movers:
+			if c is GimmickPushBox and not c.dead and c.rect().has_point(q):
+				return true
+	return false
+
+func _make_sprites() -> void:
+	if not FileAccess.file_exists(DIR + "/object.json"):
+		return
+	sf = OpdLoader.load_object(DIR)
+	var mat := OpdLoader.make_material(DIR)
+	for i in 3:
+		var a := AnimatedSprite2D.new()
+		a.sprite_frames = sf
+		a.material = mat
+		a.centered = false
+		a.visible = i != 0 or param0 == 1   # part 0 (pedestal) only for param[0] == 1
+		add_child(a)
+		parts.append(a)
+	_play(0, 0, false)
+	_play(1, 1, false)
+	_play(2, door_anim, false)
+	if FileAccess.file_exists(BLOOD_DIR + "/object.json"):
+		blood = AnimatedSprite2D.new()
+		blood.sprite_frames = OpdLoader.load_object(BLOOD_DIR)
+		blood.material = OpdLoader.make_material(BLOOD_DIR)
+		blood.centered = false
+		blood.visible = false
+		blood.position = Vector2(0, -4)
+		add_child(blood)
+
+func _play(i: int, anim: int, playing: bool) -> void:
+	if i >= parts.size():
+		return
+	var a: AnimatedSprite2D = parts[i]
+	var n := "a%03d" % anim
+	sf.set_animation_loop(n, false)
+	a.animation = n
+	a.frame = 0
+	if playing:
+		a.play(n)
+	else:
+		a.pause()
+	_place(a)
+
+func _place(a: AnimatedSprite2D) -> void:
+	var offs: Dictionary = a.sprite_frames.get_meta("offsets")
+	if offs.has(a.animation) and a.frame < offs[a.animation].size():
+		a.offset = offs[a.animation][a.frame]
+
+func _anim_len(anim: int) -> float:   # 0x823d3460: anim length in seconds
+	if sf == null:
+		return [0.0, 0.0, 0.0, 68.0 / 59.94, 66.0 / 59.94][anim]
+	var n := "a%03d" % anim
+	var l := 0.0
+	for k in sf.get_frame_count(n):
+		l += sf.get_frame_duration(n, k)
+	return (l - 1.0) / 59.94   # 0x823d3460: (ticks + part +0xa8 (taken 0, INFERRED) - 1) x 1/59.94
+
+func rect() -> Rect2:   # trigger rect +0xf8..+0x100: x - 8 .. x + 8, y - 32 .. y
+	return Rect2(position + Vector2(-8, -32), Vector2(16, 32))
+
+# 0x823943b0: the player can be taken: alive, not held, not hidden; standing (posture 0 / 1) when `standing`.
+static func catchable(p, standing: bool) -> bool:
+	if p == null or not is_instance_valid(p) or p.get("dead") == true or p.get("held_by") != null or p.get("in_maiden") == true:
+		return false
+	if standing and p.has_method("low_posture") and p.low_posture():
+		return false
+	return true
+
+func _hold(p) -> bool:   # 0x82449328: host +0x97c = the maiden, DLL state 0x20, input lock
+	if not catchable(p, false):
+		return false
+	p.held_by = self
+	return true
+
+func _release_player() -> void:   # 0x824493f0 + vt+0x3b0(0)
+	if who != null and is_instance_valid(who):
+		if who.get("held_by") == self:
+			who.held_by = null
+		who.set("in_maiden", false)
+		who.visible = true
+	hidden_player = false
+
+func _put_player(x: float) -> void:   # 0x82395288: the warp packet places the body on the maiden's floor
+	if who != null and is_instance_valid(who):
+		who.position = Vector2(x, position.y)
+
+# Boss event 0x211 (0x82395020 offline: the local player) -> taken from anywhere.
+func boss_request(p) -> void:
+	if p == null or pending or who != null:
+		return
+	who = p
+	pending = true
+	boss_req = true
+
+func update(dt: float, players: Array) -> void:
+	for a in parts:
+		_place(a)
+	if blood != null and blood.visible:
+		var offs: Dictionary = blood.sprite_frames.get_meta("offsets")
+		if offs.has(blood.animation) and blood.frame < offs[blood.animation].size():
+			blood.offset = offs[blood.animation][blood.frame]
+	# pre-update 0x823942a8
+	if state == 2:
+		sealed = box_on_top.is_valid() and box_on_top.call(position)
+		if not sealed and param0 == 0 and not pending and who == null:
+			for p in players:
+				if catchable(p, true) and rect().has_point(p.position + Vector2(0, -1)):   # 0x82372980: a player body point inside the rect (feet - 1, INFERRED probe point)
+					who = p
+					boss_req = false
+					pending = true
+					break
+	match state:
+		2:
+			if not pending:
+				return
+			if not boss_req:
+				if catchable(who, true) and _hold(who):
+					start_x = who.position.x
+					caught = true
+					_to_close()
+				else:
+					_reset()
+			else:
+				_to_close()
+		3:
+			door_t += dt
+			if not se_done and door_t > PULL_T:
+				SePlayer.play(0xf9, position)
+				se_done = true
+			if not boss_req:
+				var k := clampf(door_t / PULL_T, 0.0, 1.0)
+				_put_player(lerpf(start_x, position.x, k))
+				if is_equal_approx(k, 1.0) and who != null and is_instance_valid(who):
+					_hide_player()
+			elif not decided and door_t / _anim_len(4) > BOSS_DECIDE:
+				decided = true
+				if catchable(who, false) and _hold(who):
+					_hide_player()
+					caught = true
+					if boss != null and is_instance_valid(boss) and boss.has_method("maiden_message"):
+						boss.maiden_message(1)   # 0x212
+				else:
+					caught = false
+					if boss != null and is_instance_valid(boss) and boss.has_method("maiden_message"):
+						boss.maiden_message(2)   # 0x213
+			if hidden_player and not boss_req:   # a boss request only hides the player where it stands (the doll falls from that spot); it is placed when the door anim ends
+				_put_player(position.x)
+			if door_t >= _anim_len(4):
+				se_done = false
+				if caught:
+					_put_player(position.x)
+				t = 0.0
+				door_anim = 2
+				_play(2, 2, false)
+				state = 4
+		4:
+			t += dt
+			if caught:
+				_put_player(position.x)
+			if t >= CLOSED_T:
+				door_anim = 3
+				_play(2, 3, true)
+				door_t = 0.0
+				state = 5
+		5:
+			door_t += dt
+			var ln := _anim_len(3)
+			var k := door_t / ln
+			if not caught:
+				if k > RELEASE_K and not se_done:
+					se_done = true
+					SePlayer.play(0xfa, position)
+			elif k <= RELEASE_K:
+				_put_player(position.x)
+			elif hidden_player or (who != null and is_instance_valid(who) and who.get("held_by") == self):
+				if not se_done:
+					se_done = true
+					SePlayer.play(0x154, position)
+				var p := who
+				_release_player()
+				_put_player(position.x)
+				if p != null and is_instance_valid(p) and "damage" in p and p.damage != null:
+					var mhp: float = float(p.get("max_hp"))
+					p.damage.drain(float(int(mhp * 0.4 + 0.5)) if not hard else float(int(mhp + 0.5)))   # 0x82452010 kind 5
+				_show_blood()
+				t = 0.0
+			if door_t >= ln:   # door part at its end (+0x124)
+				se_done = false
+				door_anim = 4
+				_play(2, 4, false)
+				state = 6 if caught else 7
+		6:   # wait for the blood anim (+0x125)
+			t += dt
+			if t >= _blood_len():
+				_reset()
+		7:
+			_reset()
+
+func _hide_player() -> void:   # DLL vt+0x3b0(1): not drawn, no damage, not targeted
+	if who != null and is_instance_valid(who):
+		who.set("in_maiden", true)
+		who.visible = false
+	hidden_player = true
+
+func _to_close() -> void:
+	sealed = false   # +0xf5 = 0 while closing
+	door_t = 0.0
+	se_done = false
+	decided = false
+	door_anim = 4
+	_play(2, 4, true)
+	state = 3
+
+func _blood_len() -> float:
+	if blood == null:
+		return 0.0
+	var l := 0.0
+	for k in blood.sprite_frames.get_frame_count("a015"):
+		l += blood.sprite_frames.get_frame_duration("a015", k)
+	return l / 60.0
+
+func _show_blood() -> void:
+	if blood != null:
+		blood.visible = true
+		blood.sprite_frames.set_animation_loop("a015", false)
+		blood.play("a015")
+
+func _reset() -> void:   # state 7: clear the player, back to 2
+	if who != null and is_instance_valid(who) and who.get("held_by") == self:
+		_release_player()
+	who = null
+	pending = false
+	caught = false
+	decided = false
+	boss_req = false
+	hidden_player = false
+	if blood != null:
+		blood.visible = false
+	state = 2
+
+func _exit_tree() -> void:
+	_release_player()

@@ -1,0 +1,220 @@
+# Results page 0x26 (docs/menus/results.md): a MenuFrame page after the stage. Left page "Results" with the six scores, right page "Clear Time", online also
+# "Team Ranking"; legend = the A glyph + "Next". Exe: page class 0x823d9de8 / vtable 0x821e8e8c, widgets + values 0x8241ef18, input 0x8241e600.
+# All widget values are the exe's (720p = 1080p x 2/3): text bottom = baseline, px = 38 x scale x 2/3, tracking = v x 0.001 x (36 style 0 mlscv / 24 style 2 garricob) x 2/3.
+# A (or, online only, 30.0 s without A) = SE kind 8, then leave with SE kind 6: solo -> `next` (lobby), or `ending` when chapter 6 (00_08) was cleared and someone listens
+# (the ending page 0x3e is not built: without a listener `next` goes to the lobby); online -> `next` (team lobby). B and X do nothing (X = Save Film is cut with Replays, DECISIONS).
+# Gaps: the "Create save data now?" box (save-popups-notices.md), the shared frame's page picture ids and
+# the solo character art = chara_SELnn top-left (774, 222.67) own size x 2/3 (MN-results-7, built); online names use the frame font (book font +0x1b0 unread).
+class_name ResultsScreen extends MenuFrame
+signal next
+signal ending     # chapter 6 cleared (exe: next page 0x3e); emitted instead of `next` when connected
+const ROWS := ["Kill Score", "Gold Score", "Item Score", "Time Bonus", "No Damage Bonus", "Total Score"]
+const K := 2.0 / 3.0
+const PAGE_PIC_L := Vector2(309.33, 96.0)    # 1080p (464, 144) / (1168, 144)
+const PAGE_PIC_R := Vector2(778.67, 96.0)
+const LABEL_X := 368.0
+const LABEL_Y := [284.0, 345.33, 409.33, 473.33, 537.33, 614.67]
+const NUM_RIGHT := 713.33
+const NUM_Y := [317.33, 381.33, 445.33, 509.33, 584.0, 643.33]
+const NEXT_AT_Y := 632.67
+const NEXT_X := 1008.0
+const GLYPH_AT := Vector2(972.0, 608.0)
+const GLYPH_PX := 32.0   # the exe draws the 48 px cell at its own size = 32 px at 720p (MN-results-7)
+const ART_AT := Vector2(774.0, 222.67)    # solo character art top-left (MN-results-7)
+const ART_PATH := "res://assets/ui/menu/chara_SEL%02d.png"   # NN = character id - 1
+const FONT2 := "res://assets/ui/fonts/garricob.fnt"
+const AUTO_ADVANCE := 30.0                   # 0x821bfa84, online only
+const SE_NEXT := 8                           # A / timeout: SE_SYS_OK2
+const SE_LEAVE := 6                          # SE_SYS_PAGE
+const CLEARED_STAGE := "00_08"               # chapter 6: the ending branch (stage `+0x10` == 6 and cleared)
+var values: Array = []
+var clear_time := -1.0                       # seconds, already min(elapsed, limit); < 0 = not cleared
+var others: Array = []                       # the other players' lines [{name, total}] in slot order
+var members: Array = []                      # online: every member [{name, total}] (the local player included)
+var online := false
+var char_id := 0                             # solo character art: chara_SEL(id - 1); 0 = none
+var cleared_last_chapter := false
+var texts: Array = []                        # widgets: {key, text, style, x, y, sx, sy, align, track}; y = baseline (720p)
+var elapsed := 0.0
+var leaving := false
+var sounds: Array = []                       # SE kinds played (tests)
+var riffle := PageRiffle.new()
+var font2: Font = null
+var canvas := Control.new()
+var _pages_tex: Array = []
+var _art_tex: Texture2D = null   # kept referenced: a texture loaded inside the draw callback is freed right after it (lobby_screen mesframe)
+
+static func create(s: StageSession) -> ResultsScreen:
+	var r := ResultsScreen.new()
+	var total := s.total()
+	r.values = [s.kill, s.gold, s.item, s.time_bonus, s.no_damage_bonus, total]
+	var ct: float = s.clear_time
+	if ct >= 0.0:
+		var limit: float = s.hud.time_limit if s.hud != null and s.hud.time_limit > 0.0 else 5999.0   # limit <= 0 -> 5999 (0x821df6c8)
+		ct = minf(ct, limit)
+	r.clear_time = ct
+	var slots: Array = s.other_scores.keys()
+	slots.sort()
+	for k in slots:
+		r.others.append(s.other_scores[k])
+	r.online = not s.player_names.is_empty() or not s.other_scores.is_empty()
+	if r.online:
+		var me := {"name": str(s.player_names[s.local_slot]) if s.local_slot < s.player_names.size() else "Player", "total": total}
+		r.members = [me] + r.others
+	var lp := s.local_player()
+	var d = lp.get("def") if lp != null else null
+	r.char_id = int(d.char_id) if d != null and d.get("char_id") != null else 0
+	r.cleared_last_chapter = s.result == 1 and s.stage_id == CLEARED_STAGE
+	return r
+
+# 0..99999 for display (< 0 -> 0, > 99999 -> 99999); format %d
+static func clamp_score(v: int) -> int:
+	return clampi(v, 0, 99999)
+
+# "%2d:%02d.%02d" of cs = int(t x 100) truncated; < 0 = "--:--.--" (0x821e8430 / 0x821e843c)
+static func format_time(t: float) -> String:
+	if t < 0.0:
+		return "--:--.--"
+	var cs := int(t * 100.0)
+	return "%2d:%02d.%02d" % [cs / 6000, (cs % 6000) / 100, cs % 100]
+
+# rank text of every entry of a score list sorted high to low: ties share the rank of the first entry with that score (1, 1, 3)
+static func ranks(scores: Array) -> Array:
+	var out: Array = []
+	for k in scores.size():
+		var first := k
+		for j in k:
+			if int(scores[j]) == int(scores[k]):
+				first = j
+				break
+		out.append(first + 1)
+	return out
+
+# the sorted online list (score high to low; the order between equal scores is INFERRED: stable, local first)
+func team_entries() -> Array:
+	var e: Array = members.duplicate()
+	e.sort_custom(func(a, b): return int(a.total) > int(b.total))
+	return e
+
+func _ready() -> void:
+	super()
+	layer = 30
+	list.visible = false
+	list.set_active(false)
+	set_buttons([])
+	hint_label.text = ""
+	font2 = load(FONT2) if ResourceLoader.exists(FONT2) else font
+	for p in ["res://assets/ui/menu/result_l0.png", "res://assets/ui/menu/result_r0.png" if online else "res://assets/ui/menu/s_result_r0.png"]:   # +0x244 / +0x248 online, +0x24c solo (MN-shared-9)
+		_pages_tex.append(load(p) if ResourceLoader.exists(p) else null)
+	_build_texts()
+	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.draw.connect(_draw_page)
+	ButtonPrompts.bind_redraw(canvas)
+	root.add_child(canvas)
+	book.auto_step = false
+	book.set_process(false)   # advance() steps the book
+	book.riffle = riffle   # page 0x25 before Results = the shared riffle (base factor 0.8: period 0.1 s, SE kind 6 at each period end, ready at 0.75 s; MN-results-8)
+	book.riffle_tex = vp.get_texture()
+	riffle.se.connect(func(_k: int):
+		sounds.append(MenuList.SE_PAGE)
+		MenuList.sfx(MenuList.SE_PAGE))
+	advance(0.0)
+
+func _t(key: String, text: String, style: int, x: float, y: float, sx: float, sy: float, align := 0) -> void:
+	var tr := (-100.0 * 0.001 * 36.0 if style == 0 else -50.0 * 0.001 * 24.0) * K
+	texts.append({"key": key, "text": text, "style": style, "x": x, "y": y, "sx": sx * K, "sy": sy * K, "align": align, "track": tr})
+
+func _build_texts() -> void:
+	texts.clear()
+	_t("Results", "Results", 0, 544.0, 182.0, 1.8, 1.8, 1)
+	for i in 6:
+		_t(ROWS[i] + "_label", ROWS[i], 0, LABEL_X, LABEL_Y[i], 1.0, 1.2)
+		_t(ROWS[i], str(clamp_score(int(values[i]))), 2, NUM_RIGHT, NUM_Y[i], 2.7, 2.5, 2)
+	_t("Clear Time_label", "Clear Time", 0, 903.33, 198.67, 1.2, 1.2)
+	_t("Clear Time", format_time(clear_time), 2, 1000.0, 238.0, 2.0, 2.1)
+	if online:
+		_t("Team Ranking", "Team Ranking", 0, 840.0, 325.33, 1.2, 1.2)
+		var ent := team_entries()
+		var rk := ranks(ent.map(func(e): return int(e.total)))
+		for k in mini(ent.size(), 6):
+			_t("rank%d" % k, str(rk[k]), 2, 840.0, 366.67 + 42.67 * k, 1.7, 1.7)
+			_t("name%d" % k, str(ent[k].name), 0, 896.0, 344.67 + 42.67 * k, 0.9, 0.9)
+	_t("Next", "Next", 0, NEXT_X, NEXT_AT_Y, 1.0, 1.0)
+
+# text of a widget (tests / other screens)
+func text_of(key: String) -> String:
+	for t in texts:
+		if t.key == key:
+			return t.text
+	return ""
+
+func widget(key: String) -> Dictionary:
+	for t in texts:
+		if t.key == key:
+			return t
+	return {}
+
+# draw x of a widget: left edge for align 0, centre for 1, right edge for 2 (as given); the exe y is the baseline
+func _draw_widget(t: Dictionary) -> void:
+	var f: Font = font if t.style == 0 else font2
+	if f == null:
+		f = ThemeDB.fallback_font
+	var sc := Vector2(t.sx, t.sy)
+	var at := Vector2(t.x, t.y)
+	if t.align == 2:
+		at.x -= MenuList.text_width(f, t.text, 38, sc.x, t.track) - t.track
+	MenuList.draw_text(canvas, f, at, t.text, 38, Color.BLACK, sc, t.track, t.align == 1)
+
+func text_visible() -> bool:
+	return not book.content_hidden()   # the widgets hide while a leaf of the page is between 0.2 and 0.8 (exe `+0x14d`, shared-widgets.md)
+
+func advance(dt: float) -> void:
+	elapsed += dt
+	book.step(dt)
+	if online and not leaving and elapsed > AUTO_ADVANCE:   # the 30 s timer runs online only (state 0)
+		_leave()
+	canvas.queue_redraw()
+
+func _process(dt: float) -> void:
+	advance(dt)
+
+func _draw_page() -> void:
+	for k in 2:   # page pictures (the shared frame's ids for page 0x26 are unread: result_l0 / result_r0)
+		if _pages_tex.size() > k and _pages_tex[k] != null:
+			var tex: Texture2D = _pages_tex[k]
+			canvas.draw_texture_rect(tex, Rect2(PAGE_PIC_L if k == 0 else PAGE_PIC_R, tex.get_size() * K), false)
+	if not text_visible():
+		return
+	var art := art_rect()
+	if art.size != Vector2.ZERO:
+		canvas.draw_texture_rect(_art_tex, art, false)
+	for t in texts:
+		_draw_widget(t)
+	ButtonPrompts.draw_glyph(canvas, &"menu_ok", Rect2(GLYPH_AT, Vector2(GLYPH_PX, GLYPH_PX)))   # A glyph cell next to the single "Next"
+
+func _unhandled_input(e: InputEvent) -> void:
+	if (e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_A) or (InputMap.has_action("jump") and e.is_action_pressed("jump")):
+		_leave()
+
+# A or the online timeout: SE kind 8, then the page leaves with SE kind 6 (the save point runs in the `next` handler, main.gd)
+func _leave() -> void:
+	if leaving:
+		return
+	leaving = true
+	sounds.append(SE_NEXT)
+	MenuList.sfx(SE_NEXT)
+	sounds.append(SE_LEAVE)
+	MenuList.sfx(SE_LEAVE)
+	if cleared_last_chapter and not online and not ending.get_connections().is_empty():
+		ending.emit()
+	else:
+		next.emit()
+
+# solo character art rect (774, 222.67), own texture size x 2/3 (469.33 x 597.33); empty online / without a character / without the file
+func art_rect() -> Rect2:
+	if online or char_id < 1 or not ResourceLoader.exists(ART_PATH % (char_id - 1)):
+		return Rect2()
+	if _art_tex == null or _art_tex.resource_path != ART_PATH % (char_id - 1):
+		_art_tex = load(ART_PATH % (char_id - 1))
+	return Rect2(ART_AT, _art_tex.get_size() * K)

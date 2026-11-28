@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="LevelDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://stage/level_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+number = 1
+title = "Caught in the Cradle of Decay"
+stage_id = "00_00"
+provenance = "Chapter 1 = stage00_00 (CONFIRMED playable stage). Title as shown in the lobby."

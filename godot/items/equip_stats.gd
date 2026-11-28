@@ -1,0 +1,72 @@
+# Equipped armour folded into the stat block, the way 0x8245e2b0 does it (docs/EQUIPMENT_EFFECTS.md sections 2-3; the fold rules are CONFIRMED from the decompile).
+# Input: ItemDef rows (guard rows give the effect and bonuses; guard and weapon rows give DEF, other rows are ignored). Output:
+#   {"stat": {t: value}, "bonus": {"STR": n, ...}, "def": n}
+# "def" = 0x8245aa88: weapon rec+0x20 of both hands (a two-handed weapon fills both, so it counts twice) + guard rec+0x3c of the 6 armour slots (CONFIRMED).
+# stat keys are effect types t (GetStat n). Values are raw block sums: the per-second regen scales are in regen_per_second().
+# Applied to Soma by Player.apply_equip (walk, slide, back-dash, DEF, damage taken, block, HP / MP regen, Astral Ring, Fury Plate, Berserker); the rest is open in roadmap M1/73.
+class_name EquipStats extends RefCounted
+
+const MAX_T := 0x2b
+const COUNT_T := [0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x12]   # +1 per item (0x11 is listed "+1 per item" in EQUIPMENT.md; not in the code rule, OPEN)
+const NEG_T := [0x14, 0x15, 0x16, 0x1b, 0x1e]             # only v < 0 counts
+const MAX_T_LIST := [1, 2, 0x24]                          # keep the largest v
+const MIN_T := 0x1e                                       # keep the smallest v (Heavy Armor)
+const REGEN_T := [6, 7, 8, 9]                             # added to blocks 1, 0, 3, 2 (scaled later)
+const SKIP_T := [0x18, 0x19]                              # day / night (0x8245ece8, not traced)
+
+# Names for the effects the docs settle. Other t give "stat N (open)".
+const NAMES := {
+	1: "run speed (max)", 2: "slide (max)", 6: "MP regen (x0.2 /s)", 7: "HP regen (x0.2 /s)",
+	8: "MP while moving (x1/3 /s)", 9: "HP while moving (x1/3 /s)", 0x0a: "soul drop rings", 0x0e: "item drop rings",
+	0x12: "heart-mode drops", 0x13: "strong hit cleared", 0x17: "flinch time", 0x1b: "damage taken, strong knockback",
+	0x1c: "block chance", 0x1d: "hit = max HP x v/100", 0x1e: "slow (min)", 0x24: "back-dash speed (max)",
+	3: "kick damage %", 4: "kick damage % per kick", 0x22: "DEF % for 10 s after a hit", 0x29: "enemy DEF cut %", 0x2b: "damage dealt and taken %",
+}
+
+static func stat_name(t: int) -> String:
+	return NAMES.get(t, "stat %d (open)" % t)
+
+# Stat block of the given rows (only guard rows count).
+static func fold(defs: Array) -> Dictionary:
+	var stat := {}
+	var bonus := {}
+	var def_sum := 0
+	var ail := [0, 0, 0]   # ailment resist bonus [poison, curse, stone] = guard columns o26 / o24 / o28 (PlayerAilments.RESIST_COL)
+	for name in ItemDef.GUARD_BONUS:
+		bonus[name] = 0
+	for d in defs:
+		if d != null and d.kind == ItemDef.KIND_WEAPON:
+			def_sum += int(d.row.get("o20", 0)) * (2 if int(d.row.get("o0a", 0)) & 0x2000 else 1)
+		if d == null or d.kind != ItemDef.KIND_GUARD:
+			continue
+		def_sum += d.guard_def()
+		for i in 3:
+			ail[i] += int(d.row.get(PlayerAilments.RESIST_COL[i], 0))
+		for name in ItemDef.GUARD_BONUS:
+			bonus[name] += d.row.get(ItemDef.GUARD_BONUS[name], 0)
+		var t: int = d.guard_effect_type()
+		var v: int = d.guard_effect_value()
+		if t < 1 or t > MAX_T or SKIP_T.has(t):
+			continue
+		if COUNT_T.has(t):
+			stat[t] = int(stat.get(t, 0)) + 1
+		elif NEG_T.has(t) and v >= 0 or not NEG_T.has(t) and v <= 0:
+			continue
+		elif MAX_T_LIST.has(t):
+			if not stat.has(t) or v > stat[t]:
+				stat[t] = v
+		elif t == MIN_T:
+			if not stat.has(t) or v < stat[t]:
+				stat[t] = v
+		else:
+			stat[t] = int(stat.get(t, 0)) + v
+	return {"stat": stat, "bonus": bonus, "def": def_sum, "ailment_resist": ail}
+
+# Per-second rates from a folded stat block: block 0 (t 7) and 1 (t 6) x 0.2, block 2 (t 9) and 3 (t 8) x 1/3 (0x8245b008, CONFIRMED).
+static func regen_per_second(stat: Dictionary) -> Dictionary:
+	return {
+		"hp_still": float(stat.get(7, 0)) * 0.2,
+		"mp_still": float(stat.get(6, 0)) * 0.2,
+		"hp_move": float(stat.get(9, 0)) / 3.0,
+		"mp_move": float(stat.get(8, 0)) / 3.0,
+	}

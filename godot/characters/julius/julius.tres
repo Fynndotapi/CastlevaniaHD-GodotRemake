@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CharacterDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/common/character_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+air_swing_locks_facing = true
+char_id = 4
+key = "Julius"
+sprite_dir = "res://assets/players/juli"
+ability_mask = 577
+warp_frames = Vector2i(102, 173)
+bust_frame = 242
+weapon_char_id = 4
+body_box = Rect2(-4, -40, 8, 39)
+low_box = Rect2(-4, -16, 8, 15)
+hp = 300.0
+mp = 100.0
+str_stat = 7.0
+int_stat = 7.0
+con = 4.0
+mnd = 4.0
+lck = 5.0
+slot_bits = 20476
+personal_skill_cost = 0.0
+dive_kick_voice = 4

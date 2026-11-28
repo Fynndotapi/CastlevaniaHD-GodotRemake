@@ -1,0 +1,367 @@
+## B-button cast host shared by every character: B, Up+B, Side+B, Down+B pick one of four slots; the shared gate, the cast state
+## (cuts, push time, anim end), the shots and their per-slot target re-hit list. Add as a child of Player.
+## A character extends this and implements `_request`, `_resolve_anim` and `_push` (ARCHITECTURE.md "CharacterSpells");
+## the cast rules come from Soma's B cast (SOULS.md "B cast in the DLL").
+class_name CharacterSpells extends Node2D
+
+const SLOT_B := 0      ## equip word 8, request kind 2
+const SLOT_UP := 1     ## equip word 9, kind 3
+const SLOT_SIDE := 2   ## equip word 10, kind 4
+const SLOT_DOWN := 3   ## equip word 11, kind 5
+const MUZZLE := Vector2(0, -20)   ## cast origin from the feet when the owner has no body box (tests)
+const PUSH_TIME := 0.1835169      # 0x830c10b4 (bits 0x3e3bebd8, just above 11/59.94): a pending shot is pushed once the cast state is this old
+const BASE_INT := 5.0             ## INT of the base characters in player_default (COMBAT.md table)
+
+var player: Node2D
+var world: Node2D = null          # shots are added here (stage in the game: same coordinates as the enemies)
+var stage: StageObjects = null    # live game: zone enemies come from stage.all_enemies()
+var enemies: Array = []           # static list (tests)
+var gate: CharacterAttack = null  # state gate shared with the weapon swing (state_accepts, attacking)
+var shots: Array = []
+var rehit := {}                   # enemy -> {key (slot kind): seconds left} (target re-hit list, 0x8224aea0 / 0x8224ae48)
+var last_open := 0                # id of the last refused spell whose effect is not built (0 = none)
+var int_total := -1.0             # INT incl. equipment + enchant (set from GrimoireStats by DebugInventory._sync_equip); < 0: _base_int()
+# --- cast state (obj+0x260 = spell kind while it runs) ---
+var spells: Array = [0, 0, 0, 0]      # global item ids in equip words 8..11 (B, Up, Side, Down)
+var save: SaveData = null
+
+var casting := false
+var cast_air := false             # air overlay 0x19 (else stand 0x17)
+var cast_from_dash := false       # previous state was the back-dash (obj+0x240 == 6): no back-dash cancel
+var cast_t := 0.0                 # state time obj+0x238 (0 at Enter, += dt before each later update)
+var cast_tick := 0.0              # body anim ticks played
+var cast_ticks := 40.0            # length of the body anim
+var cast_opd := 24                # OPD anim index of the cast (until the first cast: Soma's stand cast)
+var cast_fresh := false           # Player restarts the body anim
+var cast_pending := {}            # shot not pushed yet (obj+0x28c clear), {} after the push
+var cast_held: Array = []         # shots released when the cast ends (Merman holder)
+var cast_dropped := 0             # requests accepted (MP paid) but dropped (crouching without room to stand)
+
+## Attaches the host: `p` the player, `w` where shots go, `foes` a static enemy list (tests), `g` the weapon swing that shares the state gate.
+func setup(p: Node2D, w: Node2D, foes: Array, g: CharacterAttack) -> void:
+	player = p
+	world = w
+	enemies = foes
+	gate = g
+
+## Virtual: an accepted press for slot `dir` (SLOT_*): pick the slot's spell, pay its MP, start the cast. The shared gate already passed.
+func slot_for(dir: int) -> int:   # 0x82450c88: the slot's own spell, else the B spell when it is the only one equipped
+	if spells[dir] != 0:
+		return dir
+	var n := 0
+	for s in spells:
+		if s != 0:
+			n += 1
+	return SLOT_B if n == 1 and spells[SLOT_B] != 0 else -1
+
+## Level 1..9 = copies held (cap 9); no save = level 1 (INFERRED for the learning / spirit spells; Alucard overrides with its own floor).
+func level_of(id: int) -> int:
+	if save == null:
+		return 1
+	return clampi(save.count(id), 1, 9)
+
+func _request(_dir: int) -> bool:
+	return false
+
+## Virtual: sets cast_opd / cast_ticks for the cast pose (DLL anim id `aid`).
+func _resolve_anim(_aid: int) -> void:
+	pass
+
+## Virtual: spawns the pending cast's shots (cast_pending) and returns them.
+func _push() -> Array:
+	return []
+
+## Virtual: INT without equipment.
+func _base_int() -> float:
+	return BASE_INT
+
+## The spells come from the save's equip words: read them again (after an equip change).
+func reload_slots() -> void:
+	pass
+
+## An equipped ability reveals breakable walls (GimmickBreakWall.reveal_check).
+func reveals_walls() -> bool:
+	return false
+
+## The soul slot model when this character absorbs souls (stage kills drop soul orbs into it); null = no soul orbs.
+func soul_slots() -> SomaSouls:
+	return null
+
+## Pressed direction -> slot. Down first, then Left/Right, then Up; B otherwise.
+func direction() -> int:
+	if GameInput.held("down"):
+		return SLOT_DOWN
+	if GameInput.held("left") or GameInput.held("right"):
+		return SLOT_SIDE
+	if GameInput.held("up"):
+		return SLOT_UP
+	return SLOT_B
+
+## INT used by spell damage.
+func intel() -> float:
+	return int_total if int_total >= 0.0 else _base_int()
+
+## Body centre of the player (0x82448730), or the feet + MUZZLE without a body box.
+func cast_origin() -> Vector2:
+	if player.has_method("target_point"):
+		return player.target_point()
+	var facing: int = player.facing if "facing" in player else 1
+	return player.position + MUZZLE * Vector2(facing, 1)
+
+## RequestAttack busy check (0x830a6520): a spell kind is running; CharacterAttack.request refuses while this is true.
+func cast_busy() -> bool:
+	return casting
+
+func _on_ground() -> bool:
+	return player.on_ground if "on_ground" in player else true
+
+## RequestAttack for a spell slot: refused while a cast or a weapon swing runs and in states that refuse the weapon swing; then `_request`.
+func request(dir: int) -> bool:
+	if casting:
+		return false
+	if gate != null and gate.attacking:
+		return false   # a weapon swing runs: the host busy flag refuses B too (soul attack 0x82450c88 is only tried in the same non-busy branch; MEASURED, FACTS)
+	if gate != null and not gate.state_accepts():
+		return false
+	return _request(dir)
+
+# Enters the cast state (stand 0x17 or air overlay 0x19 with a spell kind); the caller then sets the pose and the pending shot.
+func _start_cast() -> void:
+	casting = true
+	cast_air = not _on_ground()
+	cast_from_dash = "dash_t" in player and player.dash_t >= 0.0 and not cast_air
+	cast_t = 0.0
+	cast_tick = 0.0
+	cast_fresh = true
+	cast_held = []
+
+# Length of the cast body anim from the player sprite (keeps cast_ticks when the anim is not loaded).
+func _measure_cast() -> void:
+	if "spr" in player and player.spr != null and player.spr.sprite_frames != null:
+		var sf: SpriteFrames = player.spr.sprite_frames
+		var n := body_anim()
+		if sf.has_animation(n):
+			var t := 0.0
+			for i in sf.get_frame_count(n):
+				t += sf.get_frame_duration(n, i)
+			cast_ticks = t
+
+## Body anim of the cast (Player plays it).
+func body_anim() -> String:
+	return "a%03d" % cast_opd
+
+## Cast anims in Player's shared anim names (Soma's OPD numbering): stand, air, hold. They play once.
+static func cast_anim_names() -> Array:
+	return ["a%03d" % 24, "a%03d" % 26, "a%03d" % 78]
+
+## Back-dash cancel (0x830aac88 -> 0x830aba90): stand cast only, not one that came out of a back-dash.
+func can_dash_cancel() -> bool:
+	return casting and not cast_air and not cast_from_dash
+
+## Ends a running cast (hurt, back-dash).
+func cancel() -> void:
+	if casting:
+		_end()
+
+func _end() -> void:
+	casting = false
+	cast_pending = {}
+	for h in cast_held:
+		if is_instance_valid(h) and h.has_method("release"):
+			h.release()
+	cast_held = []
+
+# One frame of the cast state (Enter frame excluded): cuts first (0x830aac88 runs before the push check), then the push, then the anim end.
+func _cast_step(dt: float) -> void:
+	if ("hurt_t" in player and player.hurt_t > 0.0) or ("knock" in player and player.knock) or ("dead" in player and player.dead):
+		_end()
+		return
+	if cast_air and _on_ground():
+		_end()   # landing helper 0x830abb10: no stand anim for the cast -> overlay exited
+		return
+	if not cast_air and not _on_ground():
+		_end()   # floor lost 0x830ab300 -> fall 0xf
+		return
+	cast_t += dt
+	cast_tick += dt * 60.0
+	if not cast_pending.is_empty() and cast_held.is_empty() and cast_t >= PUSH_TIME:
+		_push()
+	if cast_tick >= cast_ticks:
+		_end()
+
+## Adds a shot to the world: `key` = re-hit key (slot + 2), `rt` = re-hit seconds. Fills is_solid / room_of from the stage when the shot has them.
+func _add_shot(s: Node2D, key := 2, rt := 0.0) -> void:
+	if not s.has_meta("rehit_fixed"):   # SO-G14: the companion of a DLL cast keeps the caster's shared key
+		s.set_meta("rehit_key", key)
+	s.set_meta("rehit_time", rt)
+	if "is_solid" in s and stage != null and stage.hit != null:
+		s.is_solid = stage.hit.point
+	if "pre_hit" in s and stage != null and stage.hit != null and s.pre_hit == null:
+		s.pre_hit = stage.hit   # SO-P6-2: shells with ctor byte +0x15e = 1 (Ghost Chaser, Nightmare) run the forward room trace
+	if "overlay_at" in s and stage != null and stage.hit != null:
+		s.overlay_at = stage.hit.overlay_point   # AL-I-2: 0x823c2230 reads the dynamic overlay byte only
+	if "hit" in s and s is CharlotteRagingFire and stage != null:
+		s.hit = stage.hit
+	if "beam_row" in s and stage != null and stage.hit != null:
+		s.beam_row = stage.hit.beam_row
+	if "face_ceil" in s and stage != null and stage.hit != null:
+		s.face_ceil = stage.hit.ceil_ofs
+		s.face_floor = stage.hit.floor_ofs
+		if "band_floor" in s:   # SO-P7-5: the Gergoth band-bottom clip skips one-way cells
+			var bh := stage.hit
+			s.band_floor = func(x: int, y: int) -> int: return bh.floor_ofs(x, y, true)
+	if "room_of" in s and stage != null and stage.hit != null:
+		s.room_of = stage.hit.room_px
+	if "tile_type" in s and stage != null and stage.hit != null:
+		var h := stage.hit
+		s.tile_type = func(p: Vector2) -> int: return BelmontShot.contact_type(h, p)
+	if "stage_hit" in s and stage != null and stage.hit != null:   # S-N1 / A-S1 probes
+		s.stage_hit = stage.hit
+	if "type_at" in s and stage != null and stage.hit != null and not s.type_at.is_valid():   # A-T1: the collision byte at a pixel (0x823c2230)
+		var th := stage.hit
+		s.type_at = func(p: Vector2) -> int: return th.type_at(int(floor(p.x)) >> 4, int(floor(p.y)) >> 4)
+	world.add_child(s)
+	shots.append(s)
+
+func _targets() -> Array:
+	var out := enemies.duplicate()
+	if stage != null:
+		out.append_array(stage.all_enemies())
+	return out
+
+func _physics_process(_dt: float) -> void:
+	var dt := minf(_dt, Player.DT_MAX)
+	if casting:
+		_cast_step(dt)   # before the press: a request of this frame is the Enter frame (state time 0, no push possible)
+	if InputMap.has_action("soul") and GameInput.just("soul"):
+		request(direction())
+	tick_rehit(dt)
+	shots = shots.filter(func(s): return is_instance_valid(s) and not s.dead)
+	for s in shots:
+		var rects: Array = s.hit_rects()
+		if rects.is_empty():
+			continue
+		if stage != null:
+			break_candles(s, rects, stage.candles)
+		var key: int = s.get_meta("rehit_key", 2)
+		for e in _targets():
+			if not is_instance_valid(e) or e.removed or not e.visible or e.hp <= 0.0 or (e.has_method("hittable") and not e.hittable()):
+				continue
+			var lst: Dictionary = rehit.get(e, {})
+			if lst.get(key, 0.0) > 0.0:
+				continue
+			var bi := HitCheck.first_hurt_by(e.hurt_shapes() if e.has_method("hurt_shapes") else e.hurt_boxes(), func(hb) -> bool: return s.overlaps([hb.bounds() if hb is HitQuad else hb]) if s.has_method("overlaps") else HitCheck.any(rects, hb))   # a shot with its own shape (Soul Steal circle)
+			if bi >= 0:
+				if e.has_method("hittable_by") and not e.hittable_by(player):   # room lock: the exe resolves a shot to its owner player (0x82248c48) before the room test (asyu 0x822619c8, Death 0x822c63e8, DLL host 0x8225afa0)
+					continue
+				HitCheck.mark_part(e, bi)
+				var rc: Vector2 = rects[0].get_center() if rects[0] is Rect2 else s.global_position
+				HitCheck.mark_attack(e, rc, float(s.get_meta("knock_speed", 0.0)), s.vel if "vel" in s and s.vel is Vector2 else Vector2.ZERO)   # shot +0x18 = |o08| (0x82533418), region vector = velocity +0x44
+				var dealt: float = e.receive_hit(s.power, int(s.get_meta("hit_flags", 0)))
+				if dealt > 0.0 and is_instance_valid(player) and player.has_method("on_dealt_damage"):
+					player.on_dealt_damage()   # SO-P3 Succubus (message 0x114)
+				lst[key] = TargetRehit.clamp_time(s.get_meta("rehit_time", 0.0))
+				rehit[e] = lst
+				_on_shot_hit(s, e)
+				if _is_guard(e, bi) and s.has_method("_on_solid"):
+					s.set_meta("guard_shape", (e.hurt_shapes() if e.has_method("hurt_shapes") else e.hurt_boxes())[bi])   # SO-G14: which guard region was touched
+					s._on_solid()   # shared fix 2 (0x82534be0): a guard region (flag 0x10) calls slot +0x90, not +0x94
+				elif s is SomaSoulAxe:
+					if _is_guard(e, bi):   # AT-P2-4 (axe.md "Player axe struck by guards and enemy shots", 0x8249a140): a guard region reverses the axe
+						s.on_guarded()
+				elif s.has_method("on_hit"):
+					s.on_hit(e)
+				rects = s.hit_rects()
+				if rects.is_empty():
+					break
+		if s is SomaSoulAxe and s.harmful and stage != null:
+			_axe_struck_by_shots(s)
+			rects = s.hit_rects()
+		if stage != null and not rects.is_empty():
+			hit_bones(s, rects, key)
+
+## AT-P2-4: the player axe queries with mask 0xc; an enemy shot / enemy weapon object attack box (owner entity bit 3 / 5) touching it reverses it once
+## (0x8249a140 -> vt+0x84: n += 1, harmless, gravity on). Enemy bodies and the player's own / a partner's shots do nothing to it.
+func _axe_struck_by_shots(ax: SomaSoulAxe) -> void:
+	for b in stage.bones:
+		if not is_instance_valid(b) or b is SomaSoulAxe or b == ax or shots.has(b) or stage.net_shots.values().has(b):
+			continue
+		if not ("harmful" in b) or not b.harmful or ("dead" in b and b.dead) or not b.has_method("hit_rects"):
+			continue
+		if _overlaps(ax.hit_rects(), b.hit_rects()):
+			ax.on_guarded()
+			return
+
+## Breakable enemy shots (rule 9): a player shot region (bit 0) meets a shot region with bit 3, whose hit callback runs (Brauner's ink 0x824a36d8 / stone
+## 0x824aa358, Yorick's skull): the same re-hit list per target as enemies; the attacker data (+0x18 = |o08|, region vector = velocity) goes through mark_attack.
+func hit_bones(s: Node2D, rects: Array, key: int) -> void:
+	for b in stage.bones:
+		if not is_instance_valid(b) or b == s or not b.has_method("take_player_hit") or ("dead" in b and b.dead):
+			continue
+		var lst: Dictionary = rehit.get(b, {})
+		if lst.get(key, 0.0) > 0.0 or not _overlaps(rects, b.shapes() if b.has_method("shapes") else [b.hurt_rect()]):
+			continue
+		var rc: Vector2 = rects[0].get_center() if rects[0] is Rect2 else s.global_position
+		HitCheck.mark_attack(b, rc, float(s.get_meta("knock_speed", 0.0)), s.vel if "vel" in s and s.vel is Vector2 else Vector2.ZERO)
+		b.take_player_hit(s.power, int(s.get_meta("hit_flags", 0)), s.global_position)
+		lst[key] = TargetRehit.clamp_time(s.get_meta("rehit_time", 0.0))
+		rehit[b] = lst
+		if s is YokoShot or s is ShanoaGlyphShot or s is ShanoaDlcShot:   # Shanoa: Ignis / Grando end on a breakable shot, Fulgur / Nitesco pierce. Blue Splash blades bounce and Holy Lightning bolts end on a breakable shot as on an enemy; Holy Flames burn through
+			s.on_hit(b)
+		if s is CharlotteSpellObj:   # CH-R9: a spell that ends on its first enemy also ends on a breakable shot (piercing ones have an empty on_hit)
+			s.on_hit(b)
+		if s is BelmontShot:   # shared fix 2 (0x82534be0, flag 8): the same +0x94 reaction as on an enemy: Knife / Kunai / Shuriken / Paper Airplane end, the piercing ones fly on
+			s._on_enemy(b)
+
+## Every live spell box breaks candles, as any player attack box does (ATTACK_AND_CANDLES.md); the spell walk had no candle test (V 2026-10-31).
+func break_candles(s: Node2D, rects: Array, candles: Array) -> void:
+	for c in candles:
+		if is_instance_valid(c) and not ("broken" in c and c.broken) and _overlaps(rects, HitCheck.rects_of(c)):
+			GimmickCell.note_attack(c, rects)
+			if stage != null and stage.has_method("hit_candle"):
+				stage.hit_candle(c, s.power, player)
+			else:
+				c.take_hit(s.power, player)
+			if not ("dead" in s and s.dead):
+				candle_contact(s, c)
+
+## 0x823c5098 message 2 from a flag-8 region with no owner entity (a candle): the shot's own enemy-body slot runs; no use-counter points (_on_shot_hit is not called).
+static func candle_contact(s: Node2D, c: Node2D) -> void:
+	if s.has_method("on_candle"):
+		s.on_candle(c)   # a class whose message-2 slot differs from its on_hit (owner readers, message-1-only parts)
+	elif s is BelmontShot:
+		s._on_enemy(c)
+	elif s.has_method("on_hit"):
+		s.on_hit(c)
+
+## Virtual: shot `s` has just hit enemy `e` (use counters).
+func _on_shot_hit(_s: Node2D, _e: Node2D) -> void:
+	pass
+
+## 0x8224ae48 (target Tick): every entry counts down by dt and is cleared at <= 0. Runs before the hit checks, as the enemy Tick runs before
+## the frame's hit queries; an entry of one frame (Merman) therefore allows a hit on the next frame.
+func tick_rehit(dt: float) -> void:
+	for e in rehit.keys():
+		if not is_instance_valid(e):
+			rehit.erase(e)
+			continue
+		var lst: Dictionary = rehit[e]
+		for k in lst.keys():
+			lst[k] -= dt
+			if lst[k] <= 0.0:
+				lst.erase(k)
+
+static func _overlaps(a: Array, b: Array) -> bool:
+	for r in a:
+		for eb in b:
+			if HitCheck.overlap(r, eb):
+				return true
+	return false
+
+## Hurt shape `bi` of enemy `e` is a guard region (region flag 0x10: Axe Knight shield while raised, Final Guard halberd squares).
+static func _is_guard(e: Object, bi: int) -> bool:
+	if e.has_method("guard_boxes"):
+		return bi < e.guard_boxes().size()
+	if e.has_method("shield_up") and e.shield_up():
+		return bi == 0
+	return false

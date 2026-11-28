@@ -1,0 +1,381 @@
+﻿# Soma takes damage from enemy contact and bone shots (docs/COMBAT.md "Enemy -> player", "Hit reaction on the player").
+# Child of Player; reads enemies from StageObjects (zone members, set.dat enemies, bones).
+# Damage = CvDamage.enemy_hits_player(enemy ATK, flags 0x40000009, Soma DEF, MND, max HP, resist 0). HP from player_default (Soma 300).
+# Invincibility (exe 0x82447eb4, host byte +0x9a0): no fixed timer; it lasts while the hurt state runs (flinch 0x1a, hop 0x1c
+# until landing) and ends once the DLL hit type obj+0x2b4 is 0 (COMBAT.md "Hurt states").
+# Hit type (host resolver 0x8244c6f8, COMBAT.md "Hit type resolution"): see resolve_hit_type(). Enemy +0x208 is NOT knockback (rumble).
+# GAPS: why an axe-knight projectile throws Soma (knock_strong is V-OBSERVED data), side rule INFERRED, state 0x1b/0x1f anims,
+# death sequence/respawn, HP/MP regen. Hit sound + spark: SePlayer/HitSpark in take_hit.
+class_name PlayerDamage extends Node2D
+signal hurt(damage)
+signal died
+signal blocked   # Impervious Mail block (resolver 0x8244bf10): no damage, no invincibility
+const FLINCH := 0.2       # state 0x1a (light flinch) duration: 0.2 s x (1 + 0.01*GetStat(0x17)), Enter 0x830a88e8 (launch dllSoma); stat 0x17 not built
+const HELD_HIT_T := 0.2   # state 0x20 Update: anim 0x32 time after a hit while held (DAT_831b22e4 in dllCharlotte, shared core)
+const POST_INV := 1.5     # MEASURED 2026-10-19: player flag clears after 12-13 frames, hits 1.3-2.4 s apart (gap source not traced, FACTS); V-OBSERVED (Xenia 2026-10-18): ~1-2 s without damage after a contact hit; value INFERRED (exe source not found)
+const FURY_TIME := 10.0   # Fury Plate DEF timer set on a hit (host +0xb68 = DAT_82103b00 = 10, counted down by dt: 0x82451aa8, CONFIRMED)
+const HIT_WINDOW := 1.6   # host +0x9a8 window (0x821ca718): the 4th hit inside it forces a knockback type
+var player: Player
+var stage: StageObjects
+var hit_type := 0         # obj+0x2b4, resolved per hit
+var hit_count := 0        # host +0x9a4
+var hit_win := 0.0        # host +0x9a8
+var fury_t := 0.0         # host +0xb68
+var roll_override := -1   # tests: fixed value for the RNG % 10000 block roll
+var spike_cd := 0.0       # rumble-list entry 0x80000000 timer (0x8224aea0): blocks the spike check, counts down only while +0x9a0 is clear
+var post_inv := 0.0       # contact post-hit invincibility (INFERRED, see POST_INV)
+var rehit_list := {}      # victim re-hit list (filter 0x8224e4e8, COMBAT.md): attacker key -> seconds; only shots with player_rehit > 0 use it; counts down only while not invincible
+
+func setup(p: Player, st: StageObjects) -> void:
+	player = p
+	stage = st
+
+func _physics_process(dt: float) -> void:
+	dt = minf(dt, Player.DT_MAX)   # measured frame time clamped to 2/59.94 (exe 0x82222c08, roadmap M1/08)
+	if player.dead:
+		return
+	player.hurt_t = maxf(player.hurt_t - dt, 0.0)
+	post_inv = maxf(post_inv - dt, 0.0)
+	fury_t = maxf(fury_t - dt, 0.0)
+	if player.hurt_t <= 0.0 and not player.knock:   # 0x824473e4: rumble update 0x8224ae48 is skipped while the invincible flag is set
+		spike_cd = maxf(spike_cd - dt, 0.0)
+		for k in rehit_list.keys():
+			rehit_list[k] -= dt
+			if rehit_list[k] <= 0.0:
+				rehit_list.erase(k)
+	if hit_count > 0:   # 0x82447650: window timer, counter reset after 1.6 s
+		hit_win += dt
+		if hit_win >= HIT_WINDOW:
+			hit_win = 0.0
+			hit_count = 0
+	# No blink: nothing in the host draws from the invincible flag +0x9a0 (its readers: 0x824473e4 rumble gate, 0x82447f28 clear,
+	# 0x8244c060 hit resolver, 0x82451e70 untouchable query; COMBAT.md "Invincibility visuals"). The hurt anim is the only visual.
+	_guard_inks()   # AL-I-11: the shield registers its region every update (0x82469d18), whatever the player's invincibility; the query is the ink's
+	if invincible():
+		return
+	var rect := player.body_rect()   # 8x39 body box, 8x15 in low posture (OPD box 0 on frames that have one)
+	_guard_query()   # SH-O1: the guard pair first (0x8244b018 / 0x8244b5c8), independent of the body query below
+	if _friendly_first(rect):   # PD-F1: another player's attack region ends this frame's body search before the enemy regions after it
+		spike_check()
+		return
+	var d := 0.0
+	var src_x := 0.0
+	var strong := false
+	var fl := 0x40000009   # enemy contact flags
+	var contact := true
+	var hit_by: Node = null
+	var def := player.defense()
+	for e in stage.all_enemies():
+		if not _in_scope(rect, e.position):   # room scope of the box search 0x823c4e00 (00_00 fix 5)
+			continue
+		var cf: int = e.contact_flags() if e.has_method("contact_flags") else 0x40000009   # an enemy whose contact box carries an ailment bit (Ectoplasm 0x2000)
+		d = e.contact_damage(rect, def, player.magic_defense(), player.max_hp, [], cf)
+		if d > 0.0:
+			src_x = e.position.x
+			if e.has_method("contact_flags"):   # re-read: an enemy with several boxes (Death 0x40001009 / 0x40000021, slam circle) reports the box that hit this frame
+				cf = e.contact_flags()
+			fl = cf
+			strong = (cf & 0x20000) != 0 and (cf & 0x80000000) == 0   # resolver 0x8244c6f8: flag 0x20000 without bit 31 = strong (knocked back), e.g. the Puppet Master's body 0x40020009
+			break
+	if d <= 0.0:
+		for b in stage.bones:
+			if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(rect, b.position):
+				if player.skill != null and b is Node and player.skill.absorbs(b):   # Charlotte's Bound Spells eat a spell shot and learn it
+					continue
+				var r = HitCheck.first(b.hit_rects(), rect)
+				if b.has_method("hits_rect"):   # exact polygon test (rotateNeedle); r stays a source point
+					r = Rect2(b.position, Vector2.ZERO) if b.hits_rect(rect) else null
+				if r != null and float(b.get("player_rehit") if "player_rehit" in b else 0.0) > 0.0:   # the filter refuses a listed attacker, else lists it (clamp: < 0 -> 0.25, > 2 -> 2.0)
+					var key: int = b.get_instance_id()
+					if rehit_list.has(key):
+						continue
+					rehit_list[key] = minf(float(b.player_rehit), 2.0)
+				if r != null:
+					d = CvDamage.enemy_hits_player(b.atk, b.flags, def, player.magic_defense(), player.max_hp, [])
+					src_x = r.get_center().x
+					strong = b.get("knock_strong") == true
+					fl = b.flags
+					contact = false
+					hit_by = b
+			if d > 0.0:
+				break
+	if d > 0.0:
+		take_hit(d, src_x, strong, fl, contact)
+		if hit_by != null and hit_by.has_method("on_player_hit"):   # an enemy shot reacts to its hit (Harpy knife bounces, Featherblade fades)
+			hit_by.on_player_hit()
+	else:
+		spike_check()
+
+## PD-F1 (M2/22 (b)10, CONFIRMED 0x8244b018 / 0x8244b258 / 0x8244bf10): the body query (mask 0x15) finds another player's attack region (weapon swing boxes, cast shots, guardian objects such as Brauner's blobs);
+## the damage path refuses it (outside Survival / possession) and sets the result byte: no message 2 and the search STOPS at that pair. The search order is per room [the body's room, its .hit2 list,
+## room 0], per room the player-side list (friendly attacks) before the enemy-side one: so a friendly overlap that ranks no later than the first enemy contact / shot overlap means no damage this frame.
+func _friendly_first(rect: Rect2) -> bool:
+	if stage == null or stage.session == null or StageSession.survival() or player.possessed_by != null:
+		return false
+	var best := 1000000
+	for p in stage.session.players:
+		if p == player or not is_instance_valid(p):
+			continue
+		var rs: Array = []
+		if p.attack != null and p.attack.attacking:
+			rs.append_array(p.attack.boxes())
+		if p.soul != null:
+			for sh in p.soul.shots:
+				if is_instance_valid(sh) and sh.has_method("hit_rects"):
+					rs.append_array(sh.hit_rects())
+		for c in p.get_children():
+			if "bats" in c:
+				for o in c.bats:
+					if is_instance_valid(o) and o.has_method("hit_rects"):
+						rs.append_array(o.hit_rects())
+		for r in rs:
+			if HitCheck.overlap(r, rect):
+				var c: Vector2 = r.get_center() if r is Rect2 else r.bounds().get_center()
+				best = mini(best, _room_rank(rect, c))
+	if best >= 1000000:
+		return false
+	return best <= _enemy_rank(rect)
+
+## Position of a region point in the search order [the body's room, its .hit2 list, room 0] (1000000 = not searched); without room data every region ranks 0.
+func _room_rank(body: Rect2, pt: Vector2) -> int:
+	if stage == null or stage.hit == null or stage.hit.hit2.is_empty():
+		return 0
+	var order: Array = stage.hit.hit_rooms(stage.hit.room_px(Vector2(int(body.get_center().x), int(body.get_center().y))))
+	var i := order.find(stage.hit.room_px(Vector2(int(pt.x), int(pt.y))))
+	return i if i >= 0 else 1000000
+
+## Rank of the first enemy contact box / harmful shot the body overlaps (the regions the loops below test); 1000000 = none.
+func _enemy_rank(rect: Rect2) -> int:
+	var best := 1000000
+	for e in stage.all_enemies():
+		if _in_scope(rect, e.position) and e.contact_damage(rect, 1.0, 1.0, 1.0, [], e.contact_flags() if e.has_method("contact_flags") else 0x40000009) > 0.0:
+			best = mini(best, _room_rank(rect, e.position))
+	for b in stage.bones:
+		if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(rect, b.position) and HitCheck.first(b.hit_rects(), rect) != null:
+			best = mini(best, _room_rank(rect, b.position))
+	return best
+
+## SH-O1 (shield.md "Pair order", CONFIRMED 0x8244b018 / 0x8244b5c8 / 0x8244b258 / 0x8244b838): while a shield guard region exists, the first enemy attack box or enemy shot (stage order,
+## at most one) touching it is consumed: no damage, no hurt state, the shot runs its guard reaction (its `on_guarded()`; a class whose exe guard slot is empty has none and passes the shield: SH-G2,
+## shield.md "Shot guard reaction"). The body query that follows is independent: an attacker over both guard and body still damages. Returns true when something was blocked.
+func _guard_query() -> bool:
+	if player.guard_shield == null or not player.guard_shield.has_method("guard_rect"):
+		return false
+	var g: Rect2 = player.guard_shield.guard_rect()
+	if g.size == Vector2.ZERO:
+		return false
+	var def := player.defense()
+	for e in stage.all_enemies():
+		if not _in_scope(g, e.position):
+			continue
+		var cf: int = e.contact_flags() if e.has_method("contact_flags") else 0x40000009
+		if e.contact_damage(g, def, player.magic_defense(), player.max_hp, [], cf) > 0.0:
+			if e.has_method("on_guarded"):
+				e.on_guarded(g)   # AL-P2-2: only the Gurkha Master's boomerang hand reacts (the base handler returns on event 2)
+			return true
+	var taken: Node = null
+	for b in stage.bones:
+		if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(g, b.position):
+			var r = HitCheck.first(b.hit_rects(), g)
+			if b.has_method("hits_rect"):
+				r = Rect2(b.position, Vector2.ZERO) if b.hits_rect(g) else null
+			if r != null:
+				taken = b
+				if b.has_method("on_guarded"):
+					var cb := Callable(b, "on_guarded")
+					if cb.get_argument_count() >= 1 and b.has_method("on_guarded_second"):
+						b.on_guarded(float(player.knock_field))   # AL-P3-2: the guard query's velocity (knock x unit(vel), else reversed)
+					else:
+						HitCheck.mark_attack(b, g.get_center(), float(player.knock_field), Vector2.ZERO, player)   # AL-I-7 (0x824a36d8 / 0x823c7010): the guard region is the attacker (centre, owner +0x18)
+						b.on_guarded()   # SH-G2: no on_player_hit fallback; a class with an empty exe slot has no on_guarded and flies on (it hurts through the body test)
+						if "guard_keeps_hit" in b and not b.dead and b.has_method("on_guarded_second"):
+							b.on_guarded_second()   # SH-G6: the bone / Yorick skull keep their hit byte: the shot's own query runs the reaction again in the same frame
+				break
+	if taken == null:
+		return false
+	# AL-P3-2 (b): the second route: every other harmful shot of the reversing classes (and the Axe) over the guard gets its own reversal
+	for b in stage.bones:
+		if b != taken and is_instance_valid(b) and b.harmful and not b.dead and b.has_method("on_guarded_second") and _in_scope(g, b.position):
+			if HitCheck.first(b.hit_rects(), g) != null:
+				b.on_guarded_second()
+	return true
+
+## AL-I-11 (0x824a36d8 guard branch): every shot with its own guard query (Brauner ink) over the guard region reacts, each on its own.
+func _guard_inks() -> void:
+	if stage == null or player.guard_shield == null or not player.guard_shield.has_method("guard_rect"):
+		return
+	var g: Rect2 = player.guard_shield.guard_rect()
+	if g.size == Vector2.ZERO:
+		return
+	for b in stage.bones:
+		if is_instance_valid(b) and b.has_method("guard_self_query") and b.guard_self_query() and _in_scope(g, b.position):
+			var r: Rect2 = b.hurt_rect()
+			if r.size != Vector2.ZERO and HitCheck.overlap(r, g):
+				HitCheck.mark_attack(b, g.get_center(), float(player.knock_field), Vector2.ZERO, player)
+				b.on_guarded()
+
+# Room scope (docs/stages/00_00.md fix 5): the player body box (query centre) only meets enemy contact / shot boxes registered in its room, the listed rooms and room 0.
+# Which side is the query is not read (INFERRED: the player body); it only matters for the one-way room pairs of 00_03. Region room = the room at the object position (INFERRED).
+func _in_scope(body: Rect2, region_pt: Vector2) -> bool:
+	return stage == null or stage.hit == null or stage.hit.scope_sees_px(body.get_center(), region_pt)
+
+# Spike tiles (0x8244bb88, CONFIRMED 2026-10-24): 8 points over the player's collision box (2 columns: left / right edge; 4 rows: top ..
+# bottom in thirds); a tile with bit 0x04 set, bit 0x08 clear, no slope bits 0xc0 and sub-type (t >> 4) & 3 of 0 or 1 hurts: resolver
+# power 10 with flags 0x10007 (+ 0x820000 for sub-type 0) -> 0x10000 = percent: 10 % of max HP; sub-type 0 then plays SE 0x33
+# (SE_HIT_SPIKE) at the player. Chapter 1 spikes are type 0x04 strips along walls / floors (STAGES.md). Skipped while untouchable.
+# Re-hit gate (CONFIRMED 2026-10-25): 0x8244bb88 also returns while the rumble list (host +0xb34) holds an active entry with key
+# 0x80000000 or 0x40000000. The resolver's rumble call 0x8224aea0(clamp(DAT_82102fdc = 1.0, 0.25, 2.0), flags 0x10007 -> bit 1 -> key
+# 0x80000000) arms it for 1.0 s; the timer only runs while +0x9a0 is clear. So standing on spikes: hit, flinch 0.2 s, then 1.0 s free
+# (the player can act), then hit again = one hit per 1.2 s (the hurt type is the normal one: flinch 0x1a on the ground, hop in the air).
+const SPIKE_REHIT := 1.0
+const SPIKE_POWER := 10.0
+const SPIKE_FLAGS := 0x10007
+const SPIKE_FLAGS_SUB0 := 0x820000
+const SE_SPIKE := 0x33
+
+static func is_spike(t: int) -> bool:
+	return t & 4 != 0 and t & 8 == 0 and t & 0xc0 == 0 and ((t >> 4) & 3) <= 1
+
+func spike_tile(r: Rect2) -> int:   # first spike tile type under the 8 sample points, else -1
+	if stage == null or stage.hit == null:
+		return -1
+	for i in 2:
+		var x := r.position.x + r.size.x * i
+		for j in 4:
+			var y := r.position.y + r.size.y / 3.0 * j
+			var t := stage.hit.type_at(int(floor(x)) >> 4, int(floor(y)) >> 4)
+			if is_spike(t):
+				return t
+	return -1
+
+func spike_check() -> bool:
+	if invincible() or player.dead or spike_cd > 0.0:
+		return false
+	var r := player.body_rect()
+	var t := spike_tile(r)
+	if t < 0:
+		return false
+	var sub0 := ((t >> 4) & 3) == 0
+	var fl := SPIKE_FLAGS | (SPIKE_FLAGS_SUB0 if sub0 else 0)
+	var d := CvDamage.enemy_hits_player(SPIKE_POWER, fl, player.defense(), player.magic_defense(), player.max_hp, [])
+	if take_hit(d, player.position.x - player.facing * 8.0, false, fl, false):
+		spike_cd = SPIKE_REHIT
+		if sub0:
+			SePlayer.play(SE_SPIKE, player.position)
+		return true
+	return false
+
+# Host resolver 0x8244c6f8: base type 1/2 from attacker side vs facing (odd = pushed away from facing); Soma on the ground keeps
+# 1/2 (flinch), in motion mode 1 (crouch, slide, hard landing) 3/4 (state 0x1b), in the air 7/8 (hop); "strong" (4th hit within 1.6 s,
+# host +0x9a4 >= 3) gives 5/6 on the ground (any mode), 9/10 in the air.
+func resolve_hit_type(src_x: float, strong := false, contact := false) -> int:
+	var in_front := (src_x - player.position.x) * player.facing > 0.0
+	var t := 1 if in_front else 2
+	if hit_count >= 3 and not contact:   # V-OBSERVED: enemy contact never knocks Soma back (no 4th-hit strong type)
+		strong = true
+	if not player.on_ground:
+		return t + (8 if strong else 6)
+	if strong:
+		return t + 4
+	return t + 2 if player.has_method("low_posture") and player.low_posture() else t   # motion mode 1 (crouch, slide, hard landing): 3 / 4
+
+# Direct damage 0x82452010(player, dmg, kind) (Succubus kiss): HP loss with the hit effect, no flinch, no invincibility test; Ancient Armor
+# (t 0x1d > 0) replaces it with max HP x stat %. Returns true when it killed. Look of the number / spark as take_hit (INFERRED).
+func drain(d: float) -> bool:
+	if d <= 0.0 or player.dead:
+		return false
+	var a := float(player.equip_stat.get(0x1d, 0))
+	if a > 0.0:
+		d = player.max_hp * a * 0.01
+	d = floorf(maxf(d, 1.0))
+	player.hp = maxf(player.hp - d, 0.0)
+	DamageNumber.spawn_player(player, int(d), DamageNumber.ROW_PLAYER)
+	if player.hp <= 0.0:
+		player.held_by = null
+		player.die(0)
+		SePlayer.voice(SePlayer.death_cue(player), player.position)
+		hurt.emit(d)
+		died.emit()
+		return true
+	hurt.emit(d)
+	return false
+
+func take_hit(d: float, src_x := 0.0, strong := false, flags := 0x40000009, contact := false) -> bool:
+	if d <= 0.0 or player.dead or invincible() or player.in_maiden:   # resolver 0x8244bf10: ignored while host +0x9a0 is set or inside an iron maiden (DLL vt+0x3b4)
+		return false
+	# Final Guard (DLL state 0x27, SO-B2-6): blocks every hit without percent damage through the same path as the block below (no damage, no invincibility)
+	if not flags & CvDamage.FLAG_PERCENT and player.skill != null and player.skill.has_method("blocks_hits") and player.skill.blocks_hits():
+		blocked.emit()
+		return false
+	# Block (0x8244bf10): only blockable hits (not percent damage 0x10000), after the invincibility test, before any damage
+	if not flags & CvDamage.FLAG_PERCENT and player.block_threshold() > 0:
+		var roll := roll_override if roll_override >= 0 else randi() % 10000
+		if roll < player.block_threshold():
+			blocked.emit()
+			return false
+	if not flags & CvDamage.FLAG_PERCENT:   # end of 0x82452198 (not for percent hits): Feather Gear (t 0x1b < 0) x(1 + v/100), then minimum 1
+		d = maxf(d * player.damage_taken_mult() * (1.0 - guard_factor()), 1.0)   # the skill's guard factor (Jonathan's Guard) is cut in the same function
+	# 0x8244bf10 after 0x82452198: Ancient Armor replaces the damage, Berserker Mail scales it, Fury Plate arms its DEF timer, minimum 1
+	if player.equip_stat.get(0x1d, 0) > 0:
+		d = player.ancient_damage()
+	d *= player.berserker_taken_mult()
+	if player.equip_stat.get(0x22, 0) > 0:
+		fury_t = FURY_TIME
+	d = floorf(maxf(d, 1.0))   # HP -= (int)damage (0x8244bf10)
+	# Feather Gear (any v != 0, t 0x1b) sets the strong-hit flag S (0x8244c6f8, COMBAT.md "Hit type resolution")
+	hit_type = resolve_hit_type(src_x, strong or player.equip_stat.has(0x1b), contact)
+	# 0x8244c88c: count < 3 -> (start window at 0 on the first) count += 1; count >= 3 -> strong, count stays 3 until the window ends.
+	# Exe reading (hit manager 0x823c5098 re-tests every overlap each frame) found no cooldown, but V-OBSERVED in Xenia: after a
+	# contact hit ~1-2 s pass before the next damage. Source not found (bounded search); POST_INV 1.5 s INFERRED.
+	if hit_count == 0:
+		hit_win = 0.0
+	if hit_count < 3:
+		hit_count += 1
+	# 0x8244bf10 -> 0x8244dca0 per landed attack flag 0x4000 / 0x2000 / 0x8000 (poison, curse, stone; docs/PLAYER_AILMENTS.md). The stone overrides the hit type
+	# (0xb / 0xc -> state 0x1e) and so replaces the flinch. Applied only to a survivor (the exe applies first; a dead player's ailments do not matter).
+	var stoned: bool = player.ailments != null and player.hp - d > 0.0 and player.ailments.on_hit(flags, src_x - player.position.x)
+	player.hp = maxf(player.hp - d, 0.0)
+	if player.hurt_coins > 0:
+		Pickup.spawn_hurt_coins(player.get_parent(), player, player.hurt_coins, player.body_rect().get_center())   # 0x82452df0 after every hurt (SO-P4 Mimic)
+	if contact:
+		post_inv = POST_INV
+	# 0x8244bf10 -> hit effect 0x82228d38(pos, attack flags, 0, 0): same element spark + SE_HIT_* as on enemies (ENEMY_AI.md)
+	SePlayer.play_cue(SePlayer.hit_cue(flags), player.body_rect().get_center())
+	HitSpark.spawn(player.get_parent(), player.body_rect().get_center(), flags)   # position INFERRED (body centre)
+	DamageNumber.spawn_player(player, int(d), DamageNumber.ROW_PLAYER)   # red (V-OBSERVED); position INFERRED
+	if player.hp <= 0.0:   # 0x830ab1b0 tests P+0x134 (dead) before the hit type: state 0x1f, no flinch / knockback / hurt voice
+		player.die(hit_type)
+		SePlayer.voice(SePlayer.death_cue(player), player.position)   # 0x1f Enter: voice variant 0xb / 0xc (random bit) -> VX_SOM_OUT1/2 (cue map INFERRED)
+		hurt.emit(d)
+		died.emit()
+		return true
+	if player.held_by != null:   # held, state 0x20 Update: a hit type other than 0 / 0xd only plays anim 0x32 for 0.2 s; no flinch, no knockback
+		if hit_type != 0 and hit_type != 0xd:
+			player.held_hit_t = HELD_HIT_T
+		hurt.emit(d)
+		return true
+	if stoned:
+		hurt.emit(d)
+		return true
+	var guarded := guard_factor() > 0.0 and not player.skill.flinches(hit_type)
+	if not guarded:
+		SePlayer.voice(SePlayer.hurt_variant(hit_type), player.position, player)   # Enter 0x830a87e8 / 0x830a8938: voice variant 7/8/9 (types 1..4), 10 (5..10)
+	if guarded:   # Guard (dllJonathan 0x8313bd08): no hurt state; the guard Update pushes him for hit types 5 / 6 / 9 / 10 (guard.md)
+		player.skill.on_guarded_hit(hit_type)
+		post_inv = POST_INV   # no hurt state runs, so nothing else would stop the same contact from hitting every frame (INFERRED)
+	elif hit_type >= 5 and hit_type <= 10:
+		player.knockback(hit_type)   # state 0x1c (ground strong) / 0x1f (air)
+	else:
+		# state 0x1a (anim 0x32 for type 1, else 0x36); types 3 / 4 = state 0x1b (anim 0x37, low posture, ends crouched)
+		player.hurt_low = hit_type == 3 or hit_type == 4
+		player.hurt_anim = Player.A_HURT_T1 if hit_type == 1 else (Player.A_HURT_LOW if player.hurt_low else Player.A_HURT)
+		player.hurt_t = FLINCH
+	hurt.emit(d)
+	return true
+
+## Share of the damage the player's skill absorbs right now (Guard 0.5), 0 without a skill.
+func guard_factor() -> float:
+	return player.skill.damage_factor() if player.skill != null else 0.0
+
+func invincible() -> bool:   # host +0x9a0: set by the hit resolver 0x8244c694, cleared at 0x82447fac
+	return player.hurt_t > 0.0 or player.knock or post_inv > 0.0 or player.body_hidden or (player.skill != null and player.skill.invulnerable())   # skill: Alucard Mist (INFERRED)

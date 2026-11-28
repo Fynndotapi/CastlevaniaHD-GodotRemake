@@ -1,0 +1,185 @@
+# Root scene switcher (exe 0x8247f3d8, factory 0x8247f528): 1 title (logos, PRESS START), 2 main menu, 3 solo lobby + stage.
+# (4 = online, M5.) Solo Exit Game returns to scene 1 (title, whose load job reads the last save back). Exit Game on the main menu
+# quits to the desktop (DECISIONS.md). `go(name)` swaps the one active scene; `--stage <id>` / `--selftest` boot straight into the stage.
+# Stage = main/main.tscn (Main). The Loading page shows while the stage is built.
+class_name SceneFlow extends Node
+signal scene_changed(name: String)
+const MAIN_SCENE := "res://main/main.tscn"
+var current_name := ""
+var current: Node = null
+var stage: Node = null
+var quit_requested := false
+var net: NetSession = null   # the online session: lives from Create a Team / Join by IP until the team is left (online_lobby, loading, stage keep it)
+const ONLINE_KEEP := ["online_lobby", "loading", "stage"]
+
+func _ready() -> void:
+	GameInput.setup()
+	MenuInput.setup()
+	ButtonPrompts.load_settings()   # manual layout override (M3/15)
+	add_child(ButtonPrompts.Watcher.new())   # the last device used picks the Auto layout
+	var a := OS.get_cmdline_user_args()
+	if "--selftest" in a or "--stage" in a:
+		go("stage")
+	else:
+		go("title")   # logos disabled for now (V, 2026-10-24); re-enable with go("logos")
+
+func go(scene: String, args := {}) -> void:
+	GameInput.menu_mode = 0
+	if net != null and not (scene in ONLINE_KEEP):
+		drop_net(bool(args.get("graceful", false)))
+	if current:
+		current.queue_free()
+		current = null
+	if stage:
+		stage.queue_free()
+		stage = null
+	current_name = scene
+	match scene:
+		"logos":
+			var l := LogoScene.new()
+			l.finished.connect(func(): go("title"))
+			current = l
+		"title":
+			var t := TitleScreen.new()
+			t.started.connect(func(): go("main_menu", {"fade_in": true}))   # the main menu fades in over 0.5 s from the title's black
+			current = t
+		"main_menu":
+			var m := MainMenu.new()
+			m.fade_in = bool(args.get("fade_in", false))
+			m.from = str(args.get("from", ""))   # start row = the page we came from (MN-main-menu-3)
+			m.to_title.connect(func(): go("title"))
+			m.single_player.connect(func(): go("lobby"))
+			m.online_play.connect(func(): go("online"))
+			m.exit_game.connect(quit_game)
+			current = m
+		"online":
+			current = _online_menu(args)
+		"online_lobby":
+			var ls := LobbyScreen.create(net, str(args.get("invite", "")))
+			ls.start_game.connect(func(): go("loading"))
+			ls.team_left.connect(_team_left)
+			current = ls
+		"lobby":
+			var s := SoloLobby.new()
+			s.start_game.connect(func(): go("loading"))
+			s.to_main_menu.connect(func(): go("main_menu", {"from": "lobby"}))
+			current = s
+		"loading":
+			var lp := LoadingPage.new()
+			lp.hard = net.stage_hard() if net != null else SaveData.sel_hard   # as main.gd builds the stage
+			current = lp
+			add_child(current)
+			scene_changed.emit(scene)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			if current_name == "loading":
+				go("stage")
+			return
+		"stage":
+			stage = load(MAIN_SCENE).instantiate()
+			add_child(stage)
+	if current:
+		add_child(current)
+	scene_changed.emit(scene)
+
+# Back to the title from a stage (pause Exit Game, M3/04): the title flow reloads the last save after PRESS START.
+func to_title() -> void:
+	go("title")
+
+func quit_game() -> void:
+	quit_requested = true
+	get_tree().quit()
+
+# ---- online (M5/20-23): Online Play -> Co-op Mode -> Create a Team / Join by IP -> the lobby -> the stage -> back to the lobby
+func _online_menu(args: Dictionary) -> OnlineMenu:
+	var m := OnlineMenu.new()
+	m.page = int(args.get("page", OnlineMenu.Page.ONLINE)) as OnlineMenu.Page
+	m.to_main_menu.connect(func(): go("main_menu", {"from": "online"}))
+	m.host_requested.connect(_online_host.bind(m))
+	m.join_requested.connect(_online_join.bind(m))
+	m.join_code_requested.connect(_online_by_code.bind(m))      # internet play (NET_SERVER.md, M5/32)
+	m.join_online_requested.connect(_online_by_id.bind(m))
+	m.quick_requested.connect(_online_quick.bind(m))
+	m.join_cancelled.connect(drop_net.bind(false))
+	if args.has("notice"):
+		m.ready.connect(m.show_notice.bind(str(args.notice)), CONNECT_ONE_SHOT)
+	return m
+
+func _online_host(settings: Dictionary, m: OnlineMenu) -> void:
+	var n := _new_net()
+	if n.host_lobby(settings, int(settings.port)) != OK:
+		n.queue_free()
+		m.show_notice("Unable to create the team.")   # ours: the port is in use / cannot be opened (INFERRED text)
+		return
+	net = n
+	go("online_lobby")
+
+func _online_join(ip: String, port: int, m: OnlineMenu) -> void:
+	var n := _new_net()
+	if n.join_lobby(ip, port) != OK:
+		n.queue_free()
+		m.show_notice(NetSession.reason_text("unreachable"))
+		return
+	net = n
+	m.set_busy("Searching for the team...")
+	n.refused.connect(_join_refused.bind(m), CONNECT_ONE_SHOT)
+	n.roster_changed.connect(_join_welcomed.bind(n, m, ip, port))
+
+# Internet play: the session resolves the host through the rendezvous server (hole punch -> relay); the screens are the same as for a direct join.
+func _online_wait(n: NetSession, m: OnlineMenu, text: String) -> void:
+	net = n
+	m.set_busy(text)
+	n.refused.connect(_join_refused.bind(m), CONNECT_ONE_SHOT)
+	n.roster_changed.connect(_join_welcomed.bind(n, m, "", 0))
+
+func _online_by_code(code: String, m: OnlineMenu) -> void:
+	var n := _new_net()
+	_online_wait(n, m, "Searching for the team...")
+	n.join_code(code)
+
+func _online_by_id(lobby_id: String, m: OnlineMenu) -> void:
+	var n := _new_net()
+	_online_wait(n, m, "Connecting to the team...")
+	n.join_online(lobby_id)
+
+func _online_quick(settings: Dictionary, m: OnlineMenu) -> void:
+	var n := _new_net()
+	_online_wait(n, m, "Searching for a team...")
+	n.quick_done.connect(func(hosting: bool) -> void:
+		if hosting and is_instance_valid(m) and current == m:
+			go("online_lobby"))   # nobody to join: this console created a public team and waits for members
+	n.quick_match(settings, int(settings.port))
+
+func _join_refused(reason: String, m: OnlineMenu) -> void:
+	drop_net(false)
+	if is_instance_valid(m):
+		m.show_notice(NetSession.reason_text(reason))
+
+func _join_welcomed(n: NetSession, m: OnlineMenu, ip: String, port: int) -> void:
+	if is_instance_valid(m) and n.in_team and current == m:
+		go("online_lobby", {"invite": "%s:%d" % [ip, port] if ip != "" else "Internet play"})
+
+func _team_left(kind: String) -> void:   # host disband -> Create a Team; client leave / team lost -> Co-op Mode (Match Setup) (exe 0xe / 0xf)
+	match kind:
+		"host": go("online", {"page": OnlineMenu.Page.CREATE, "graceful": true})
+		"client": go("online", {"page": OnlineMenu.Page.MATCH, "graceful": true})
+		_: go("online", {"page": OnlineMenu.Page.MATCH})
+
+func _new_net() -> NetSession:
+	var n := NetSession.new()
+	n.name = "NetSession"
+	add_child(n)
+	OnlineConfig.configure(n)
+	return n
+
+# Drops the online session: now, or (graceful) after the DISBAND / LEAVE message had time to leave (NetSession closes itself 0.25 s later).
+func drop_net(graceful := false) -> void:
+	if net == null:
+		return
+	var n := net
+	net = null
+	if graceful:
+		get_tree().create_timer(0.6).timeout.connect(n.queue_free)
+	else:
+		n.shutdown()
+		n.queue_free()

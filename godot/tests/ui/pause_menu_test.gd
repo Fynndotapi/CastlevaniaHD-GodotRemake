@@ -1,0 +1,157 @@
+# Headless test: godot --headless --path godot --script res://tests/ui/pause_menu_test.gd
+# Pause menu layout (exe 1080p x 2/3), open / close slide at 12 / s, Start / B / Resume close, pen anims, row sounds and popups
+# (docs/menus/pause.md, MN-pause-1..3).
+extends SceneTree
+var fails := 0
+var exited := 0
+
+func _init() -> void:
+	GameInput.setup()
+	MenuInput.setup()
+	var root_n := Node2D.new()
+	root.add_child(root_n)
+	await process_frame
+	var sm := StageMenu.new()
+	root_n.add_child(sm)
+	sm.setup(Node2D.new(), Hud.new())
+	var pm := sm.open_pause()
+	_eq("opens: p 0, opening, mode 1", [pm.p, pm.state, GameInput.menu_mode], [0.0, PauseMenu.State.OPENING, 1])
+	_eq("no input while opening", pm.list.active, false)
+	for i in 4:
+		pm.advance(1.0 / 60.0)
+	_eq("4 frames: not open yet", [pm.is_open(), pm.p < 1.0], [false, true])
+	pm.advance(1.0 / 60.0)
+	_eq("5 frames at 60 fps: fully open (1/12 s)", [pm.is_open(), pm.p, pm.list.active], [true, 1.0, true])
+	# layout at p = 1 (720p)
+	_near("panel rect", [pm.panel.position, pm.panel.size], [Vector2(384, 210.67), Vector2(512, 298.66)], 0.02)
+	_eq("panel colour black alpha 192", pm.panel.color, Color(0, 0, 0, 192.0 / 255.0))
+	_near("corners", [pm.corner_ul.position, pm.corner_dr.position], [Vector2(384, 210.67), Vector2(896, 509.33)], 0.02)
+	_eq("corner anims", [str(pm.corner_ul.animation), str(pm.corner_dr.animation)], ["a000", "a002"])
+	_near("row 0 / 5 text bottoms", [PauseMenu.row_baseline(0, 1.0), PauseMenu.row_baseline(5, 1.0)], [274.67, 434.67], 0.01)
+	_eq("row x", PauseMenu.ROW_X, 426.67)
+	_near("row px 20.27", PauseMenu.ROW_PX, 20.27, 0.01)
+	_near("pen y row 0 / 5", [PauseMenu.pen_y(0, 1.0), PauseMenu.pen_y(5, 1.0)], [264.0, 424.0], 0.01)
+	_near("pen position", pm.pen.position, Vector2(426.67, 264.0), 0.01)
+	_near("legend baseline / glyph centre", [PauseMenu.legend_baseline(1.0), PauseMenu.glyph_center_y(1.0)], [477.33, 469.33], 0.01)
+	_near("legend x", [PauseMenu.GLYPH_A.x, PauseMenu.GLYPH_B.x, PauseMenu.LEGEND_X[0], PauseMenu.LEGEND_X[1]], [506.67, 677.33, 522.67, 693.33], 0.001)
+	_eq("six rows", pm.list.rows.map(func(r): return r.text), ["Resume Game", "Help & Options", "Achievements", "Leaderboards", "Download Content", "Exit Game"])
+	# p scales the offsets from the screen centre
+	_near("half height / row 0 at p 0.5", [PauseMenu.half_h(0.5), PauseMenu.row_baseline(0, 0.5)], [74.665, 360.0 - 42.665], 0.01)
+	_eq("pen hides while the half height <= 21.33", [PauseMenu.half_h(0.14) > PauseMenu.PEN_HIDE, PauseMenu.half_h(0.15) > PauseMenu.PEN_HIDE], [false, true])
+	# pen anim per row
+	_eq("pen anim row 0", str(pm.pen.animation), "a004")
+	pm.list.move(1)
+	_eq("row 1 still pen1", str(pm.pen.animation), "a004")
+	pm.list.move(1)
+	_eq("row 2 pen2", str(pm.pen.animation), "a005")
+	pm.list.move(-1)
+	_eq("row 1 pen1 again", str(pm.pen.animation), "a004")
+	pm.list.move(-1)
+	pm.list.move(-1)   # wraps to row 5
+	_eq("wrap to row 5", [pm.list.index, str(pm.pen.animation)], [5, "a005"])
+	pm.list.index = 0
+	# rows: sounds + popups
+	SePlayer.played.clear()
+	pm.list.index = 2
+	pm.list.confirm()
+	_eq("Achievements: SE kind 3 only, pen -> anim 6", [SePlayer.played, str(pm.pen.animation), sm.pen_broken], [["SE_SYS_NG"], "a006", true])
+	_eq("still open", [is_instance_valid(pm), GameInput.menu_mode], [true, 1])
+	SePlayer.played.clear()
+	pm.list.index = 3
+	pm.list.confirm()
+	_eq("Leaderboards: sign-in box, no row SE", [pm.popup != null, pm.popup.message, pm.popup.ok_only, SePlayer.played], [true, "You must sign in to Xbox LIVE\nto choose this mode.", true, ["SE_SYS_POPUP"]])
+	pm.popup.list.confirmed.emit(0)
+	await process_frame
+	_eq("after the box the list is active again", [pm.popup, pm.list.active], [null, true])
+	SePlayer.played.clear()
+	pm.list.index = 4
+	pm.list.confirm()
+	_eq("Download Content: box + SE kind 3", [pm.popup != null, pm.popup.message, SePlayer.played], [true, "You must sign in to Xbox LIVE\nto choose this mode.", ["SE_SYS_NG", "SE_SYS_POPUP"]])
+	pm.popup.list.cancelled.emit()
+	await process_frame
+	SePlayer.played.clear()
+	pm.list.index = 1
+	pm.list.confirm()
+	_eq("Help & Options (no in-stage page yet): SE kind 3", [SePlayer.played, is_instance_valid(pm)], [["SE_SYS_NG"], true])
+	# Resume: SE kind 0, menu mode 0 on the close frame, then the 1/12 s slide
+	SePlayer.played.clear()
+	pm.list.index = 0
+	pm.list.confirm()
+	_eq("Resume: SE kind 0, mode 0 at once, closing", [SePlayer.played, GameInput.menu_mode, pm.state], [["SE_SYS_CANSEL"], 0, PauseMenu.State.CLOSING])
+	pm.advance(1.0 / 60.0)
+	_near("closing p after 1 frame", pm.p, 0.8, 0.001)
+	_eq("no input while closing", pm.list.active, false)
+	for i in 5:
+		pm.advance(1.0 / 60.0)
+	await process_frame
+	_eq("gone after 5 frames", is_instance_valid(pm), false)
+	# Start closes from any row; the pen stays on anim 6 in the next pause of the same stage
+	pm = sm.open_pause()
+	_eq("pen_broken is carried over", str(pm.pen.animation), "a006")
+	for i in 5:
+		pm.advance(1.0 / 60.0)
+	pm.list.index = 3
+	SePlayer.played.clear()
+	var ev := InputEventAction.new()
+	ev.action = "pause"
+	ev.pressed = true
+	pm._unhandled_input(ev)
+	_eq("Start closes: SE kind 0, mode 0", [SePlayer.played, GameInput.menu_mode, pm.state], [["SE_SYS_CANSEL"], 0, PauseMenu.State.CLOSING])
+	pm.queue_free()
+	await process_frame
+	# B closes
+	pm = sm.open_pause()
+	for i in 5:
+		pm.advance(1.0 / 60.0)
+	SePlayer.played.clear()
+	pm.list.handle("menu_cancel")
+	_eq("B closes: SE kind 0, mode 0", [SePlayer.played, GameInput.menu_mode, pm.state], [["SE_SYS_CANSEL"], 0, PauseMenu.State.CLOSING])
+	pm.queue_free()
+	await process_frame
+	# the stage result closes the pause by itself
+	pm = sm.open_pause()
+	for i in 5:
+		pm.advance(1.0 / 60.0)
+	sm.stage_ended()
+	_eq("stage end closes the pause", [pm.state, GameInput.menu_mode], [PauseMenu.State.CLOSING, 0])
+	pm.queue_free()
+	await process_frame
+	# Exit Game: popup, No stays, Yes exits
+	sm.exit_requested.connect(func(): exited += 1)
+	pm = sm.open_pause()
+	for i in 5:
+		pm.advance(1.0 / 60.0)
+	pm.list.index = 5
+	pm.list.confirm()
+	_eq("exit asks first", [pm.popup != null, pm.popup.message], [true, "Any unsaved data will be lost. Are you sure?"])
+	pm.popup.list.confirmed.emit(1)
+	await process_frame
+	_eq("No: stays open, no exit", [exited, pm.state, GameInput.menu_mode], [0, PauseMenu.State.OPEN, 1])
+	pm.list.confirm()
+	pm.popup.list.confirmed.emit(0)
+	_eq("Yes: exit requested", exited, 1)
+	pm.queue_free()
+	await process_frame
+	print("pause_menu_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
+	quit(fails)
+
+func _near(name: String, got, want, tol: float) -> void:
+	var ok := true
+	if got is Array:
+		for i in got.size():
+			ok = ok and _close(got[i], want[i], tol)
+	else:
+		ok = _close(got, want, tol)
+	if not ok:
+		fails += 1
+		print("FAIL ", name, ": got ", got, " want ", want)
+
+func _close(a, b, tol: float) -> bool:
+	if a is Vector2:
+		return a.distance_to(b) <= tol
+	return absf(a - b) <= tol
+
+func _eq(name: String, got, want) -> void:
+	if got != want:
+		fails += 1
+		print("FAIL ", name, ": got ", got, " want ", want)
