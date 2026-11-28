@@ -88,7 +88,7 @@ func _init() -> void:
 	m.list.handle("menu_down")
 	m.list.handle("menu_ok")
 	_eq("Join without an address: the OK popup, no request", [joins.size(), m.popup != null], [0, true])
-	m.popup.press("menu_ok", true)
+	m.popup.press("menu_cancel", true)   # notices: B Back (type 3)
 	await process_frame
 	_eq("popup closed", m.popup, null)
 	m.list.index = 0
@@ -176,7 +176,7 @@ func _init() -> void:
 	m.list.index = 1
 	m.list.handle("menu_ok")
 	_eq("Join without a code: notice, no request", [codes.size(), m.popup != null], [0, true])
-	m.popup.press("menu_ok", true)
+	m.popup.press("menu_cancel", true)   # notices: B Back (type 3)
 	await process_frame
 	m.list.index = 0
 	m.list.handle("menu_ok")
@@ -238,7 +238,7 @@ func _init() -> void:
 		m._on_confirm(web_rows[id])
 		_eq("web build, WebRTC off: " + id + " shows the notice", [m.popup != null, m.page], [true, OnlineMenu.Page.MATCH])
 		if m.popup != null:
-			m.popup.press("menu_ok", true)
+			m.popup.press("menu_cancel", true)   # notices: B Back (type 3)
 	OnlineConfig.webrtc = true   # switched on (needs the extension in this desktop test, as the browser has it built in)
 	m._on_confirm(web_rows["custom"])
 	_eq("web build: Custom Match opens its page", [m.popup == null, m.page], [true, OnlineMenu.Page.CUSTOM])

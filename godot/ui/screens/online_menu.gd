@@ -467,7 +467,7 @@ func set_busy(text: String) -> void:   # the join is pending
 
 func show_notice(text: String) -> void:   # parchment OK popup (the lobby popups of the exe; err_card0 look: MenuPopup)
 	set_busy("")
-	popup = MenuPopup.ask(root, text, list, true, LobbyPopup.TYPE_A)   # type per notice unread: A / OK INFERRED
+	popup = MenuPopup.ask(root, text, list, true, LobbyPopup.TYPE_BACK)   # every lobby notice of the exe is type 3 (B Back): 16/70, reasons, 16/97, 16/288
 	popup.answered.connect(func(_yes: bool) -> void: popup = null)
 
 func _on_back() -> void:

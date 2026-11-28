@@ -47,7 +47,7 @@ func _screen(n: NetSession, invite := "") -> LobbyScreen:
 	return s
 
 func _ok(p: MenuPopup) -> void:
-	p.press("menu_ok", true)
+	p.press("menu_cancel" if p.lobby_type == LobbyPopup.TYPE_BACK else "menu_ok", true)
 
 func _init() -> void:
 	SaveData.debug_open_all = true
