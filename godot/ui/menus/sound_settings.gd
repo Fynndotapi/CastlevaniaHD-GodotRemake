@@ -161,6 +161,7 @@ func _leave() -> void:   # 0x823f2b78 commit, then the save message when changed
 	if c and not in_stage:
 		await SaveMessage.save(self)
 	closed.emit(c)
+	queue_free()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if _leaving or not list.active:

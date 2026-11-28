@@ -557,6 +557,8 @@ func _on_confirm(i: int) -> void:
 				_open_martial_arts()
 			elif id == "controller":
 				_open_controller_settings()
+			elif id == "sound":
+				_open_sound_settings()
 			elif open_page.get_connections().is_empty():
 				MenuList.sfx(MenuList.SE_NG)   # screen not built yet (M3/06, M3/08)
 			else:
@@ -595,6 +597,16 @@ func _open_martial_arts() -> void:
 # Controller Settings (page 0x17, M3/17): a MenuFrame on top; Done closes it and returns to this list (it saves itself, never in a stage).
 func _open_controller_settings() -> void:
 	var c := ControllerSettings.create(save, in_stage)
+	list.set_active(false)
+	c.closed.connect(func(_changed):
+		compendium = null
+		list.set_active(true))
+	compendium = c
+	add_child(c)
+
+# Sound Settings (page 0x15): a MenuFrame on top; Done / B closes it (it saves itself when changed, never in a stage).
+func _open_sound_settings() -> void:
+	var c := SoundSettings.create(save, in_stage)
 	list.set_active(false)
 	c.closed.connect(func(_changed):
 		compendium = null
