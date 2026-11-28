@@ -212,3 +212,35 @@ func _fade() -> void:
 	root.add_child(f)
 	_eq("a fresh book starts with the wall at alpha 0", f.wall.modulate.a, 0.0)
 	f.queue_free()
+	await process_frame
+	await process_frame
+	await process_frame
+	# book close (state 6, 0x824176f4): pages zoom from the spine top toward the top centre and fade, 0.25 s, then the overlay frees itself
+	var p0 := MenuFrame.close_pose(0.0)
+	var p1 := MenuFrame.close_pose(0.125)
+	var p2 := MenuFrame.close_pose(0.3)
+	_eq("close pose t 0: spine top, scale 1, alpha 1", [p0[0], p0[1], p0[2]], [Vector2(778.67, 96), 1.0, 1.0])
+	_eq("close pose t 0.125: halfway", [p1[0], p1[1], p1[2]], [Vector2(709.33, 48), 1.0 + 2.0 / 11.0, 0.5])
+	_eq("close pose t >= 0.25: top centre, scale 15/11, alpha 0", [p2[0], p2[1], p2[2]], [Vector2(640, 0), 15.0 / 11.0, 0.0])
+	var closes := func() -> Array: return root.get_children().filter(func(c): return c is MenuFrame.BookClose)
+	_eq("the last page left: a close overlay (earlier pages of this test may add one each)", closes.call().size() >= 1, true)
+	var a := MenuFrame.new()
+	root.add_child(a)
+	await process_frame
+	var b := MenuFrame.new()
+	root.add_child(b)
+	await process_frame
+	b.queue_free()
+	await process_frame
+	await process_frame
+	await create_timer(0.3).timeout
+	_eq("a page over another leaves: no close; the earlier overlay is gone after 0.25 s", closes.call().size(), 0)
+	a.queue_free()
+	await process_frame
+	await process_frame
+	_eq("then the last one leaves: close overlay", closes.call().size(), 1)
+	var c: Node = closes.call()[0] if closes.call().size() > 0 else null
+	if c != null:
+		_eq("overlay wall fading (alpha < 1)", c.wall_rect.modulate.a < 1.0 or c.wall_tex == null, true)
+	await create_timer(0.3).timeout
+	_eq("overlay freed after the close", closes.call().size(), 0)

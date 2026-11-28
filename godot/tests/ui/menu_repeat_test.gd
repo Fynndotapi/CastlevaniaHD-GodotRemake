@@ -101,5 +101,7 @@ func _init() -> void:
 	_eq("a fresh press wraps", list.index, 0)
 	list.queue_free()
 	await process_frame
+	MenuInput.pressed_of = Callable()   # a static lambda bound to this script crashes Godot at quit (exit 139)
+	MenuInput.reset_repeat()
 	print("menu_repeat_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

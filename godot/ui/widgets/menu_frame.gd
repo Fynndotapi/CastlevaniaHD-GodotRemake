@@ -23,9 +23,16 @@ var hint_label := Label.new()
 const HINT_SCALE := Vector2(0.8333, 0.9333)
 const HINT_BOTTOM := [58.0, 68.0]
 const HINT_PITCH := 40.0   # unscaled line pitch (37.33 px on screen)
-# Book background fade (0x82417bb0, book state 4 / 5 / 6 = opening / open / closing, INFERRED): wallTest2 alpha = 255 x clamp(4 tau, 0, 1), tau = time since the open (4),
-# 0.25 (5), 0.25 - time since the close (6): a 0.25 s fade
+# Book background fade (0x82417bb0 from the book draw 0x82417850; book state +0x394, CONFIRMED 2026-11-28 from the update 0x824172f8: 3 closed, 4 opening,
+# 5 open, 6 closing): wallTest2 alpha = 255 x clamp(4 tau, 0, 1), tau = time since the open (4), 0.25 (5), 0.25 - time since the close (6): a 0.25 s fade
 const WALL_FADE := 0.25
+# Book close (state 6, 0x824176f4, CONFIRMED): entered from state 5 when the page asks for page 1 (0x82417a60 returns 0), on the close flag +0x396 or when
+# the owner player's vt+0x9c says so; for 0.25 s each page is placed at (1168 - 208 f, 144 - 144 f) (1080p; at rest the spine top (1168, 144)) with
+# scale 1 + f x 4 / 11 and alpha 255 (1 - f), f = clamp(4 tau, 0, 1), while the wall fades out; then 0x82417208 (pad repeat back to 20 ms) and
+# state 2 -> 3. Opening (state 4) only fades the wall in; 0x82416fc8 (repeat 100 ms) runs when it ends.
+const CLOSE_FROM := Vector2(1168, 144) / 1.5
+const CLOSE_TO := Vector2(960, 0) / 1.5
+const CLOSE_GROW := 4.0 / 11.0   # 0x821e01f8
 var wall: TextureRect = null
 var _wall_tween: Tween = null
 var _hint_seen := ""
@@ -144,7 +151,10 @@ func _leave_book() -> void:
 		if is_instance_valid(_stack[i]):
 			below = _stack[i]
 			break
-	if below == null or below.is_queued_for_deletion():
+	if below == null:
+		_close_book()
+		return
+	if below.is_queued_for_deletion():
 		return
 	below._linked_from = false
 	below.book.open(below.vp.get_texture(), book.snapshot(_grab()), true)
@@ -240,6 +250,58 @@ func set_page_pictures(left_name: String, right_name: String, right_at := PIC_R)
 static func wall_alpha(state: int, t: float) -> float:   # 0..1 of the exe's 0..255; t = the state's time
 	var tau := t if state == 4 else (WALL_FADE if state == 5 else WALL_FADE - t)
 	return clampf(4.0 * tau, 0.0, 1.0)
+
+# pages' anchor (720p), scale and alpha at time t of the close
+static func close_pose(t: float) -> Array:
+	var f := clampf(4.0 * t, 0.0, 1.0)
+	return [CLOSE_FROM.lerp(CLOSE_TO, f), 1.0 + CLOSE_GROW * f, 1.0 - f]
+
+# the last page leaves: the book closes over whatever is below (the stage, the title) with the page's last picture
+func _close_book() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var fx := BookClose.new()
+	fx.layer = layer
+	fx.wall_tex = wall.texture if wall != null else null
+	fx.page_tex = _grab()
+	tree.root.add_child.call_deferred(fx)
+
+class BookClose extends CanvasLayer:
+	var t := 0.0
+	var wall_tex: Texture2D = null
+	var page_tex: Texture2D = null
+	var wall_rect := TextureRect.new()
+	var pages := Node2D.new()
+	func _init() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+	func _ready() -> void:
+		if wall_tex != null:
+			wall_rect.texture = wall_tex
+			wall_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			wall_rect.size = Vector2(1280, 720)
+			wall_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(wall_rect)
+		if page_tex != null:
+			var s := Sprite2D.new()
+			s.texture = page_tex
+			s.centered = false
+			s.position = -MenuFrame.CLOSE_FROM
+			pages.add_child(s)
+		add_child(pages)
+		_pose()
+	func _pose() -> void:
+		var p := MenuFrame.close_pose(t)
+		pages.position = p[0]
+		pages.scale = Vector2.ONE * p[1]
+		pages.modulate.a = p[2]
+		wall_rect.modulate.a = MenuFrame.wall_alpha(6, t)
+	func _process(dt: float) -> void:
+		t += dt
+		if t >= MenuFrame.WALL_FADE:
+			queue_free()
+			return
+		_pose()
 
 # fade the wall in (opening) or out (closing) over 0.25 s
 func wall_fade(opening: bool) -> void:
