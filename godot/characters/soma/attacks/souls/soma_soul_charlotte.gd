@@ -60,11 +60,6 @@ static func tag(n: Node, li: int) -> void:
 	n.set_meta("hit_flags", r[1])
 	n.set_meta("knock_speed", r[2])
 
-## The point the object is created at (x mirrored by facing), for tests and renders.
-static func spawn_point(li: int, facing: int, cast_point: Vector2) -> Vector2:
-	var o: Vector2 = ROWS[li][0]
-	return cast_point + Vector2(o.x * (-1.0 if facing < 0 else 1.0), o.y)
-
 # cast point handed to a maker that adds `class_off` itself so the object ends at the soul offset
 static func _adj(li: int, facing: int, cast_point: Vector2, class_off: Vector2) -> Vector2:
 	var o: Vector2 = ROWS[li][0]

@@ -519,13 +519,6 @@ func art_stop() -> void:
 	art_mode = 0
 	spr.visible = false
 
-## Same object, new mode (row 4: mode 1 -> 2 with the looping spin at 0.3 s).
-func art_set_mode(mode: int, speed: float, loop: bool) -> void:
-	art_mode = mode
-	art_speed = speed
-	art_loop = loop
-	art_tick = 0.0
-
 func _art_step(dt: float) -> void:
 	if art_mode == 0 or attacking:
 		return

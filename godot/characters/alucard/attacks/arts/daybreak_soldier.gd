@@ -39,10 +39,6 @@ var _phase_t := 0.0
 var _witch_phase := 0
 var fire: DaybreakShot = null
 
-## Old entry (class 0) kept for callers of the pass-2 build.
-func setup_soldier(facing: int, spot: Vector2, p_sub: int) -> void:
-	setup_unit(facing, spot, 0, p_sub, Callable())
-
 func setup_unit(facing: int, spot: Vector2, p_cls: int, p_sub: int, point: Callable) -> void:
 	setup_cast(facing, point, spot)
 	free_with_owner = point.is_valid()
