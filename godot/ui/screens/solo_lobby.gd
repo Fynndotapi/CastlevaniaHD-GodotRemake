@@ -468,7 +468,7 @@ func _on_button(action: String) -> void:
 func _start() -> void:
 	var ch := SaveData.sel_chapter
 	if LevelRegistry.stage_of(ch) == "":
-		_msg = MenuPopup.ask(root, "This chapter is not available yet.", list, true)
+		_msg = MenuPopup.ask(root, "This chapter is not available yet.", list, true, LobbyPopup.TYPE_BACK)   # ours (no such chapter in the exe); the trial notice's type 3
 		return
 	SaveData.sel_hard = SaveData.sel_hard and SaveData.current().hard_unlocked()
 	if LevelRegistry.has_records(ch):

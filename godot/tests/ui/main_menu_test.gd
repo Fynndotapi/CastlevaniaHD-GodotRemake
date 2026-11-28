@@ -53,21 +53,22 @@ func _init() -> void:
 	m.list.handle("menu_cancel")
 	_eq("B opens popup", m.popup != null, true)
 	_eq("popup text", m.popup.message, "Return to the title screen?")
-	_eq("cursor on Yes", m.popup.list.index, 0)
+	_eq("lobby popup type 2 (A Yes / B No, no cursor)", m.popup.lobby_type, LobbyPopup.TYPE_YES_NO)
+	m.popup.press("menu_ok")   # inside 0.3 s: ignored
+	_eq("A before 0.3 s does nothing", m.popup != null and not m.popup.is_queued_for_deletion(), true)
 	_eq("list inactive", m.list.active, false)
-	m.popup.list.handle("menu_down")
-	m.popup.list.handle("menu_ok")   # No
+	m.popup.press("menu_cancel", true)   # B = No
 	await process_frame
 	_eq("No closes", m.popup, null)
 	_eq("still main menu, list active", m.list.active, true)
 	_eq("nothing emitted", got, [])
 	m.list.handle("menu_cancel")
-	m.popup.list.handle("menu_cancel")   # B in the popup = No
+	m.popup.press("menu_cancel", true)   # B in the popup = No
 	await process_frame
 	_eq("B closes", m.popup, null)
 	_eq("nothing emitted 2", got, [])
 	m.list.handle("menu_cancel")
-	m.popup.list.handle("menu_ok")   # Yes
+	m.popup.press("menu_ok", true)   # Yes
 	await process_frame
 	_eq("Yes -> title", got, ["title"])
 	# MN-main-menu-5: Exit Game confirm
@@ -96,7 +97,7 @@ func _init() -> void:
 	f.current.to_main_menu.emit()
 	_eq("online back -> Multiplayer", f.current.list.index, 1)
 	f.current.list.handle("menu_cancel")
-	f.current.popup.list.handle("menu_ok")
+	f.current.popup.press("menu_ok", true)
 	await process_frame
 	_eq("B popup Yes -> title", f.current_name, "title")
 	print("main_menu_test: ", "OK" if fails == 0 else "%d FAILED" % fails)

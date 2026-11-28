@@ -86,18 +86,20 @@ func _on_confirm(i: int) -> void:
 		"single": single_player.emit()
 		"multi": online_play.emit()   # Online Play (OnlineMenu, M5/20); no Xbox LIVE popup (V, 2026-10-24)
 		"help": help_options.emit()
-		"exit": _ask(EXIT_TEXT, func(yes: bool): if yes: exit_game.emit())
+		"exit": _ask(EXIT_TEXT, func(yes: bool): if yes: exit_game.emit())   # Xbox system message box (stand-in look)
 
 # B on any row: Yes / No "Return to the title screen?" (SE kind 7 on open = MenuPopup; No / B = SE kind 0)
 func _on_back() -> void:
 	if popup != null:
 		return
-	_ask(RETURN_TEXT, func(yes: bool): if yes: to_title.emit())
+	_ask(RETURN_TEXT, func(yes: bool): if yes: to_title.emit(), LobbyPopup.TYPE_YES_NO)   # lobby popup 0x100261
 
-func _ask(text: String, done: Callable) -> void:
-	popup = MenuPopup.ask(root, text, list)
+func _ask(text: String, done: Callable, lobby_type := 0) -> void:
+	popup = MenuPopup.ask(root, text, list, false, lobby_type)
 	popup.list.font = font
 	popup.list.confirmed.connect(func(i: int): if i == 1: MenuList.sfx(MenuList.SE_CANCEL))
 	popup.answered.connect(func(yes: bool):
+		if lobby_type != 0 and not yes:
+			MenuList.sfx(MenuList.SE_CANCEL)   # No / B = SE kind 0
 		popup = null
 		done.call(yes))

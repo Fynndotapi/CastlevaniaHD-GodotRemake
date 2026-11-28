@@ -224,7 +224,7 @@ func _on_member_left(nm: String) -> void:
 	left.queue_redraw()
 
 func _on_disbanded(reason: String) -> void:
-	popup = MenuPopup.ask(root, NetSession.reason_text(reason), _active_list(), true)
+	popup = MenuPopup.ask(root, NetSession.reason_text(reason), _active_list(), true, LobbyPopup.TYPE_A)   # type unread: A / OK INFERRED
 	popup.answered.connect(func(_y: bool) -> void:
 		popup = null
 		team_left.emit("lost"))
@@ -256,7 +256,7 @@ func _left_confirm(i: int) -> void:
 			_focus(true)
 		"ready":
 			if LevelRegistry.stage_of(int(net.settings.chapter)) == "":
-				popup = MenuPopup.ask(root, "No chapter has been selected.", left_list, true)   # 16/97
+				popup = MenuPopup.ask(root, "No chapter has been selected.", left_list, true, LobbyPopup.TYPE_A)   # 16/97; type unread: A / OK INFERRED
 				popup.answered.connect(func(_y: bool) -> void: popup = null)
 			else:
 				net.set_ready(true)
@@ -267,7 +267,7 @@ func _left_confirm(i: int) -> void:
 			net.set_ready(false)
 
 func _ask(text: String, yes: Callable) -> void:   # Yes / No popup (exe lobby popups: err_card0, A Yes B No)
-	popup = MenuPopup.ask(root, text, _active_list())
+	popup = MenuPopup.ask(root, text, _active_list(), false, LobbyPopup.TYPE_YES_NO)
 	popup.answered.connect(func(y: bool) -> void:
 		popup = null
 		if y:

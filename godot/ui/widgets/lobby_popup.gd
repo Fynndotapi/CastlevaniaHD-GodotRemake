@@ -160,7 +160,7 @@ func _boxed(t: String, box: Rect2, sc: float) -> float:
 	if font == null:
 		return 0.0
 	var px := int(round(BASE_PX * sc * S))
-	var lines := t.split("\n")
+	var lines := _wrap(t, px, box.size.x * S)
 	var lh := font.get_height(px)
 	var h := lh * lines.size()
 	if h > box.size.y * S and sc > 1.0:   # 0x823dd720: too tall -> again at scale 1.0
@@ -173,6 +173,21 @@ func _boxed(t: String, box: Rect2, sc: float) -> float:
 		var x := box.position.x * S + (box.size.x * S - w) * 0.5
 		MenuList.draw_text(_target, font, Vector2(x, top + lh * k + font.get_ascent(px)), lines[k], px, INK)
 	return wmax / S
+
+# a line wider than the box breaks at spaces (our own texts carry no line breaks; the exe's 16/xxx texts do) INFERRED
+func _wrap(t: String, px: int, w: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	for line in t.split("\n"):
+		var cur := ""
+		for word in line.split(" "):
+			var nxt: String = word if cur == "" else cur + " " + word
+			if cur != "" and MenuList.text_width(font, nxt, px) > w:
+				out.append(cur)
+				cur = word
+			else:
+				cur = nxt
+		out.append(cur)
+	return out
 
 func _button(label_id: int, action: StringName, box: Rect2) -> void:
 	_target = canvas

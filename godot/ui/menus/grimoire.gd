@@ -858,6 +858,7 @@ func _on_refused(_i: int) -> void:
 	p.message = "Not available in the trial."
 	p.under = list
 	p.ok_only = true
+	p.lobby_type = LobbyPopup.TYPE_BACK   # kind 3 (grimoire-top.md)
 	p.open_se = -1
 	MenuPopup.attach(p, self)
 

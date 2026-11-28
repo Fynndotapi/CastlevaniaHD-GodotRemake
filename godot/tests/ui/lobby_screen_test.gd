@@ -47,7 +47,7 @@ func _screen(n: NetSession, invite := "") -> LobbyScreen:
 	return s
 
 func _ok(p: MenuPopup) -> void:
-	p.list.handle("menu_ok")
+	p.press("menu_ok", true)
 
 func _init() -> void:
 	SaveData.debug_open_all = true
@@ -209,7 +209,7 @@ func _init() -> void:
 	cs2.left_list.index = _idx(cs2, "leave")
 	cs2._left_confirm(_idx(cs2, "leave"))
 	_eq("Leave This Team asks first", cs2.popup != null and ends.is_empty(), true)
-	cs2.popup.list.handle("menu_cancel")   # No
+	cs2.popup.press("menu_cancel", true)   # No
 	await process_frame
 	_eq("No keeps the client in the team", ends.is_empty() and c.in_team, true)
 	cs2._left_confirm(_idx(cs2, "leave"))

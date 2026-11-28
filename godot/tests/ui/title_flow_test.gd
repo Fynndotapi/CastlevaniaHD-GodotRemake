@@ -118,7 +118,7 @@ func _init() -> void:
 	_eq("no Xbox LIVE popup (V 2026-10-24)", mm.popup, null)
 	mm.list.handle("menu_cancel")
 	_eq("B opens the return-to-title popup, not exit", [got, mm.popup != null], [[], true])
-	mm.popup.list.handle("menu_cancel")
+	mm.popup.press("menu_cancel", true)
 	mm.list.handle("menu_down")
 	mm.list.handle("menu_down")
 	mm.list.check_on_confirm = false
