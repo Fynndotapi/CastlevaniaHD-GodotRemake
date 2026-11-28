@@ -726,7 +726,7 @@ func close() -> void:
 	var changed := _snap() != before
 	last_saved = false
 	if changed and not in_stage:
-		last_saved = SaveData.save_point()
+		last_saved = await SaveMessage.save(self)   # "Saving…" popup, 1.0 s gauge, then the write (0x823dbcc0)
 	closed.emit(changed)
 	queue_free()
 

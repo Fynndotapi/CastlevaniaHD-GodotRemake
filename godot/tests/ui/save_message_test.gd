@@ -1,0 +1,97 @@
+# Headless test: tools_ext/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path godot/godot --script res://tests/ui/save_message_test.gd
+# Lobby popup (0x823ddba0 / 0x823ddc70) and the save message (0x823dbcc0 / 0x823dbc00), docs/menus/save-popups-notices.md:
+# 0.3 s input delay, result per type, "Saving…" gauge (value from the timer, 1.0 s) then the write, "Create save data now?" when no save exists.
+extends SceneTree
+var fails := 0
+const TMP := "user://save_message_test.rchd"
+
+func _eq(name: String, got, want) -> void:
+	var ok = got == want
+	if not ok:
+		fails += 1
+	print("PASS " if ok else "FAIL ", name, "" if ok else "  got %s want %s" % [str(got), str(want)])
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+func _init() -> void:
+	GameInput.setup()
+	MenuInput.setup()
+	# ---- popup result rules
+	var p := LobbyPopup.new()
+	root.add_child(p)
+	p.show_popup(LobbyPopup.TYPE_YES_NO, 0x100194)
+	_eq("no answer before 0.3 s", p.result_of("menu_ok"), 0)
+	p.age = 0.3
+	_eq("type 2: A = 1 (Yes)", p.result_of("menu_ok"), 1)
+	_eq("type 2: B = 2 (No)", p.result_of("menu_cancel"), 2)
+	p.type = LobbyPopup.TYPE_BACK
+	_eq("type 3: B = 1, A nothing", [p.result_of("menu_cancel"), p.result_of("menu_ok")], [1, 0])
+	p.type = LobbyPopup.TYPE_A
+	_eq("type 1: A = 1, B nothing", [p.result_of("menu_ok"), p.result_of("menu_cancel")], [1, 0])
+	p.type = LobbyPopup.TYPE_GAUGE
+	_eq("type 4: no input", [p.result_of("menu_ok"), p.result_of("menu_cancel")], [0, 0])
+	_eq("texts", [GameText.get_text(16, 404), GameText.get_text(11, 21)], ["Create save data now?", "Saving…"])
+	p.queue_free()
+	# ---- not booted (tests, before Press Start): no popup, nothing written
+	var host := Control.new()
+	root.add_child(host)
+	await process_frame
+	var was_booted := SaveData._booted
+	SaveData._booted = false
+	_eq("not booted: returns false at once", await SaveMessage.save(host), false)
+	_eq("in a stage: returns false at once", await SaveMessage.save(host, true), false)
+	_eq("no popup left", host.get_children().filter(func(c): return c is SaveMessage).size(), 0)
+	# ---- booted, save exists: gauge 1.0 s then the write
+	var old_path := SaveData.path
+	var old_exists := SaveData.save_exists
+	SaveData.path = TMP
+	SaveData._booted = true
+	SaveData.save_exists = true
+	if FileAccess.file_exists(TMP):
+		DirAccess.remove_absolute(TMP)
+	var res := [null]
+	var run := func() -> void: res[0] = await SaveMessage.save(host)
+	run.call()
+	await process_frame
+	var m: SaveMessage = host.get_children().filter(func(c): return c is SaveMessage)[0] if host.get_children().any(func(c): return c is SaveMessage) else null
+	_eq("saving popup shown (type 4, Saving…)", m != null and m.type == LobbyPopup.TYPE_GAUGE and m.text_id == 0xb0015, true)
+	await create_timer(0.5).timeout
+	var mid: float = m.value if is_instance_valid(m) else -1.0
+	_eq("gauge about half way at 0.5 s", mid > 35.0 and mid < 65.0, true)
+	_eq("not written yet at 0.5 s", FileAccess.file_exists(TMP), false)
+	await create_timer(0.7).timeout
+	await _frames(2)
+	_eq("written after 1.0 s, returns true", [FileAccess.file_exists(TMP), res[0]], [true, true])
+	_eq("popup gone", is_instance_valid(m), false)
+	DirAccess.remove_absolute(TMP)
+	# ---- no save yet: Create save data now? No -> nothing saved
+	SaveData.save_exists = false
+	res[0] = null
+	run.call()
+	await process_frame
+	m = host.get_children().filter(func(c): return c is SaveMessage)[0]
+	_eq("asks Create save data now? (type 2)", [m.type, m.text_id], [LobbyPopup.TYPE_YES_NO, 0x100194])
+	m.age = 0.3
+	m._on_answer(2)
+	await _frames(2)
+	_eq("No: nothing written, false", [FileAccess.file_exists(TMP), res[0], SaveData.save_exists], [false, false, false])
+	# Yes -> saving -> written, save flag set
+	res[0] = null
+	run.call()
+	await process_frame
+	m = host.get_children().filter(func(c): return c is SaveMessage)[0]
+	m._on_answer(1)
+	_eq("Yes: the saving gauge", m.type, LobbyPopup.TYPE_GAUGE)
+	await create_timer(1.2).timeout
+	await _frames(2)
+	_eq("Yes: written, true, save flag 1", [FileAccess.file_exists(TMP), res[0], SaveData.save_exists], [true, true, true])
+	DirAccess.remove_absolute(TMP)
+	SaveData.path = old_path
+	SaveData.save_exists = old_exists
+	SaveData._booted = was_booted
+	host.queue_free()
+	await process_frame
+	print("save_message_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
+	quit(fails)

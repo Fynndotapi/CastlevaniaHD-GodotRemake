@@ -122,7 +122,7 @@ func _input(e: InputEvent) -> void:
 
 func has_popup() -> bool:
 	for c in get_children():
-		if c is MenuPopup and not c.is_queued_for_deletion():
+		if (c is MenuPopup or (c is LobbyPopup and c.shown)) and not c.is_queued_for_deletion():
 			return true
 	return false
 

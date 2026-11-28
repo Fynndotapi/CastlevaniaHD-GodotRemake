@@ -80,7 +80,9 @@ static func boot() -> SaveData:
 		if FileAccess.file_exists(path):   # unreadable (another format version, damaged): kept beside the new save, never overwritten (audit 2026-11-28)
 			DirAccess.rename_absolute(path, "%s.unreadable-%d" % [path, int(Time.get_unix_time_from_system())])
 		s = new_game()
-		s.write_file(path)
+		save_exists = s.write_file(path)
+	else:
+		save_exists = true
 	_current = s
 	_booted = true
 	Controls.apply_pad(s)   # the loaded button map drives the pad from now on (Controller Settings, M3/17)
@@ -94,10 +96,14 @@ static func write_current() -> bool:
 
 # A save moment (results Next, F4 close): writes the current save, but only after boot() (headless tests never touch user://).
 static var _booted := false
+static var save_exists := false   # S+0x4b18: set after a successful load or write; 0 -> the next save point asks "Create save data now?" (SaveMessage)
 static func save_point() -> bool:
 	if not _booted:
 		return false
-	return write_current()
+	var ok := write_current()
+	if ok:
+		save_exists = true
+	return ok
 
 # New save: block init 0x82224608, then Soma's start equipment (0x82224dd0 runs on character select; Soma is the only one).
 static func new_game() -> SaveData:

@@ -197,13 +197,15 @@ func _unhandled_input(e: InputEvent) -> void:
 	if (e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_A) or (InputMap.has_action("jump") and e.is_action_pressed("jump")):
 		_leave()
 
-# A or the online timeout: SE kind 8, then the page leaves with SE kind 6 (the save point runs in the `next` handler, main.gd)
+# A or the online timeout: SE kind 8, the save request (state 2 waits for the save message: "Saving…" popup, 0x823dbc00 / 0x823dbcc0),
+# then the page leaves with SE kind 6
 func _leave() -> void:
 	if leaving:
 		return
 	leaving = true
 	sounds.append(SE_NEXT)
 	MenuList.sfx(SE_NEXT)
+	await SaveMessage.save(self)
 	sounds.append(SE_LEAVE)
 	MenuList.sfx(SE_LEAVE)
 	if cleared_last_chapter and not online and not ending.get_connections().is_empty():

@@ -602,7 +602,7 @@ func close(play_leave := false) -> void:
 	if play_leave:
 		MenuList.sfx(MenuList.SE_PAGE)   # A on Exit Shop; B already played kind 0 + 6
 	if traded:
-		last_saved = SaveData.save_point()
+		last_saved = await SaveMessage.save(self)   # "Saving…" popup (0x823dbcc0)
 	closed.emit(traded)
 	queue_free()
 

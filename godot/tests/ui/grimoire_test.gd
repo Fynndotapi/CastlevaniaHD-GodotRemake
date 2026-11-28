@@ -127,6 +127,7 @@ func _screen_tests() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	SaveData.set_current(SaveData.new_game())
 	SaveData._booted = true
+	SaveData.save_exists = true   # skip "Create save data now?" (SaveMessage)
 	var s := SaveData.current()
 	var ls := _id(3, "Long Sword")
 	s.acquire(ls, 1)
@@ -225,7 +226,7 @@ func _screen_tests() -> void:
 	g._on_back()
 	g._on_back()
 	_eq("back to the top list", g.mode, Grimoire.Mode.TOP)
-	g.close()
+	await g.close()   # SaveMessage: 1.0 s "Saving…" gauge, then the write
 	_eq("B after a change saves (outside a stage)", [g.last_saved, FileAccess.file_exists(tmp)], [true, true])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	# in a stage: no save, Time Left shown
@@ -327,7 +328,7 @@ var max_mp := 100.0
 	root.add_child(gsort)
 	await process_frame
 	ss.set_sort_choice(1, 0, 2)
-	gsort.close()
+	await gsort.close()
 	_eq("sort choice only: B saves (31 values compared)", gsort.last_saved, true)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	# ---- MN-equipment-pages-1, -3..-6 (exe values, docs/menus/equipment-pages.md)

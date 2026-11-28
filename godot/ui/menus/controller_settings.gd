@@ -134,7 +134,7 @@ func _on_confirm(i: int) -> void:
 func leave() -> void:
 	var c := changed()
 	if c and not in_stage:
-		SaveData.save_point()
+		await SaveMessage.save(self)   # "Saving…" popup (0x823dbcc0)
 	closed.emit(c)
 	queue_free()
 
