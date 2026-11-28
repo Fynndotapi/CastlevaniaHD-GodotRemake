@@ -11,8 +11,10 @@
 # 0x35 How to Play, 0x37 (row 1 spawns the in-game controls overlay 0x825a8570 instead), 0x38 Settings, 0x19 / 0x1d the compendiums; B: SE kind 0
 # + 6, back to the main menu (0x27) or, in a stage, page 1 = the book closes. Trial only (S+0x4b50, DECISIONS: no trial): compendium rows grey,
 # refused with "Not available in the trial." (type 3).
-# How to Play = `HowToPlay` / `HowToPlayTopic`; Controls = `ControlsOverlay`. Ours (DECISIONS.md 2026-11-28): the Settings list (page
-# 0x38, no Opus pass) runs in this frame with the same row layout (INFERRED).
+# How to Play = `HowToPlay` / `HowToPlayTopic`; Controls = `ControlsOverlay`. Page 0x38 (layout 0x82429270, input 0x82428e28) = this class in
+# SETTINGS mode: the 0x34 layout with title "Settings" 16/236 at y 570, pictures play1_L0 / play1_R0, rows Controller / Sound / Window / Screen /
+# Camera Settings (hints 12/45, 12/42, 16/329, 16/354, 16/333), A = SE 4 + turn to 0x17 / 0x15 / 0x16 / 0x39 / 0x3a, B = SE 0 + 6 back to 0x34.
+# Ours: Sound / Window / Screen / Camera Settings are greyed until their pages exist (M3/08).
 class_name HelpOptions extends MenuFrame
 signal closed
 enum Mode { TOP, SETTINGS }
@@ -36,8 +38,9 @@ const ROW_BOTTOM0 := 470.0 * K            # 313.33
 const ROW_PITCH := 64.0 * K               # 42.67
 const ROW_SCALE := Vector2(1.2, 1.4) * K  # x mlscv 38 px
 const PEN_X := (1300.0 - 20.0) * K        # 853.33 (nib)
-const TITLE_TEXT := "Help & Options"
-const TITLE_AT := Vector2(816.0, 575.0) * K
+const TITLE_TEXT := ["Help & Options", "Settings"]                       # 16/273 (page 0x34), 16/236 (page 0x38)
+const TITLE_AT := [Vector2(816.0, 575.0) * K, Vector2(816.0, 570.0) * K]    # table y 575 / 570, x MEASURED (see above)
+const PICTURES := [["play_L0", "play_R0"], ["play1_L0", "play1_R0"]]        # book +0x1c4 / +0x1c8 (0x34), +0x2b0 / +0x2b4 (0x38)
 const TITLE_SCALE := 1.5 * K
 const TITLE_TRACK := -100 * 0.001 * 36.0 * K   # -2.4 px
 const BASE_TO_CENTER := 13.3              # MenuList: text baseline = row centre + 0.35 x 38 px
@@ -47,8 +50,9 @@ var in_stage := false
 var sub: MenuFrame = null   # open page on top (compendium / Controller Settings)
 var title := Control.new()
 
-static func create(p_save: SaveData, p_in_stage := false) -> HelpOptions:
+static func create(p_save: SaveData, p_in_stage := false, p_mode := Mode.TOP) -> HelpOptions:
 	var h := HelpOptions.new()
+	h.mode = p_mode
 	h.save = p_save
 	h.in_stage = p_in_stage
 	return h
@@ -57,7 +61,7 @@ func _ready() -> void:
 	super()
 	if save == null:
 		save = SaveData.current()
-	set_page_pictures("play_L0", "play_R0")
+	set_page_pictures(PICTURES[mode][0], PICTURES[mode][1])
 	set_buttons([["A", "OK", Vector2(1354.0 * K - 24.0, 840.0 * K - 10.0)], ["B", "Back", Vector2(1594.0 * K - 24.0, 840.0 * K - 10.0)]])
 	legend_size = 25   # scale 1.0: 38 x 2/3
 	title.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -70,14 +74,14 @@ func _ready() -> void:
 	list.text_scale = ROW_SCALE
 	list.red_offset = Vector2(-K, -K)
 	list.visible_rows = 5
-	_enter(Mode.TOP)
+	_enter(mode)
 	list.confirmed.connect(_on_confirm)
 	back.connect(_on_back)
 
 func _draw_title() -> void:
-	if mode != Mode.TOP or font == null:
+	if font == null:
 		return
-	MenuList.draw_text(title, font, TITLE_AT, TITLE_TEXT, 38, Color(0.1, 0.07, 0.05), Vector2.ONE * TITLE_SCALE, TITLE_TRACK, true)
+	MenuList.draw_text(title, font, TITLE_AT[mode], TITLE_TEXT[mode], 38, Color(0.1, 0.07, 0.05), Vector2.ONE * TITLE_SCALE, TITLE_TRACK, true)
 
 func _enter(m: Mode, row := 0) -> void:
 	mode = m
@@ -88,17 +92,14 @@ func _enter(m: Mode, row := 0) -> void:
 	title.queue_redraw()
 
 func _on_back() -> void:
-	if mode == Mode.SETTINGS:
-		_enter(Mode.TOP, 2)
-	else:
-		closed.emit()
+	closed.emit()   # page 0x34: to the main menu / the book closes; page 0x38: back to 0x34 (its frame turns back on row 2)
 
 func _on_confirm(i: int) -> void:
 	var id: String = list.rows[i].id
 	match id:
 		"how_to_play": _open_how_to_play(false)
 		"controls": _open_controls()
-		"settings": _enter(Mode.SETTINGS)
+		"settings": _open(HelpOptions.create(save, in_stage, Mode.SETTINGS))   # page 0x38 (0x82428b20): its own page
 		"monsters": _open(MonsterCompendium.create(save))
 		"items": _open(ItemCompendium.create(save))
 		"controller": _open(ControllerSettings.create(save, in_stage))
@@ -139,7 +140,9 @@ func _open_controls() -> void:   # 0x82427100 row 1: the overlay object 0x825a85
 
 func _open(f: MenuFrame) -> void:
 	list.set_active(false)
-	f.connect("closed", func(_a = null):   # compendiums: closed(); Controller Settings: closed(changed)
+	f.connect("closed", func(_a = null):   # compendiums: closed(); Controller Settings: closed(changed); the Settings page: closed()
+		if is_instance_valid(f) and not f.is_queued_for_deletion():
+			f.queue_free()
 		sub = null
 		list.set_active(true))
 	sub = f

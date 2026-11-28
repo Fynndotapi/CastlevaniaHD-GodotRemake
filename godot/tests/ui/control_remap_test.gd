@@ -139,9 +139,12 @@ func _init() -> void:
 	await process_frame
 	_eq("Help & Options top rows, all enabled (How to Play built 2026-11-28)", [h.list.rows.size(), h.list.is_enabled(2), h.list.is_enabled(0)], [5, true, true])
 	h._on_confirm(2)
-	_eq("Settings list: Controller Settings enabled", [h.mode, h.list.rows[0].text, h.list.is_enabled(0), h.list.is_enabled(1)], [HelpOptions.Mode.SETTINGS, "Controller Settings", true, false])
-	h._on_confirm(0)
-	_eq("opens Controller Settings", h.sub is ControllerSettings, true)
+	await process_frame
+	var hs: HelpOptions = h.sub
+	_eq("Settings list (own page 0x38): Controller Settings enabled", [hs.mode, hs.list.rows[0].text, hs.list.is_enabled(0), hs.list.is_enabled(1)], [HelpOptions.Mode.SETTINGS, "Controller Settings", true, false])
+	_eq("Settings page pictures play1_L0 / play1_R0", [hs.pic_l != null, hs.pic_r != null], [true, true])
+	hs._on_confirm(0)
+	_eq("opens Controller Settings", hs.sub is ControllerSettings, true)
 	h.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(Controls.keys_path)
