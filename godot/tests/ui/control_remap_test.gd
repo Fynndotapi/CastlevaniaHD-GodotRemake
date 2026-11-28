@@ -137,7 +137,7 @@ func _init() -> void:
 	var h := HelpOptions.new()
 	root.add_child(h)
 	await process_frame
-	_eq("Help & Options top rows, Settings enabled", [h.list.rows.size(), h.list.is_enabled(2), h.list.is_enabled(0)], [5, true, false])
+	_eq("Help & Options top rows, all enabled (How to Play built 2026-11-28)", [h.list.rows.size(), h.list.is_enabled(2), h.list.is_enabled(0)], [5, true, true])
 	h._on_confirm(2)
 	_eq("Settings list: Controller Settings enabled", [h.mode, h.list.rows[0].text, h.list.is_enabled(0), h.list.is_enabled(1)], [HelpOptions.Mode.SETTINGS, "Controller Settings", true, false])
 	h._on_confirm(0)

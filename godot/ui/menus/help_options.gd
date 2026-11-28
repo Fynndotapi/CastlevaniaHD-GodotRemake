@@ -11,13 +11,13 @@
 # 0x35 How to Play, 0x37 (row 1 spawns the in-game controls overlay 0x825a8570 instead), 0x38 Settings, 0x19 / 0x1d the compendiums; B: SE kind 0
 # + 6, back to the main menu (0x27) or, in a stage, page 1 = the book closes. Trial only (S+0x4b50, DECISIONS: no trial): compendium rows grey,
 # refused with "Not available in the trial." (type 3).
-# Ours (DECISIONS.md 2026-11-28 minimal build): How to Play is greyed until its pages exist (M3/08); Controls = `ControlsOverlay`; the Settings list (page
+# How to Play = `HowToPlay` / `HowToPlayTopic`; Controls = `ControlsOverlay`. Ours (DECISIONS.md 2026-11-28): the Settings list (page
 # 0x38, no Opus pass) runs in this frame with the same row layout (INFERRED).
 class_name HelpOptions extends MenuFrame
 signal closed
 enum Mode { TOP, SETTINGS }
 const TOP_ROWS := [
-	{"id": "how_to_play", "text": "How to Play", "hint": "View instructions on how to play.", "enabled": false},
+	{"id": "how_to_play", "text": "How to Play", "hint": "View instructions on how to play."},
 	{"id": "controls", "text": "Controls", "hint": "View the game's controls.", "no_check": true},   # SE kind 4 + the overlay, no page turn
 	{"id": "settings", "text": "Settings", "hint": "Change various game options."},
 	{"id": "monsters", "text": "Monster Compendium", "hint": "View a list of monsters you have encountered in the game."},
@@ -82,8 +82,6 @@ func _draw_title() -> void:
 func _enter(m: Mode, row := 0) -> void:
 	mode = m
 	set_rows((TOP_ROWS if m == Mode.TOP else SETTINGS_ROWS).duplicate(true))
-	while row < list.rows.size() - 1 and not list.is_enabled(row):   # ours: row 0 is greyed until How to Play exists; the exe starts on row 0
-		row += 1
 	list.index = row
 	list._place_pen()
 	_on_moved(row)
@@ -98,11 +96,37 @@ func _on_back() -> void:
 func _on_confirm(i: int) -> void:
 	var id: String = list.rows[i].id
 	match id:
+		"how_to_play": _open_how_to_play(false)
 		"controls": _open_controls()
 		"settings": _enter(Mode.SETTINGS)
 		"monsters": _open(MonsterCompendium.create(save))
 		"items": _open(ItemCompendium.create(save))
 		"controller": _open(ControllerSettings.create(save, in_stage))
+
+# How to Play: topic list (page 0x35) <-> topic pages (0x36); each new page turns from the one it replaces
+var htp: MenuFrame = null
+func _open_how_to_play(from_topic: bool) -> void:
+	list.set_active(false)
+	var h := HowToPlay.create(from_topic)
+	h.closed.connect(func():   # B on the list: back to Help & Options row 0
+		h.queue_free()
+		htp = null
+		list.set_active(true))
+	h.list.confirmed.connect(func(i: int): _open_topic(i, false))
+	_swap_htp(h)
+
+func _open_topic(t: int, backward: bool) -> void:
+	var p := HowToPlayTopic.create(t, backward)
+	p.closed.connect(func(): _open_how_to_play(true))
+	p.flip.connect(func(to: int): _open_topic(to, to < t))
+	_swap_htp(p)
+
+func _swap_htp(f: MenuFrame) -> void:
+	var old := htp
+	htp = f
+	add_child(f)
+	if old != null and is_instance_valid(old):
+		old.queue_free()
 
 var controls: ControlsOverlay = null
 func _open_controls() -> void:   # 0x82427100 row 1: the overlay object 0x825a8570; the list waits until it is gone (sub-state 1)

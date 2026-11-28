@@ -30,7 +30,42 @@ func _init() -> void:
 	await process_frame
 	_eq("rows (16/434, 237, 236, 52, 7)", h.list.rows.map(func(r): return r.text), ["How to Play", "Controls", "Settings", "Monster Compendium", "Item Compendium"])
 	_eq("hints (16/537, 193, 538, 573, 574)", h.list.rows.map(func(r): return r.hint), ["View instructions on how to play.", "View the game's controls.", "Change various game options.", "View a list of monsters you have encountered in the game.", "View a list of items you have obtained."])
-	_eq("cursor starts on the first enabled row (Controls; ours while row 0 is greyed)", [h.list.index, h.hint_label.text], [1, "View the game's controls."])
+	_eq("cursor starts on row 0 (How to Play)", [h.list.index, h.hint_label.text], [0, "View instructions on how to play."])
+	# How to Play (pages 0x35 / 0x36)
+	h._open_how_to_play(false)
+	await process_frame
+	var tl: HowToPlay = h.htp
+	_eq("topic list: 13 topics, hint", [tl.list.rows.size(), tl.list.rows[0].text, tl.list.rows[12].text, tl.hint_label.text], [13, "The Grimoire", "Dual Crush", "Select an item to see more info."])
+	_near("row 0 text bottom (340 x 2/3)", tl.list.position.y + tl.list.row_y(0) + tl.list.row_h * 0.5 + 0.35 * 32, 226.67)
+	_near("pen nib (540, 326) x 2/3 on row 0", Vector2(tl.list.position.x + tl.list.pen_x, tl.list.position.y + tl.list.row_y(0) + tl.list.row_h * 0.5 + tl.list.pen_dy), Vector2(360, 217.33), 0.02)
+	tl.list.index = 12
+	tl.list.handle("menu_down", false)
+	_eq("held down at the last topic: no wrap", tl.list.index, 12)
+	tl.list.handle("menu_down", true)
+	_eq("fresh down at the last topic: wraps to 0", tl.list.index, 0)
+	h._open_topic(1, false)
+	await process_frame
+	var tp: HowToPlayTopic = h.htp
+	_eq("topic page: Double Jump, play15_L0, LB + RB shown", [tp.topic, tp.pic_l != null, tp.lb.visible, tp.rb.visible], [1, true, true, true])
+	_eq("body 16/326", HowToPlay.body_text(1).begins_with("This allows you to jump"), true)
+	var flips := []
+	tp.flip.connect(func(to): flips.append(to))
+	var ev := InputEventAction.new()
+	ev.action = "menu_rb"
+	ev.pressed = true
+	tp._unhandled_input(ev)
+	_eq("RB before 0.15 s: nothing", flips, [])
+	tp.age = 0.2
+	tp._unhandled_input(ev)
+	await process_frame
+	_eq("RB after 0.15 s: next topic (Treasure Chests), remembered", [flips, (h.htp as HowToPlayTopic).topic, HowToPlay.last_topic], [[2], 2, 2])
+	(h.htp as HowToPlayTopic).closed.emit()
+	await process_frame
+	_eq("B on a topic: back to the list on that topic", [h.htp is HowToPlay, (h.htp as HowToPlay).list.index], [true, 2])
+	(h.htp as HowToPlay).closed.emit()
+	await process_frame
+	_eq("B on the list: back to Help & Options", [h.htp, h.list.active], [null, true])
+	h.list.index = 1
 	_near("row 0 text x (1300 x 2/3)", h.list.position.x + h.list.text_x, 866.67)
 	_near("row 0 text bottom (470 x 2/3)", h.list.position.y + h.list.row_y(0) + h.list.row_h * 0.5 + 13.3, 313.33)
 	_near("row 4 text bottom (726 x 2/3)", h.list.position.y + h.list.row_y(4) + h.list.row_h * 0.5 + 13.3, 484.0)
@@ -47,7 +82,7 @@ func _init() -> void:
 	h.list.handle("menu_down")
 	h.list.handle("menu_down")
 	h.list.handle("menu_down")
-	_eq("down from row 4 wraps to an enabled row", h.list.index in [0, 1], true)
+	_eq("down from row 4 wraps to row 0", h.list.index, 0)
 	# Controls overlay (0x825a8570, docs/menus/controls.md)
 	h.list.index = 1
 	h.list.confirm()
