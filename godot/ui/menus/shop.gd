@@ -721,8 +721,8 @@ func _process(dt: float) -> void:
 
 # ---- widgets
 func _w(key: String, text: String, style: int, x: float, y: float, sx: float, sy: float, align := 0, t := -100.0, col := BLACK, red := false) -> void:
-	var tr := t * 0.001 * (36.0 if style == 0 else 24.0) * K
-	widgets.append({"key": key, "text": text, "style": style, "x": x * K, "y": y * K, "sx": sx * K, "sy": sy * K, "align": align, "track": tr, "col": col, "red": red})
+	var trk := t * 0.001 * (36.0 if style == 0 else 24.0) * K
+	widgets.append({"key": key, "text": text, "style": style, "x": x * K, "y": y * K, "sx": sx * K, "sy": sy * K, "align": align, "track": trk, "col": col, "red": red})
 
 func widget(key: String) -> Dictionary:
 	for w in widgets:

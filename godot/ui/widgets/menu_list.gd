@@ -271,13 +271,13 @@ static func text_width(f: Font, txt: String, px: int, scale_x := 1.0, track := 0
 		w += f.get_string_size(txt[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x * scale_x + track
 	return w
 
-static func draw_text(c: CanvasItem, f: Font, at: Vector2, txt: String, px: int, col: Color, scale := Vector2.ONE, track := 0.0, centre := false) -> void:
-	var x0 := at.x - (text_width(f, txt, px, scale.x, track) - track) * 0.5 if centre else at.x
-	c.draw_set_transform(Vector2(x0, at.y), 0.0, scale)
+static func draw_text(c: CanvasItem, f: Font, at: Vector2, txt: String, px: int, col: Color, gscale := Vector2.ONE, track := 0.0, centre := false) -> void:
+	var x0 := at.x - (text_width(f, txt, px, gscale.x, track) - track) * 0.5 if centre else at.x
+	c.draw_set_transform(Vector2(x0, at.y), 0.0, gscale)
 	var x := 0.0
 	for k in txt.length():
 		c.draw_string(f, Vector2(x, 0), txt[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
-		x += f.get_string_size(txt[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + track / scale.x
+		x += f.get_string_size(txt[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + track / gscale.x
 	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw() -> void:

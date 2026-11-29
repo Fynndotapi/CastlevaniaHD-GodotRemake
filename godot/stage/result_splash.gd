@@ -96,10 +96,10 @@ static func ghost(k: int, st: float) -> Dictionary:
 func _src() -> Rect2:
 	return Rect2(0.0, row * 192.0, 1056.0, 192.0)
 
-func _quad(scale: float, a: float) -> void:
+func _quad(sc: float, a: float) -> void:
 	if tex == null or a <= 0.0:
 		return
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(scale, scale))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
 	draw_texture_rect_region(tex, Rect2(-HALF, HALF * 2.0), _src(), Color(1, 1, 1, a / 255.0))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

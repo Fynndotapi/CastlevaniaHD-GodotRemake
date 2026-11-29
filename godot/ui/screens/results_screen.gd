@@ -122,8 +122,8 @@ func _ready() -> void:
 	advance(0.0)
 
 func _t(key: String, text: String, style: int, x: float, y: float, sx: float, sy: float, align := 0) -> void:
-	var tr := (-100.0 * 0.001 * 36.0 if style == 0 else -50.0 * 0.001 * 24.0) * K
-	texts.append({"key": key, "text": text, "style": style, "x": x, "y": y, "sx": sx * K, "sy": sy * K, "align": align, "track": tr})
+	var trk := (-100.0 * 0.001 * 36.0 if style == 0 else -50.0 * 0.001 * 24.0) * K
+	texts.append({"key": key, "text": text, "style": style, "x": x, "y": y, "sx": sx * K, "sy": sy * K, "align": align, "track": trk})
 
 func _build_texts() -> void:
 	texts.clear()

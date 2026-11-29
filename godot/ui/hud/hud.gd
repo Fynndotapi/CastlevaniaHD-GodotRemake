@@ -547,16 +547,16 @@ func _clamp_marker(mk: _Marker, a: Vector2) -> void:
 	var m := (MK_HIDE_M if mk.on else MK_SHOW_M) * s
 	var in_x := a.x >= -m and a.x <= W + m
 	var in_y := a.y >= -m and a.y <= H + m
-	var show := mk.enabled and not (in_x and in_y)
-	if show != mk.on:   # fade fields switch only on a change
-		if show:
+	var shown := mk.enabled and not (in_x and in_y)
+	if shown != mk.on:   # fade fields switch only on a change
+		if shown:
 			mk.t_show = 0.0
 			mk.t_hide = -1.0
 		else:
 			mk.t_hide = 0.0
 			mk.t_show = -1.0
-	mk.on = show
-	if not show:
+	mk.on = shown
+	if not shown:
 		return
 	var ix := MK_INSET.x * s
 	var iy := MK_INSET.y * s
