@@ -297,88 +297,9 @@ func _go(s: int) -> void:
 func _end() -> void:
 	running = false
 
-func _pick_timer(dt: float) -> void:   # 0x8bf148e8
-	if running or not awake:
-		return
-	pick_t -= dt
-	if pick_t > 0.0:
-		return
-	pick_t = PICK_WAIT
-	match form:
-		0: _go(S_APPEAR)
-		1: _pick1()
-		2: _pick2()
-
-func _pick1() -> void:   # 0x8bf149b8
-	if latch:
-		_go(S_TRANSFORM)
-		return
-	var p := state
-	if p == S_APPEAR or p == S_DASH:
-		_go_cape()
-	elif p == S_CAPE:
-		var c := clampi(rng.randi_range(-2, cols + 2), 0, cols - 1)
-		if c < 4 or c >= cols - 4:
-			dir_byte = _to_right()
-		else:
-			dir_byte = 1 if float(c) * 16.0 + left < _tp().x else 0
-		col = c
-		target_x = _col_x(c)
-		_go(S_TELEPORT)
-	elif p == S_TELEPORT:
-		var my_col := _col_of(position.x)
-		var cond := (facing_f > 0.0 and my_col >= 4) or (facing_f < 0.0 and my_col <= cols - 5)
-		if _behind() and cond and rng.randi_range(0, 9999) < (8000 if hard else 4000):
-			col = 0 if facing_f > 0.0 else cols - 1
-			target_x = _col_x(col)
-			_go(S_DASH)
-		else:
-			_go_cape()
-	else:
-		_go_cape()
-
-func _go_cape() -> void:
-	volley = 0x11 if hard else 1
-	_go(S_CAPE)
-
-func _pick2() -> void:   # 0x8bf14c58
-	dir_byte = _to_right()
-	var r := rng.randi_range(0, 9999)
-	var behind_d := (position.x - left) if facing_f > 0.0 else (right - position.x)
-	var ahead_d := (right - position.x) if facing_f > 0.0 else (position.x - left)
-	var ok := behind_d >= 64.0 and ahead_d >= 256.0
-	if other_room:
-		_go(S_CAST)
-		return
-	var p := state
-	if p == S_TRANSFORM:
-		_go(S_SPIRAL)
-	elif p == S_HOPS or p == S_TURN:
-		if r < 4000:
-			_go(S_LEAP if ok else S_SPIRAL)
-		elif ok and r < 6400:
-			_go(S_SPIRAL)
-		else:
-			_generic2(p)
-	elif p == S_SPIRAL:
-		if ok and r < 4000:
-			_go(S_LEAP)
-		else:
-			_generic2(p)
-	elif p == S_LEAP:
-		_go(S_TURN)
-	else:
-		_generic2(p)
-
-func _generic2(p: int) -> void:   # p = min(2000 + |dx| x 15.625, 9500): r2 >= p -> turn (7), else hops (6), never hops twice in a row (-> spiral)
-	var pr := minf(2000.0 + absf(_dx()) * 15.625, 9500.0)
-	if float(rng.randi_range(0, 9999)) >= pr:
-		_go(S_TURN)
-	elif p == S_HOPS:
-		_go(S_SPIRAL)
-	else:
-		hop_i = rng.randi_range(0, 4)
-		_go(S_HOPS)
+var _pick_h := FcDraculaPick.new(self)   # FcDraculaPick (fcdracula_pick.gd): moved code, forwarders below
+func _pick_timer(dt: float) -> void:
+	_pick_h._pick_timer(dt)
 
 # ---- states ----
 var scan_off := [0, 0, 0, 0]   # +0x4538 down, +0x4534 up, +0x453c left, +0x4540 right (int px offsets from the position)
@@ -390,351 +311,38 @@ static func _t16(v: float) -> int:   # (int)v / 16 with C truncation toward zero
 	@warning_ignore("integer_division")
 	return int(v) / 16
 
-func _st_scan() -> void:   # 0x8bf12b08: one 16 px tile probe per update, its result read on the next update
-	if phase >= 2:
-		scan_frames += 1
-	var hit_now := scan_req and (_solid(position + scan_pt) or scan_frames > 600)   # +0x274: the host's answer to the request of the last update (600: open test rooms)
-	match phase:
-		0:
-			_mode("head", 3)
-			phase = 1
-		1:
-			if terrain.in_air:
-				return   # +0x258: wait for the spawn drop to land
-			scan_off = [-32, -32, 0, 0]
-			scan_req = false
-			phase = 2
-		2, 3, 4, 5:
-			var k: int = phase - 2
-			if hit_now:
-				scan_req = false
-				match phase:
-					2: bottom = float(_t16(float(scan_off[0]) + position.y) * 16 - 1)
-					3: top = float((_t16(float(scan_off[1]) + position.y) + 1) * 16)
-					4: left = float((_t16(float(scan_off[2]) + position.x) + 1) * 16)
-					5: right = float(_t16(float(scan_off[3]) + position.x) * 16 - 1)
-				phase += 1
-				return
-			scan_req = true
-			scan_off[k] += 16 if (k == 0 or k == 3) else -16
-			var mid := int((scan_off[0] + scan_off[1]) / 2.0)   # phases 4 / 5 probe at the middle of the down / up hit offsets
-			scan_pt = Vector2(0.0, scan_off[k]) if k < 2 else Vector2(scan_off[k], mid)
-		6:
-			cols = _t16(right - left + 15.0) + 1
-			head_on = true
-			_mode("head", 1)
-			_end()
-			pick_t = PICK_WAIT
+var _moves_h := FcDraculaMoves.new(self)   # FcDraculaMoves (fcdracula_moves.gd): moved code, forwarders below
+func _st_scan() -> void:
+	_moves_h._st_scan()
+func _st_appear(dt: float) -> void:
+	_moves_h._st_appear(dt)
+func _st_teleport(dt: float) -> void:
+	_moves_h._st_teleport(dt)
+func _st_dash(dt: float) -> void:
+	_moves_h._st_dash(dt)
 
-func _st_appear(dt: float) -> void:   # 0x8bf12ea0: the head rises 44 px at 14.667 px/s, then the body blinks in 1.5 s
-	match phase:
-		0:
-			_set_vis("head", true)
-			head_off = Vector2.ZERO
-			_head_layer(2)
-			phase = 1
-		1:
-			head_off.y = maxf(head_off.y - HEAD_RISE_V * dt, -HEAD_RISE)
-			_place_parts()
-			if head_off.y <= -HEAD_RISE:
-				_head_layer(3)
-				_cape_play("a001")
-				_blink_in("cape", 1.5)
-				phase = 2
-				timer = 0.0
-		2:
-			timer += dt
-			if timer >= 1.5:
-				form = 1
-				_end()
+var _attacks_h := FcDraculaAttacks.new(self)   # FcDraculaAttacks (fcdracula_attacks.gd): moved code, forwarders below
+func _st_cape(dt: float) -> void:
+	_attacks_h._st_cape(dt)
 
-func _st_teleport(dt: float) -> void:   # 0x8bf12f50
-	match phase:
-		0:
-			_set_vis("cape", false)
-			_set_vis("head", false)
-			head_on = false
-			var t_len := 1.0 if hard else 1.5
-			timer = 0.0
-			vel.x = (target_x - position.x) / t_len
-			phase = 1
-		1:
-			timer += dt
-			var t_len := 1.0 if hard else 1.5
-			var wall := (r_wall_r != 0) if vel.x > 0.0 else (r_wall_l != 0)
-			if timer >= t_len or wall:
-				vel.x = 0.0
-				position.x = target_x if not wall else position.x
-				position.y = bottom
-				_face(1.0 if dir_byte == 1 else -1.0)
-				_cape_play("a002")
-				head_on = true
-				head_off = Vector2(0.0, -HEAD_RISE)
-				_blink_in("cape", 1.0, 2)   # teleport blink-in mode 4 for 1.0 s, next = 2 (the head box comes on)
-				_blink_in("head", 1.0, 2)
-				phase = 2
-				timer = 0.0
-		2:
-			timer += dt
-			if timer >= 1.0:
-				_end()
+func _st_transform(dt: float) -> void:
+	_moves_h._st_transform(dt)
+func _st_hops(dt: float) -> void:
+	_moves_h._st_hops(dt)
+func _st_turn(dt: float) -> void:
+	_moves_h._st_turn(dt)
 
-func _st_dash(dt: float) -> void:   # 0x8bf131b0
-	match phase:
-		0:
-			_cape_play("a002")
-			_set_vis("cape", true)
-			_set_vis("head", true)
-			vel.x = SPEED_DASH if target_x > position.x else -SPEED_DASH
-			phase = 1
-		1:
-			var wall := (r_wall_r != 0) if vel.x > 0.0 else (r_wall_l != 0)
-			if (vel.x > 0.0 and position.x >= target_x) or (vel.x < 0.0 and position.x <= target_x) or wall:
-				vel.x = 0.0
-				if not wall:
-					position.x = target_x
-				timer = 0.0
-				phase = 2
-		2:
-			timer += dt
-			if timer >= 1.0:
-				_end()
+func _st_spiral(dt: float) -> void:
+	_attacks_h._st_spiral(dt)
 
-func _st_cape(dt: float) -> void:   # 0x8bf13348
-	match phase:
-		0:
-			vel.x = 0.0
-			_mode("head", 2)   # head + cape mode 2 at the start of the cape attack: the head box is on
-			_mode("cape", 2)
-			_flick = false
-			_cape_play("a003")
-			phase = 1
-			timer = 0.0
-		1:   # until the anim reaches its step 4 (anim 3: 31 ticks on frame 3), then 0.3 s
-			timer += dt
-			if timer >= 31.0 / 60.0 + 0.3:
-				phase = 2
-				sub = 0
-		2:
-			_fan(sub)
-			if hard and sub == 0 and (volley & 0x10) != 0:
-				sub = 1
-				phase = 3
-				timer = 0.0
-			else:
-				phase = 4
-				timer = 0.0
-		3:
-			timer += dt
-			if timer >= 0.2:
-				phase = 2
-		4:   # 1.5 s later the head flickers, 0.5 s after the body is shown
-			timer += dt
-			if timer >= 1.5 and not _flick:   # 1.5 s after the volley the head goes into endless flicker (mode 4, timer -1) until another state writes a mode
-				_flick = true
-				_mode("head", 4, 0, -1.0)
-			if timer >= 2.0:
-				_cape_play("a002")
-				_set_vis("cape", true)
-				_end()
+func _st_leap() -> void:
+	_moves_h._st_leap()
 
-func _fan(k: int) -> void:   # 0x8bf15328: count 5 (Hard 7), set A boomerangs and set B arcs
-	var n := 7 if hard else 5
-	var odd := (volley & 1) != 0
-	var a_first := not odd   # even: first volley A + B(-facing), second B(+facing); odd: first B(+facing), second A + B(-facing)
-	var do_a := (k == 0) == a_first
-	var o := position + Vector2(8.0 * facing_f, -32.0)
-	for i in n:
-		var u := float(i) / float(n - 1)
-		if do_a:
-			_fire(o, lerpf(171.0, 158.0, u), lerpf(500.0, 550.0, u), lerpf(200.0, 100.0, u), false, facing_f)
-			_fire(o, lerpf(-50.0, -15.0, u), lerpf(700.0, 500.0, u), lerpf(100.0, 10.0, u), true, -facing_f)
-		else:
-			_fire(o, lerpf(-50.0, -15.0, u), lerpf(700.0, 500.0, u), lerpf(100.0, 10.0, u), true, facing_f)
-
-func _fire(o: Vector2, deg: float, speed: float, par: float, type_b: bool, f: float) -> void:
-	var a := deg_to_rad(deg)
-	var w := (int(par) * 256) & 0xffff
-	if type_b:
-		w |= 0x80000000
-	var spec := {"type": 0xb, "id": 6, "pos": o, "vel": Vector2(cos(a) * speed * f, -sin(a) * speed), "power": atk * 1.1, "flags": FLAGS_FAN, "word8": w, "mirror": facing_f < 0.0}
-	shots.append(spec)
-	shot_nodes.append(DllShotFcDraFire.emit(self, spec))
-
-func _st_transform(dt: float) -> void:   # 0x8bf135b8
-	match phase:
-		0:
-			vel.x = 0.0
-			timer = 0.0
-			phase = 1
-			_set_vis("cape", true)
-			_set_vis("head", false)
-		1:
-			timer += dt
-			if timer >= 1.5:
-				_set_vis("cape", false)
-				_set_vis("head", false)
-				head_on = false
-				_anim(5, 1.0)
-				_blink_in("demon", 1.0, 2)   # the demon box comes on at the end of the blink-in (mode 2)
-				sparkles.clear()
-				for i in 6:
-					var a := TAU * float(i) / 6.0
-					var s := Sprite2D.new()
-					s.texture = load("res://assets/enemies_dlc/02/dll_fcdracula/fcdracula/frames/013.png")
-					s.centered = false
-					s.offset = Vector2(-8, -8)
-					s.z_as_relative = false
-					s.z_index = DrawOrder.FRONT   # layer 5 depth 25000
-					add_child(s)
-					sparkles.append({"node": s, "a": a})
-				sparkle_t = 0.0
-				phase = 2
-				timer = 0.0
-		2:
-			timer += dt
-			sparkle_t += dt
-			for s in sparkles:
-				var rad := 20.0 + 200.0 * sparkle_t
-				s.node.position = Vector2(cos(s.a), sin(s.a)) * rad + Vector2(0.0, -32.0)
-			if sparkle_t >= 0.5:
-				for s in sparkles:
-					s.node.queue_free()
-				sparkles.clear()
-			if timer >= 1.0:
-				form = 2
-				_end()
-
-func _st_hops(dt: float) -> void:   # 0x8bf13888
-	match phase:
-		0:
-			hop_bits = HOP_TABLE[hop_i]
-			sub = 0
-			phase = 1
-		1:   # next hop
-			var code := hop_bits & 3
-			hop_bits >>= 2
-			if code == 0 or code == 3:
-				_anim(5, 1.0)
-				_end()
-				return
-			move_sign = facing_f if code == 1 else -facing_f
-			_anim(6, 1.0)
-			sf.set_animation_loop("a006", false)
-			spr.play("a006")
-			spr.set_frame_and_progress(0, 0.0)
-			vel.x = move_sign * (80.0 if code == 1 else 50.0)
-			vel.y = -200.0
-			phase = 2
-			timer = 0.0
-		2:   # airborne
-			timer += dt
-			var wall := (r_wall_r != 0) if vel.x > 0.0 else (r_wall_l != 0)
-			if wall:
-				vel.x = -vel.x
-				move_sign = -move_sign
-			if timer > 0.1 and vel.y >= 0.0 and not terrain.in_air:
-				vel = Vector2.ZERO
-				position.y = bottom if absf(position.y - bottom) < 8.0 else position.y
-				_anim(8, 1.0)
-				phase = 3
-				timer = 0.0
-		3:
-			timer += dt
-			if timer >= 0.2:
-				_anim(5, 1.0)
-				phase = 1
-
-func _st_turn(dt: float) -> void:   # 0x8bf13b78: anim 6 once (17 + 27 ticks)
-	if phase == 0:
-		_face(1.0 if dir_byte == 1 else -1.0)
-		sf.set_animation_loop("a006", false)
-		spr.play("a006")
-		spr.set_frame_and_progress(0, 0.0)
-		timer = 0.0
-		phase = 1
-	else:
-		timer += dt
-		if timer >= 44.0 / 60.0:
-			_end()
-
-func _st_spiral(dt: float) -> void:   # 0x8bf13f30
-	match phase:
-		0:
-			_face(1.0 if dir_byte == 1 else -1.0)
-			sf.set_animation_loop("a009", false)
-			spr.play("a009")
-			spr.set_frame_and_progress(0, 0.0)
-			timer = 0.0
-			phase = 1
-		1:   # anim 9 once (17 + 36 + 17 ticks)
-			timer += dt
-			if timer >= 70.0 / 60.0:
-				timer = 0.0
-				phase = 2
-		2:
-			timer += dt
-			if timer >= (1.0 if hard else 1.5):
-				_spiral_start(1 if hard else 0, 1, position + Vector2(8.0 * facing_f, -44.0))
-				timer = 0.0
-				phase = 3
-		3:
-			timer += dt
-			if timer >= 0.5 and spiral_done:
-				_anim(5, 1.0)
-				_end()
-
-func _st_leap() -> void:   # 0x8bf14100
-	_face(1.0 if dir_byte == 1 else -1.0)
-	_anim(11, 1.0)
-	move_sign = -facing_f
-	vel = Vector2(-facing_f * 120.0, -150.0)
-	_end()
-
-func _st_cast(dt: float) -> void:   # 0x8bf145f0
-	match phase:
-		0:
-			_anim(9, 2.0)
-			timer = 0.0
-			phase = 1
-		1:
-			timer += dt
-			if timer >= 0.5:
-				var tp := _tp()
-				_spiral_start(2, 0, Vector2(tp.x, tp.y - 48.0))
-				phase = 2
-		2:
-			if spiral_done:
-				_anim(5, 1.0)
-				_end()
-
-# ---- spiral emitter 0x8bf15558 / 0x8bf125b8 ----
-func _spiral_start(mode: int, kind: int, center: Vector2) -> void:
-	var c: int = [3, 3, 5][mode]
-	var sp: float = [500.0, 600.0, 700.0][mode]
-	var iv: float = [0.2, 0.15, 0.1][mode]
-	var du: float = [3.0, 3.0, 2.0][mode]
-	var om: float = [10.0531, 10.0531, 8.7965][mode]
-	if facing_f > 0.0:
-		om = -om
-	spiral = {"mode": mode, "count": c, "speed": sp, "interval": iv, "duration": du, "omega": om, "angle": (PI * 0.5 if kind == 0 else 0.0), "t": 0.0, "acc": iv, "center": center}
-	spiral_done = false
-
+func _st_cast(dt: float) -> void:
+	_attacks_h._st_cast(dt)
 func _spiral(dt: float) -> void:
-	if spiral_done or spiral.is_empty():
-		return
-	spiral.t += dt
-	spiral.acc += dt
-	if spiral.acc >= spiral.interval:
-		spiral.acc -= spiral.interval
-		for i in spiral.count:
-			var t: float = spiral.angle + TAU * float(i) / float(spiral.count)
-			var spec := {"type": 0xb, "id": 7, "pos": spiral.center + Vector2(2.0 * sin(t), -2.0 * cos(t)), "vel": Vector2(sin(t), -cos(t)) * spiral.speed, "power": atk * 1.2, "flags": FLAGS_RING, "word8": 0x80000000 if spiral.mode == 2 else 0}
-			shots.append(spec)
-			shot_nodes.append(DllShotFcDraMaku.emit(self, spec))
-		spiral.angle += spiral.omega * dt
-	if spiral.t >= spiral.duration:
-		spiral_done = true
+	_attacks_h._spiral(dt)
+
 
 # ---- hit / HP trigger 0x8bf15068 ----
 # 0x82246df0 stores per hit: +0x1b4 = unit vector (the attack's own +0x20 vector, else unit(victim region centre - attacker region centre)), +0x1cc = the attack object's +0x18 (knock speed,

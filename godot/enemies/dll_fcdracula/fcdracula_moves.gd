@@ -1,0 +1,222 @@
+class_name FcDraculaMoves extends RefCounted
+## DLL_FcDracula movement states: 0 scan, 1 appear, 2 teleport, 3 edge dash, 5 transform, 6 hops, 7 turn, 9 back leap, moved out of enemy_dll_fcdracula.gd (M10 P4).
+## The state fields (+0x44c4..) stay on EnemyDllFcDracula and are read as own.x.
+
+var own: EnemyDllFcDracula
+
+func _init(o: EnemyDllFcDracula) -> void:
+	own = o
+
+func _st_scan() -> void:   # 0x8bf12b08: one 16 px tile probe per update, its result read on the next update
+	if own.phase >= 2:
+		own.scan_frames += 1
+	var hit_now := own.scan_req and (own._solid(own.position + own.scan_pt) or own.scan_frames > 600)   # +0x274: the host's answer to the request of the last update (600: open test rooms)
+	match own.phase:
+		0:
+			own._mode("head", 3)
+			own.phase = 1
+		1:
+			if own.terrain.in_air:
+				return   # +0x258: wait for the spawn drop to land
+			own.scan_off = [-32, -32, 0, 0]
+			own.scan_req = false
+			own.phase = 2
+		2, 3, 4, 5:
+			var k: int = own.phase - 2
+			if hit_now:
+				own.scan_req = false
+				match own.phase:
+					2: own.bottom = float(EnemyDllFcDracula._t16(float(own.scan_off[0]) + own.position.y) * 16 - 1)
+					3: own.top = float((EnemyDllFcDracula._t16(float(own.scan_off[1]) + own.position.y) + 1) * 16)
+					4: own.left = float((EnemyDllFcDracula._t16(float(own.scan_off[2]) + own.position.x) + 1) * 16)
+					5: own.right = float(EnemyDllFcDracula._t16(float(own.scan_off[3]) + own.position.x) * 16 - 1)
+				own.phase += 1
+				return
+			own.scan_req = true
+			own.scan_off[k] += 16 if (k == 0 or k == 3) else -16
+			var mid := int((own.scan_off[0] + own.scan_off[1]) / 2.0)   # phases 4 / 5 probe at the middle of the down / up hit offsets
+			own.scan_pt = Vector2(0.0, own.scan_off[k]) if k < 2 else Vector2(own.scan_off[k], mid)
+		6:
+			own.cols = EnemyDllFcDracula._t16(own.right - own.left + 15.0) + 1
+			own.head_on = true
+			own._mode("head", 1)
+			own._end()
+			own.pick_t = EnemyDllFcDracula.PICK_WAIT
+
+func _st_appear(dt: float) -> void:   # 0x8bf12ea0: the head rises 44 px at 14.667 px/s, then the body blinks in 1.5 s
+	match own.phase:
+		0:
+			own._set_vis("head", true)
+			own.head_off = Vector2.ZERO
+			own._head_layer(2)
+			own.phase = 1
+		1:
+			own.head_off.y = maxf(own.head_off.y - EnemyDllFcDracula.HEAD_RISE_V * dt, -EnemyDllFcDracula.HEAD_RISE)
+			own._place_parts()
+			if own.head_off.y <= -EnemyDllFcDracula.HEAD_RISE:
+				own._head_layer(3)
+				own._cape_play("a001")
+				own._blink_in("cape", 1.5)
+				own.phase = 2
+				own.timer = 0.0
+		2:
+			own.timer += dt
+			if own.timer >= 1.5:
+				own.form = 1
+				own._end()
+
+func _st_teleport(dt: float) -> void:   # 0x8bf12f50
+	match own.phase:
+		0:
+			own._set_vis("cape", false)
+			own._set_vis("head", false)
+			own.head_on = false
+			var t_len := 1.0 if own.hard else 1.5
+			own.timer = 0.0
+			own.vel.x = (own.target_x - own.position.x) / t_len
+			own.phase = 1
+		1:
+			own.timer += dt
+			var t_len := 1.0 if own.hard else 1.5
+			var wall := (own.r_wall_r != 0) if own.vel.x > 0.0 else (own.r_wall_l != 0)
+			if own.timer >= t_len or wall:
+				own.vel.x = 0.0
+				own.position.x = own.target_x if not wall else own.position.x
+				own.position.y = own.bottom
+				own._face(1.0 if own.dir_byte == 1 else -1.0)
+				own._cape_play("a002")
+				own.head_on = true
+				own.head_off = Vector2(0.0, -EnemyDllFcDracula.HEAD_RISE)
+				own._blink_in("cape", 1.0, 2)   # teleport blink-in mode 4 for 1.0 s, next = 2 (the head box comes on)
+				own._blink_in("head", 1.0, 2)
+				own.phase = 2
+				own.timer = 0.0
+		2:
+			own.timer += dt
+			if own.timer >= 1.0:
+				own._end()
+
+func _st_dash(dt: float) -> void:   # 0x8bf131b0
+	match own.phase:
+		0:
+			own._cape_play("a002")
+			own._set_vis("cape", true)
+			own._set_vis("head", true)
+			own.vel.x = EnemyDllFcDracula.SPEED_DASH if own.target_x > own.position.x else -EnemyDllFcDracula.SPEED_DASH
+			own.phase = 1
+		1:
+			var wall := (own.r_wall_r != 0) if own.vel.x > 0.0 else (own.r_wall_l != 0)
+			if (own.vel.x > 0.0 and own.position.x >= own.target_x) or (own.vel.x < 0.0 and own.position.x <= own.target_x) or wall:
+				own.vel.x = 0.0
+				if not wall:
+					own.position.x = own.target_x
+				own.timer = 0.0
+				own.phase = 2
+		2:
+			own.timer += dt
+			if own.timer >= 1.0:
+				own._end()
+
+func _st_transform(dt: float) -> void:   # 0x8bf135b8
+	match own.phase:
+		0:
+			own.vel.x = 0.0
+			own.timer = 0.0
+			own.phase = 1
+			own._set_vis("cape", true)
+			own._set_vis("head", false)
+		1:
+			own.timer += dt
+			if own.timer >= 1.5:
+				own._set_vis("cape", false)
+				own._set_vis("head", false)
+				own.head_on = false
+				own._anim(5, 1.0)
+				own._blink_in("demon", 1.0, 2)   # the demon box comes on at the end of the blink-in (mode 2)
+				own.sparkles.clear()
+				for i in 6:
+					var a := TAU * float(i) / 6.0
+					var s := Sprite2D.new()
+					s.texture = load("res://assets/enemies_dlc/02/dll_fcdracula/fcdracula/frames/013.png")
+					s.centered = false
+					s.offset = Vector2(-8, -8)
+					s.z_as_relative = false
+					s.z_index = DrawOrder.FRONT   # layer 5 depth 25000
+					own.add_child(s)
+					own.sparkles.append({"node": s, "a": a})
+				own.sparkle_t = 0.0
+				own.phase = 2
+				own.timer = 0.0
+		2:
+			own.timer += dt
+			own.sparkle_t += dt
+			for s in own.sparkles:
+				var rad := 20.0 + 200.0 * own.sparkle_t
+				s.node.position = Vector2(cos(s.a), sin(s.a)) * rad + Vector2(0.0, -32.0)
+			if own.sparkle_t >= 0.5:
+				for s in own.sparkles:
+					s.node.queue_free()
+				own.sparkles.clear()
+			if own.timer >= 1.0:
+				own.form = 2
+				own._end()
+
+func _st_hops(dt: float) -> void:   # 0x8bf13888
+	match own.phase:
+		0:
+			own.hop_bits = EnemyDllFcDracula.HOP_TABLE[own.hop_i]
+			own.sub = 0
+			own.phase = 1
+		1:   # next hop
+			var code := own.hop_bits & 3
+			own.hop_bits >>= 2
+			if code == 0 or code == 3:
+				own._anim(5, 1.0)
+				own._end()
+				return
+			own.move_sign = own.facing_f if code == 1 else -own.facing_f
+			own._anim(6, 1.0)
+			own.sf.set_animation_loop("a006", false)
+			own.spr.play("a006")
+			own.spr.set_frame_and_progress(0, 0.0)
+			own.vel.x = own.move_sign * (80.0 if code == 1 else 50.0)
+			own.vel.y = -200.0
+			own.phase = 2
+			own.timer = 0.0
+		2:   # airborne
+			own.timer += dt
+			var wall := (own.r_wall_r != 0) if own.vel.x > 0.0 else (own.r_wall_l != 0)
+			if wall:
+				own.vel.x = -own.vel.x
+				own.move_sign = -own.move_sign
+			if own.timer > 0.1 and own.vel.y >= 0.0 and not own.terrain.in_air:
+				own.vel = Vector2.ZERO
+				own.position.y = own.bottom if absf(own.position.y - own.bottom) < 8.0 else own.position.y
+				own._anim(8, 1.0)
+				own.phase = 3
+				own.timer = 0.0
+		3:
+			own.timer += dt
+			if own.timer >= 0.2:
+				own._anim(5, 1.0)
+				own.phase = 1
+
+func _st_turn(dt: float) -> void:   # 0x8bf13b78: anim 6 once (17 + 27 ticks)
+	if own.phase == 0:
+		own._face(1.0 if own.dir_byte == 1 else -1.0)
+		own.sf.set_animation_loop("a006", false)
+		own.spr.play("a006")
+		own.spr.set_frame_and_progress(0, 0.0)
+		own.timer = 0.0
+		own.phase = 1
+	else:
+		own.timer += dt
+		if own.timer >= 44.0 / 60.0:
+			own._end()
+
+func _st_leap() -> void:   # 0x8bf14100
+	own._face(1.0 if own.dir_byte == 1 else -1.0)
+	own._anim(11, 1.0)
+	own.move_sign = -own.facing_f
+	own.vel = Vector2(-own.facing_f * 120.0, -150.0)
+	own._end()
