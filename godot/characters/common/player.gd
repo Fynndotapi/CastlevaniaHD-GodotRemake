@@ -651,90 +651,36 @@ func _regen_hp(dt: float) -> void:   # P::Update 0x830a8228: HP += (S+0x28 base 
 		return
 	hp = clampf(hp + (hp_regen_equip * 0.2 + (hp_regen_walk / 3.0 if moving else 0.0)) * dt, 0.0, max_hp)
 
-# --- Equipment stats (EquipStats.fold of the worn armour; EQUIPMENT_EFFECTS.md 3-4, COMBAT.md "Player stats") ---
-# Sets the stat block the walk / dash / slide / damage / regen code reads. Called with the fold of the equipped rows.
+var _equip := PlayerEquip.new(self)   # PlayerEquip (player_equip.gd): moved code, forwarders below
 func apply_equip(fold: Dictionary) -> void:
-	_last_fold = fold
-	equip_stat = fold.get("stat", {})
-	if ailments != null:
-		var rb: Array = (fold.get("ailment_resist", [0, 0, 0]) as Array).duplicate()   # armour resist columns (vt+0x2fc..0x304)
-		rb[PlayerAilments.POISON] = int(rb[PlayerAilments.POISON]) + int(enchant_stat.get(SomaSouls.OFF_POISON_RESIST, 0))   # Zombie (S+0x54) / Ectoplasm (S+0x50), SO-P2
-		rb[PlayerAilments.CURSE] = int(rb[PlayerAilments.CURSE]) + int(enchant_stat.get(SomaSouls.OFF_CURSE_RESIST, 0))
-		ailments.resist_bonus = rb
-	mp_regen_equip = float(equip_stat.get(6, 0)) + float(enchant_stat.get(SomaSouls.OFF_MP_REGEN, 0))   # block[1] (t 6) + Treant: x0.2 MP/s, see _regen_mp
-	mp_regen_walk = float(equip_stat.get(8, 0))    # block[3] (t 8): x1/3 MP/s while moving
-	hp_regen_equip = float(equip_stat.get(7, 0)) + float(enchant_stat.get(SomaSouls.OFF_HP_REGEN, 0))   # block[0] (t 7) + The Creature: x0.2 HP/s, see _regen_hp
-	succubus_heal = float(enchant_stat.get(SomaSouls.OFF_SUCCUBUS, 0.0))
-	hurt_coins = int(enchant_stat.get(SomaSouls.OFF_COINS, 0))
-	hp_regen_walk = float(equip_stat.get(9, 0))    # block[2] (t 9): x1/3 HP/s while moving
-	equip_def = float(fold.get("def", 0))
-	var b: Dictionary = fold.get("bonus", {})
-	con_bonus = float(b.get("CON", 0))
-	mnd_bonus = float(b.get("MND", 0))
-	lck_bonus = float(b.get("LCK", 0))
-	astral_ring = equip_stat.has(0x0f)             # Astral Ring (t 0x0f, +30): costs paid from HP, COMBAT.md "MP" (CONFIRMED)
-
-# Message 0x114 (0x82460b38 case 0x114 -> 0x8244e268(+0xb6c)): one of the player's attacks dealt damage > 0 to an enemy. The heal applies when |value| >= 1:
-# HP += int(value) (x Blessed Ankh like every positive heal, 0x8244e268), heal digits. Dead players are not healed. SO-P3.
+	_equip.apply_equip(fold)
 func on_dealt_damage() -> void:
-	if succubus_heal < 1.0 or dead or hp <= 0.0:
-		return
-	heal_int(int(succubus_heal))
-
-## The shared positive heal 0x8244e268 (HP += amt x Blessed Ankh, heal digits): Succubus, the Persephone vacuum (SO-G12).
+	_equip.on_dealt_damage()
 func heal_int(amount: int) -> void:
-	if dead or hp <= 0.0 or amount < 1:
-		return
-	var amt := amount
-	if equip_stat.get(0x25, 0) > 0:
-		amt = int(float(amt) * (1.0 + 0.01 * float(equip_stat[0x25])))
-	UseItem.apply_hp(self, amt)
-	if get_parent() != null:
-		DamageNumber.spawn_player(self, amt, DamageNumber.ROW_HEAL)
-
-# 1 + 0.01 x block value of effect type t (the P+0x184..0x190 percents of PLAYER_PHYSICS.md).
+	_equip.heal_int(amount)
 func _boost(t: int) -> float:
-	return 1.0 + 0.01 * float(equip_stat.get(t, 0))
-
-# Walk speed 90 x (1 + 0.01 x (P.184 + P.188)): run speed max (Winged 50 / Mercury 20, t 1) and the Heavy Armor slow (min -20, t 0x1e).
-# Applied everywhere the walk speed is (ground walk, air control). FACTS "Base walk speed" (CONFIRMED 0x830ab2e8).
+	return _equip._boost(t)
 func walk_speed() -> float:
-	return WALK * (0.5 if water else 1.0) * (1.0 + 0.01 * float(equip_stat.get(1, 0) + equip_stat.get(0x1e, 0)))
-
-# Damage taken x(1 + v/100) while the Feather Gear value v (t 0x1b) is negative: -20 -> x0.8 (0x82452198, CONFIRMED code).
+	return _equip.walk_speed()
 func damage_taken_mult() -> float:
-	return 1.0 + 0.01 * minf(float(equip_stat.get(0x1b, 0)), 0.0)
-
-# Soma DEF (0x82451aa8): (equip DEF + 0.5 x (CON + CON bonus)) x (1 + 0.01 x t 0x22 while the Fury Plate timer runs). The timer is PlayerDamage.fury_t.
+	return _equip.damage_taken_mult()
 func defense() -> float:
-	var fury := float(equip_stat.get(0x22, 0)) if damage != null and damage.fury_t > 0.0 else 0.0
-	return CvDamage.player_def(equip_def, con + con_bonus, float(equip_stat.get(0x22, 0)), fury > 0.0)
-
-func magic_defense() -> float:   # M = MND base + bonus (0x82452198)
-	return mnd + mnd_bonus
-
-# Block roll (resolver 0x8244bf10): blocked if RNG % 10000 < 10 x int(LCK + bonus) + int(10 x t 0x1c); no Impervious Mail = never.
+	return _equip.defense()
+func magic_defense() -> float:
+	return _equip.magic_defense()
 func block_threshold() -> int:
-	return int(lck + lck_bonus) * 10 + int(float(equip_stat.get(0x1c, 0)) * 10.0) if equip_stat.get(0x1c, 0) > 0 else 0
-
-# Ancient Armor (t 0x1d > 0): every hit that gets through deals max HP x v x 0.01 instead of the computed damage (0x8244bf10).
+	return _equip.block_threshold()
 func ancient_damage() -> float:
-	return max_hp * float(equip_stat.get(0x1d, 0)) * 0.01
-
-# Berserker Mail (t 0x2b > 0): damage taken x (1 + v/100) (0x8244bf10); the same stat scales damage dealt (0x8245f478), see damage_dealt_mult.
+	return _equip.ancient_damage()
 func berserker_taken_mult() -> float:
-	return 1.0 + 0.01 * float(equip_stat.get(0x2b, 0)) if equip_stat.get(0x2b, 0) > 0 else 1.0
-
-func damage_dealt_mult() -> float:   # attacker side, enemy hits (0x8245f478); not wired into SomaAttack
-	return berserker_taken_mult()
-
-func enemy_def_mult() -> float:   # Dragon Helm (t 0x29 > 0): enemy DEF x (1 - v/100) (0x8245f3c8); not wired into SomaAttack
-	return 1.0 - 0.01 * float(equip_stat.get(0x29, 0)) if equip_stat.get(0x29, 0) > 0 else 1.0
-
-# Spiked Boots (t 3) and Combo Boots (t 4 x kick hits): kick attack power x (1 + 0.01 x (s3 + s4 x obj+0x258)), anims 0x2d / 0x2e (0x830a63d0).
-# Used by kick_power() (CHARACTER_PHYSICS.md "Dive kick").
+	return _equip.berserker_taken_mult()
+func damage_dealt_mult() -> float:
+	return _equip.damage_dealt_mult()
+func enemy_def_mult() -> float:
+	return _equip.enemy_def_mult()
 func kick_equip_mult() -> float:
-	return 1.0 + 0.01 * float(equip_stat.get(3, 0) + equip_stat.get(4, 0) * kick_hits)
+	return _equip.kick_equip_mult()
+
 
 ## Draw offset (obj+0x2d / +0x30 / +0x34, weapon art row 4's hop): added to the body sprite point, the target point and the weapon object; the body, feet and hurt box stay put.
 var draw_offset := Vector2.ZERO
@@ -791,59 +737,10 @@ func begin_stone() -> void:
 		if air == Air.NONE or air == Air.KICK:
 			_air(Air.FALL)
 
-## Persephone's vacuum, player side (read 2026-11-15, enemies/pros.md "Suction"). Host 0x8244b018 every frame, after the body region: unless 0x82451df8
-## (untouchable 0x82451e70, or any running entry in the victim re-hit list +0xb34), the target point (0x82448730) lies in an enemy suction point
-## (0x823c3718, mask 0x40000000), the DLL is female (vt+0x248 = 1: Charlotte, Yoko, Maria, Shanoa = CharacterDef.slide_se2), 0x82455910 finds room to
-## stand at the feet (the tile column between the rect top and the standing rect top, vt+0x290(.., 1); Godot can_stand) and the motion mode
-## vt+0x28c (obj+0x134) is 0 or 1 (on the ground, crouch / slide included): DLL vt+0x214(0xd) = hit type 0xd, which the running state's hurt check
-## (0x831caa40) turns into state 0x1d, and 0x8244d438 clears the two hand weapon objects (fields +0x70..+0x84; meaning not traced, Godot cancels the
-## swing / cast). Enter 0x831c85b0: hurt voice 0x831c8018 (hit type 0xd -> variant vt+0x478: Charlotte 0x48 VX_CHA_ETC3, Yoko 0x4a VX_YOK_ETC5,
-## Maria 0x46 VX_MAR_ETC1, Shanoa 0 = none), motion mode 0, anim 0xfd (OPD `tyaku`), speeds / accelerations 0. Update 0x831c8680: dead -> death;
-## hit type 0 -> idle (vt+0x158(1)); 0xd -> cleared (stay); another hit type -> the normal hurt dispatch. No pull, no damage of its own: the player
-## just stands still while the vacuum covers the target point, and Shanoa's Update also tries Magnes (Godot: the skill block runs first).
+var _vacuum := PlayerVacuum.new(self)   # PlayerVacuum (player_vacuum.gd): moved code, forwarders below
 func _vacuum_step() -> bool:
-	var caught := _vacuum_catch()
-	if caught and not vacuum:
-		_enter_vacuum()
-	if not vacuum:
-		return false
-	if dead or hurt_t > 0.0 or knock or stone or held_by != null:   # another hit type / state took over
-		vacuum = false
-		return false
-	if caught:
-		vacuum_hold = true
-	elif vacuum_hold:
-		vacuum_hold = false   # the update clears the last 0xd ...
-	else:
-		vacuum = false        # ... and the next one returns to idle (state 1)
-		return false
-	vel = Vector2.ZERO
-	air_mvx = 0.0
-	air_ax = 0.0
-	_play_dll(0xfd)
-	return true
+	return _vacuum._vacuum_step()
 
-func _vacuum_catch() -> bool:
-	if dead or in_maiden or def == null or not def.slide_se2 or not on_ground:
-		return false
-	if ailments != null and ailments.untouchable():
-		return false
-	if damage != null and not damage.rehit_list.is_empty():
-		return false
-	return SuctionPoints.hit(false, target_point()) and can_stand()
-
-func _enter_vacuum() -> void:
-	vacuum = true
-	vacuum_hold = true
-	if attack != null:
-		attack.cancel()
-	if soul != null:
-		soul.cancel()
-	slide_t = -1.0; dash_t = -1.0; land = 0
-	crouching = false
-	if damage != null:
-		damage.hit_type = 0
-	SePlayer.voice(int(VACUUM_VOICE.get(def.key, 0)), position, self)
 
 const VACUUM_VOICE := {"Charlotte": 0x48, "Yoko": 0x4a, "Maria": 0x46, "Shanoa": 0}   # DLL vt+0x478 (cue tables read 2026-11-15: ETC3 / ETC5 / ETC1)
 
@@ -1007,64 +904,23 @@ const INVIS_RATE := 1.5
 var invis_fade := 0.0
 var _trail_cape_off := false   # the host pushes event 1 off at fade 1.0 and on again at 0 (ability bit 2 characters)
 
+var _look := PlayerLook.new(self)   # PlayerLook (player_look.gd): moved code, forwarders below
 func _invis_step(dt: float) -> void:
-	invis_fade = move_toward(invis_fade, 1.0 if int(equip_stat.get(0x23, 0)) > 0 else 0.0, INVIS_RATE * dt)
-	_invis_look()
+	_look._invis_step(dt)
+
 
 
 var _invis_mat: ShaderMaterial = null    # CI-1: the optcam body material while invis_fade > 0
 var _plain_body_mat: Material = null
 
-## CI-1 (EQUIPMENT_EFFECTS.md "Cape of Invisibility"): while the fade is above 0 the body is drawn with the optcam shader (amount = fade, power 0.5, normal blend); at 0 the plain material returns.
-## The optcam path has no palette colour offset (the shader decoded from the exe has none), so the colour variant is not shown while it is up.
-func _invis_look() -> void:
-	if spr == null:
-		return
-	if invis_fade > 0.0:
-		if _invis_mat == null:
-			_plain_body_mat = spr.material
-			_invis_mat = Optcam.material(_plain_body_mat, 0.0, 0.5)
-			spr.material = _invis_mat
-		_invis_mat.set_shader_parameter("amount", clampf(invis_fade, 0.0, 1.0))
-	elif _invis_mat != null:
-		spr.material = _plain_body_mat
-		_invis_mat = null
-		_plain_body_mat = null
 
 func _process(_dt: float) -> void:
 	if _invis_mat != null:
 		Optcam.update_quad(spr, _invis_mat)   # c5 each draw
 
 func _body_trail_step() -> void:
-	if invis_fade >= 1.0:
-		_trail_cape_off = true
-	elif invis_fade <= 0.0:
-		_trail_cape_off = false
-	if _trail_cape_off and body_trail != null and body_trail.shown:
-		body_trail.stop()
-	if _trail_cape_off:
-		return
-	if def == null or def.ability_mask & 2 == 0 or not body_trail_enabled or spr == null or spr.sprite_frames == null or not _sprite_placed:
-		return
-	if body_trail == null:
-		body_trail = AfterimageTrail.new()
-		body_trail.top_level = true
-		body_trail.z_index = -1
-		body_trail.tint_blue = true
-		body_trail.colour = Color(1, 1, 1, 1)   # +0x68 = -1
-		body_trail.material = _plain_body_mat if _plain_body_mat != null else spr.material   # CI-1: never the optcam body material (its quad is set per frame for the body only)
-		add_child(body_trail)
-		body_trail.start(0.4, 1.0, 0.1)
-	if dead:
-		if body_trail.shown:
-			body_trail.stop()
-		return
-	if not body_trail.shown:
-		body_trail.start(0.4, 1.0, 0.1)
-	var tex := spr.sprite_frames.get_frame_texture(spr.animation, spr.frame)
-	if tex != null:
-		body_trail.set_frame_source(tex, spr.position, spr.flip_h, false)
-		body_trail.record_frame(global_position, 0.0)
+	_look._body_trail_step()
+
 
 func _physics_process(delta: float) -> void:
 	_dust_watch()
