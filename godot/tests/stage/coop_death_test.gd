@@ -189,10 +189,12 @@ func _go() -> void:
 	SkeletonForm.become(p0)
 	chest._give(p0, GimmickChest.WATER_OF_LIFE)
 	_check("chest give to a skeleton: lost", not SkeletonForm.holds_water(p0))
-	# skeleton hooks: body sprite offsets zeroed, no pause menu
+	# skeleton hooks: the skl_pl frame offsets are kept (0x82449c30 zeroes the palette row, not the offsets; V 2026-11-29: zeroed = sunk into the floor), no pause menu
 	p0.facing = 1
 	p0._place_sprite()
-	_check("skeleton: body sprite offsets zeroed", p0.spr.position == Vector2.ZERO, str(p0.spr.position))
+	var sk_off: Vector2 = p0.spr.sprite_frames.get_meta("offsets")[p0.spr.animation][p0.spr.frame]
+	var tx := p0.spr.sprite_frames.get_frame_texture(p0.spr.animation, p0.spr.frame)
+	_check("skeleton: frame offset kept, feet on the floor", p0.spr.position.y == sk_off.y and absf(sk_off.y + tx.get_image().get_used_rect().end.y) <= 2.0, str(p0.spr.position))
 	var sm := StageMenu.new()
 	root.add_child(sm)
 	sm.setup(p0, null)

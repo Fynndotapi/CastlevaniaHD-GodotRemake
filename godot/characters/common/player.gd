@@ -695,7 +695,7 @@ var body_hidden := false:
 func _place_sprite() -> void:
 	_sprite_placed = true
 	var offs: Array = spr.sprite_frames.get_meta("offsets")[spr.animation]
-	var o: Vector2 = Vector2.ZERO if SkeletonForm.is_skeleton(self) else offs[spr.frame]   # skeleton form: body sprite offsets zeroed (0x82449c30, COOP.md)
+	var o: Vector2 = offs[spr.frame]
 	SpriteFlip.place(spr, o + draw_offset, facing < 0)
 
 func _stand_box() -> Rect2:

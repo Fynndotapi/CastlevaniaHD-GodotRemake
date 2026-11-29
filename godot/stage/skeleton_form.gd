@@ -4,12 +4,14 @@
 # HP = max = 100. Skeletons cannot use items or open the menu. The character DLL keeps its own states; the host only swaps the sprite: 0x8244a250 maps the
 # DLL anim id to a skl_pl anim (below). Revive 0x8244ece0(p, 0): character sprite, base max HP from the character table, equipment rebuilt (0x8245abe8),
 # HP = full max; MP unchanged (INFERRED).
-# Hooks (2026-11-15): Player._place_sprite zeroes the body sprite offset for a skeleton (0x82449c30); StageMenu.open_pause refuses a skeleton.
+# Hooks: StageMenu.open_pause refuses a skeleton. 0x82449c30 zeroes the palette row (sprite +0x54), not the frame offsets: the skl_pl frames keep their
+# offsets, loaded with the frame pivot at SKL_ORIGIN for every character (V 2026-11-29: Richter skeleton drawn sunk into the floor with zeroed offsets).
 # Gap: the skeleton's INT source (Soma def int_stat).
 class_name SkeletonForm
 
 const SKL_DIR := "res://assets/players/skl_pl"
 const SKL_HP := 100.0          # 0x821c4464
+const SKL_ORIGIN := Vector2(0, -20)   # INFERRED: the visible bottom of every ground frame of skl_pl is 20 px below its pivot (69, 77); this puts the feet on the floor, as every character's own idle (gap 0)
 const A_REST := 2              # A_SKEL_2
 const A_WALK := 0              # A_SKEL_0
 const A_THROW := 5
@@ -37,15 +39,16 @@ static func skl_anim(dll_id: int) -> int:
 		return A_THROW
 	return A_REST
 
-# Soma OPD anim name ("aNNN", the names Player plays) -> "a00X" of skl_pl, built from Soma's animmap (DLL id -> OPD) and every Soma anim name of `frames`
+# The character's OPD anim name ("aNNN", the names Player plays) -> "a00X" of skl_pl, built from that character's animmap (DLL id -> OPD, key = CharacterDef.key)
+# and every anim name of `frames`
 # (a name the map does not reach plays A_SKEL_2).
-static func remap_for(soma_frames: SpriteFrames) -> Dictionary:
+static func remap_for(soma_frames: SpriteFrames, key := "Soma") -> Dictionary:
 	var out := {}
 	if soma_frames != null:
 		for n in soma_frames.get_animation_names():
 			out[String(n)] = "a%03d" % A_REST
 	var f := FileAccess.open("res://assets/players/animmap.json", FileAccess.READ)
-	var m = JSON.parse_string(f.get_as_text()).get("Soma", {}).get("map", []) if f != null else []
+	var m = JSON.parse_string(f.get_as_text()).get(key, {}).get("map", []) if f != null else []
 	var seen := {}
 	for i in m.size():
 		if m[i] == null:
@@ -78,9 +81,9 @@ static func become(p: Node2D, world: Node2D = null, objects: StageObjects = null
 	p.hp = SKL_HP
 	var d: CharacterDef = p.def
 	var soma_frames: SpriteFrames = saved.frames
-	p._remap = remap_for(soma_frames)
+	p._remap = remap_for(soma_frames, d.key if d != null else "Soma")
 	p._colour_off = {}
-	p.spr.sprite_frames = OpdLoader.load_object(SKL_DIR, d.use_pivot if d != null else false, d.sprite_origin if d != null else Vector2.ZERO)
+	p.spr.sprite_frames = OpdLoader.load_object(SKL_DIR, true, SKL_ORIGIN)
 	p.spr.material = OpdLoader.make_material(SKL_DIR)
 	p.cur_anim = ""
 	# the weapon swing and the soul cast are replaced by the bone throw (X / Y only)
@@ -94,6 +97,8 @@ static func become(p: Node2D, world: Node2D = null, objects: StageObjects = null
 	var w: Node2D = world if world != null else (p.get_parent() as Node2D)
 	t.setup(p, w, [], null)
 	t.stage = objects
+	if p.get("use_script") == true:
+		t.set_physics_process(false)   # a remote copy: its console throws the bones (GameInput here is this console's pad)
 	p.soul = t
 	p.set_meta("skel_throw", t)
 
