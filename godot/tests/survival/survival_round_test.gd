@@ -114,14 +114,14 @@ func _init() -> void:
 	s2.hud = h2
 	h2.timer_started = true
 	s2.members_fn = func() -> int: return 1
-	s2._process(0.016)
+	s2._physics_process(0.016)
 	_eq("1 member left: result -1 (Failed)", s2.result, -1)
 	var s2b := _sess(0, {})
 	var h2b := Hud.create([], true)
 	root.add_child(h2b)
 	s2b.hud = h2b
 	s2b.members_fn = func() -> int: return 1
-	s2b._process(0.016)
+	s2b._physics_process(0.016)
 	_eq("the member rule waits for the timer", s2b.result, 0)
 	# ---- state 12: connection lost / no own result for 10 s -> You Win
 	var s3 := _sess(0, {2: 400})
@@ -131,10 +131,10 @@ func _init() -> void:
 	s3.members_fn = func() -> int: return 2
 	s3.survival_connection_lost()
 	for i in 590:
-		s3._process(1.0 / 60.0)
+		s3._physics_process(1.0 / 60.0)
 	_eq("connection lost: still waiting at 9.8 s", s3.result, 0)
 	for i in 20:
-		s3._process(1.0 / 60.0)
+		s3._physics_process(1.0 / 60.0)
 	_eq("connection lost: 10.0 s without an own result -> You Win", s3.result, StageSession.RESULT_WIN)
 	# ---- online: 3 consoles, the host ends, the clients keep their OWN result after message 7
 	var r1: Array = await _round(port, 3)
