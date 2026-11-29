@@ -22,4 +22,4 @@ Castlevania and Harmony of Despair are trademarks of Konami. This is a non-comme
 ## License
 The code is open source under the [MIT License](LICENSE): use it, change it and share it, as long as you keep the copyright notice. It covers our code only, not the original game's assets.
 
-If you use this project in your own game or remake, please credit **CastlevaniaHD-GodotRemake** (https://github.com/godotvaniahd/CastlevaniaHD-GodotRemake) somewhere players can see it, such as the credits or README. Not required, just appreciated.
+**Using our code or research? Link this repo as credit (https://github.com/godotvaniahd/CastlevaniaHD-GodotRemake). No other strings attached.**
