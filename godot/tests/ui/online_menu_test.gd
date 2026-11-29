@@ -211,14 +211,14 @@ func _init() -> void:
 	_eq("chapter Any -> 1", m._value("chapter"), "1")
 	m.change(-1)
 	_eq("... back to Any", m._value("chapter"), "Any")
-	m.results = [{"id": "aa", "name": "Alice", "chapter": 2, "hard": false, "players": 2, "max": 4, "age_s": 12}, {"id": "bb", "name": "Bob", "chapter": 1, "hard": true, "players": 1, "max": 6, "age_s": 300}]
+	m.results = [{"id": "aa", "name": "Alice", "chapter": 2, "hard": false, "players": 2, "max": 4, "age_s": 12, "rtc": true}, {"id": "bb", "name": "Bob", "chapter": 1, "hard": true, "players": 1, "max": 6, "age_s": 300}]
 	m._enter(OnlineMenu.Page.RESULTS)
 	_eq("result rows", m.list.rows.map(func(r): return r.text), ["Alice 2/4", "Bob 1/6"])
 	_eq("result hint", m.hint_label.text, "Chapter 2, Normal, 12 s ago.")
 	var picks := []
-	m.join_online_requested.connect(func(id): picks.append(id))
+	m.join_online_requested.connect(func(id, rtc): picks.append([id, rtc]))
 	m.list.handle("menu_ok")
-	_eq("picking a team requests the join", picks, ["aa"])
+	_eq("picking a team requests the join with its transport (a web demo team is WebRTC)", picks, [["aa", true]])
 	m._on_back()
 	_eq("Back from the results -> filter", m.page, OnlineMenu.Page.CUSTOM)
 	m._on_back()

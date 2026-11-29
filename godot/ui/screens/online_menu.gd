@@ -10,7 +10,7 @@ class_name OnlineMenu extends MenuFrame
 signal host_requested(settings: Dictionary)   # {max, hard, chapter, port}
 signal join_requested(ip: String, port: int)
 signal join_code_requested(code: String)       # Join by Code (internet play)
-signal join_online_requested(lobby_id: String) # a team picked from the Custom Match result list
+signal join_online_requested(lobby_id: String, rtc: bool) # a team picked from the Custom Match result list (rtc = a WebRTC team, e.g. hosted in the web demo)
 signal quick_requested(settings: Dictionary)   # Quick Match: join the best team or create one (settings as host_requested)
 signal join_cancelled
 signal to_main_menu
@@ -431,7 +431,7 @@ func _on_confirm(i: int) -> void:
 		Page.RESULTS:
 			var k := int(str(row.id).substr(1))
 			if k < results.size():
-				join_online_requested.emit(str(results[k].get("id", "")))
+				join_online_requested.emit(str(results[k].get("id", "")), bool(results[k].get("rtc", false)))
 
 func _begin_search() -> void:   # Custom Match: ask the server for the waiting teams that match the filter
 	if rv == null:

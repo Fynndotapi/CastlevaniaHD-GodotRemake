@@ -102,6 +102,10 @@ static func error_reason(r: Dictionary) -> String:
 			return e
 		"rate", "rate_limit":
 			return "server"
+		"transport":   # the server answered: ENet vs WebRTC team mismatch, not a server problem
+			return "unreachable"
+		"no_relay", "relay_limit":
+			return "relay"
 	if int(r.status) == 429:
 		return "server"
 	if int(r.status) == 404 or e == "not_found" or e == "unknown":

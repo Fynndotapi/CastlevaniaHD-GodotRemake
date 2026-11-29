@@ -143,10 +143,10 @@ func _online_by_code(code: String, m: OnlineMenu) -> void:
 	_online_wait(n, m, "Searching for the team...")
 	n.join_code(code)
 
-func _online_by_id(lobby_id: String, m: OnlineMenu) -> void:
+func _online_by_id(lobby_id: String, rtc: bool, m: OnlineMenu) -> void:
 	var n := _new_net()
 	_online_wait(n, m, "Connecting to the team...")
-	n.join_online(lobby_id)
+	n.join_online(lobby_id, rtc)   # the server refuses an ENet join of a WebRTC team and the other way round (409 transport)
 
 func _online_quick(settings: Dictionary, m: OnlineMenu) -> void:
 	var n := _new_net()
