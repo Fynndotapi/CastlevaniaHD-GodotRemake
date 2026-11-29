@@ -15,6 +15,9 @@ static func create(p_stage_id: String) -> BgmPlayer:
 	b.name = "Bgm"
 	b.stage_id = p_stage_id
 	b.add_to_group("bgm")
+	# Stream playback, never the web default "Sample": Godot's web sample player ignores loop_offset (its "ended" handler starts the
+	# buffer again at 0), so every loop replayed the intro (docs/AUDIO.md "Web playback"). Desktop already plays as a stream.
+	b.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	b.volume_db = b._level()
 	return b
 

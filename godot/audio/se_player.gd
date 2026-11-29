@@ -185,6 +185,8 @@ static func play_loop_cue(cue_name: String, pos = null) -> AudioStreamPlayer2D:
 	p2.position = pos if pos is Vector2 else Vector2.ZERO
 	p2.max_distance = 4000.0
 	p2.stream = s
+	if s is AudioStreamOggVorbis and (s as AudioStreamOggVorbis).loop:
+		p2.playback_type = AudioServer.PLAYBACK_TYPE_STREAM   # web "Sample" playback ignores loop_offset (BgmPlayer.create)
 	p2.volume_db = float(c.get("db", 0.0)) + SoundVolume.offset_db(SoundVolume.Group.VOICE if c.get("voice", false) else SoundVolume.Group.SFX)
 	host.add_child(p2)
 	p2.play()

@@ -23,6 +23,8 @@ func _boss() -> void:
 	# boss switch (0x82599f08): a boss's fight-start signal switches to the boss cue once; same cue = no restart
 	var b := BgmPlayer.create("00_00")
 	root.add_child(b)
+	# web: sample playback ignores loop_offset and restarts the track at 0 on every loop, so the music must be a stream
+	check(b.playback_type == AudioServer.PLAYBACK_TYPE_STREAM, "music uses stream playback (web loop point)")
 	b.play_stage()
 	check(b.cue_name == "BGM_1_1" and b.slot == -1, "starts on the stage cue")
 	var boss := Node.new()

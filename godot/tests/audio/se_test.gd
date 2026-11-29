@@ -36,6 +36,8 @@ func _run() -> void:
 	var lp := SePlayer.play_loop(0x17, Vector2.ZERO)   # SE_SW_BIBLE
 	if FileAccess.file_exists("res://assets/audio/se.json"):
 		check(lp != null and lp.playing, "loop handle plays")
+		if lp != null and lp.stream is AudioStreamOggVorbis and lp.stream.loop:
+			check(lp.playback_type == AudioServer.PLAYBACK_TYPE_STREAM, "looping SE uses stream playback (web loop point)")
 	SePlayer.stop_loops()
 	check(lp == null or lp.is_queued_for_deletion(), "stop_loops frees a loop left playing")
 	check(SePlayer._loops.is_empty(), "stop_loops clears the list")
