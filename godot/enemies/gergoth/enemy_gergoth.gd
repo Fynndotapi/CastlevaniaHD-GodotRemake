@@ -339,38 +339,16 @@ func _shake(duration: float, amp: float) -> void:
 	if on_shake.is_valid():
 		on_shake.call(duration, amp)
 
-# One call of 0x8229a038 (decoded 2026-11-03): base scale frand(1, 2), end scale frand(2, 3), vy frand(-60, -30), vx frand(0, 30); walk / step back (states 0,
-# 15) halve the end scale, the jump (2) doubles vx, the death (11) doubles the end scale and vx and takes 1.5 x the base and vy. Three puffs: at x, at x + 16,
-# then x again (the -16 undoes the +16, as the code does) with vx negated. GergothDust does the motion, fade and growth.
+var _fx := GergothFx.new(self)   # M10 P4: gergoth_fx.gd
 func _dust3(at: Vector2) -> void:
-	var b := rng.randf_range(1.0, 2.0)
-	var e := rng.randf_range(2.0, 3.0)
-	var vy := rng.randf_range(-60.0, -30.0)
-	var vx := rng.randf_range(0.0, 30.0)
-	var sp := rng.randf_range(-PI / 100.0, PI / 100.0)   # _UNK_821e0130 / 0x821e0134
-	if state == S_WALK or state == S_BACK:
-		e *= 0.5
-	elif state == S_JUMP:
-		vx *= 2.0
-	elif state == S_DEATH:
-		e *= 2.0
-		b *= 1.5
-		vx *= 2.0
-		vy *= 1.5
-		sp *= 5.0
-	var x := at.x
-	for i in 3:
-		if i == 1:
-			x += DUST_X
-		elif i == 2:
-			x -= DUST_X
-			vx = -vx
-		dust_n += 1
-		GergothDust.spawn(get_parent(), Vector2(x, at.y), Vector2(vx, vy), b, e, sp)
-
+	_fx._dust3(at)
 func _dust(at: Vector2, n: int, spread := 0.0) -> void:
-	dust_n += n
-	Dust.puffs(get_parent(), at, n, spread, DUST_TINT)
+	_fx._dust(at, n, spread)
+func _sleep_bubbles(dt: float) -> void:
+	_fx._sleep_bubbles(dt)
+func _clear_bubbles() -> void:
+	_fx._clear_bubbles()
+
 
 # Foot event (walk / step back): SE_BS_GEGOS_FOOT + shake (docs state 0 / 15), on the INFERRED contact steps.
 func _foot_events() -> void:
@@ -386,29 +364,6 @@ func _foot_events() -> void:
 		_sound(SE_FOOT)
 		_shake(FOOT_SHAKE.x, FOOT_SHAKE.y)
 
-# While asleep: one bubble per 0.5 s, 4 in a row, then the set is cleared and restarts (0x8229ad58).
-func _sleep_bubbles(dt: float) -> void:
-	bubble_t += dt
-	if bubble_t < BUBBLE_T:
-		return
-	bubble_t -= BUBBLE_T
-	if bubbles.size() >= BUBBLE_N:
-		_clear_bubbles()
-		return
-	var k := bubbles.size()
-	var head := jp.joint_pos(10) if jp != null and not jp.wx.is_empty() else Vector2.ZERO
-	var b := Dust.bubble(self, head + Vector2(facing * BUBBLE_HEAD.x, BUBBLE_HEAD.y) + BUBBLE_STEP * Vector2(facing, 1) * (k + 1), k)
-	if b != null:
-		b.scale = Vector2.ONE * BUBBLE_SCALE
-		b.z_index = DrawOrder.FRONT
-	bubbles.append(b)   # a null entry (no sheet, headless without assets) still counts for the timing
-
-func _clear_bubbles() -> void:
-	for b in bubbles:
-		if b != null and is_instance_valid(b):
-			b.queue_free()
-	bubbles.clear()
-	bubble_t = 0.0
 
 func _centre() -> bool:
 	return position.x >= ARENA_X0 and position.x <= ARENA_X1
@@ -1048,157 +1003,28 @@ func _vacuum_step(dt: float) -> void:
 			if anim_finished():
 				_end(DECIDE_MOVE)
 
-# Vacuum particles (0x8229bc08 init, 0x8229be10 update, drawn in state 10 by the Draw slot with p_com00 frame rand(0, 6) + 5 = "brock05..10"): 16 of them, each
-# waits frand(0.01, 0.5) s, then is drawn flying from a point mouth + (s x frand(50, 300), frand(-300, 300)) (s = the facing sign) to the mouth with
-# factor k t^2 (k = frand(1, 2), capped at 1) and a spin frand(0, pi) x s rad/s; within 16 px of the mouth it respawns (wait frand(0, 0.05)); no respawn after
-# the first 2 s of the inhale (+0xf464). Path: quadratic Bezier 0x825c1e60 via mouth + (128 s, 0); drawn with palette shift 0x73 (holder +0xf42c).
+var _vac := GergothVacuum.new(self)   # M10 P4: gergoth_vacuum.gd
+func _vac_init() -> void:
+	_vac._vac_init()
+func _vac_step(dt: float) -> void:
+	_vac._vac_step(dt)
+func _vac_clear() -> void:
+	_vac._vac_clear()
+func _inhale(t: float) -> void:
+	_vac._inhale(t)
+
 var vac_p: Array = []
 var vac_emit := false              # +0xf464
-func _vac_init() -> void:
-	_vac_clear()
-	var m := _mouth()
-	for i in VAC_N:
-		var d := {"on": false, "wait": rng.randf_range(0.01, 0.5), "t": 0.0, "ang": 0.0, "spr": null}
-		_vac_respawn(d, m)
-		vac_p.append(d)
 
-func _vac_respawn(d: Dictionary, m: Vector2) -> void:
-	d.start = m + Vector2(facing * rng.randf_range(50.0, 300.0), rng.randf_range(-300.0, 300.0))
-	d.pos = d.start
-	d.k = rng.randf_range(1.0, 2.0)
-	d.spin = rng.randf_range(0.0, PI) * facing
-	d.frame = rng.randi_range(0, 5) + 5
-	d.t = 0.0
-	d.ang = 0.0
-
-func _vac_step(dt: float) -> void:
-	var m := _mouth()
-	for d in vac_p:
-		if not d.on:
-			if not vac_emit:   # +0xf464 off: only the ones already flying finish
-				continue
-			d.wait -= dt
-			if d.wait > 0.0:
-				continue
-			d.on = true
-		if d.pos.distance_to(m) >= VAC_ARRIVE:
-			d.t += dt
-			var f := minf(d.k * d.t * d.t, 1.0)
-			d.ang += d.spin * dt
-			var c := m + Vector2(VAC_CTRL * facing, 0.0)   # quadratic Bezier 0x825c1e60: start -> control (mouth + (128 s, 0), 0x821f91e0) -> mouth
-			d.pos = d.start * (1.0 - f) * (1.0 - f) + c * 2.0 * (1.0 - f) * f + m * f * f
-			if d.spr == null:
-				d.spr = Dust.frame_sprite(get_parent(), d.frame, d.pos)
-				var pm := Dust.shift_material(GergothRocks.PAL_SHIFT)
-				if d.spr != null and pm != null:
-					d.spr.material = pm
-			if d.spr != null:
-				d.spr.position = d.pos
-				d.spr.rotation = -d.ang
-		else:
-			d.on = false
-			d.wait = rng.randf_range(0.0, 0.05)
-			if d.spr != null:
-				d.spr.queue_free()
-				d.spr = null
-			_vac_respawn(d, m)
-
-func _vac_clear() -> void:
-	for d in vac_p:
-		if d.spr != null and is_instance_valid(d.spr):
-			d.spr.queue_free()
-	vac_p.clear()
-
-# Vacuum pull (0x82?? message 0x205, docs): unit vector toward the mouth, strength |dx|/256 x t^2 (INFERRED: units and per-frame use).
-func _inhale(t: float) -> void:
-	if target == null:
-		return
-	var mouth := _mouth()
-	var tp := _target_pt()
-	var d := mouth - tp   # CONFIRMED: |dx| and |dy| are measured from the mouth joint to the target point (the pull ends where the target reaches the mouth x)
-	if absf(d.x) <= 0.0 or absf(d.x) >= VAC_DX or absf(d.y) >= VAC_DY:
-		return
-	# message 0x205 (0x82294348, CONFIRMED): x = unit(d.x, 0).x x (|d.x| / 256) x t^2 = d.x t^2 / 256 px per frame, y = 0; the player adds it to its position
-	# once per frame (0x82460e80 -> +0x9d8, 0x82458448). The logs' "constant 98 px/s" was V's own walking (player walk speed 90..95, state 5) on top of a small pull.
-	last_pull = Vector2(d.x * t * t * VAC_PULL_K, 0.0)
-	if on_pull.is_valid():
-		on_pull.call(target, last_pull)
-	elif "pull_acc" in target:
-		target.pull_acc += last_pull   # the player applies it once per frame (Player._physics_process)
-
+var _lash := GergothLash.new(self)   # M10 P4: gergoth_lash.gd
 func _lash_step(_dt: float) -> void:
-	if lash_on and sub >= 3:
-		_spit()
-	# MEASURED V Xenia log (2 lashes, 531 ticks each): 0x26 once (54), 0x27 squat hold 3.0 s (180), 0x28 once (56), 0x29 hold 3.0 s (180, the +0xf434
-	# window is its first 1.5 s: ticks 292..380 of the state), 0x2a once (61).
-	match sub:
-		0:
-			if anim_finished():
-				play(A_LASH[1], true)
-				sub = 1
-				timer = 0.0
-		1:
-			if timer >= (SQUAT_T_HARD if hard else SQUAT_T):
-				play(A_LASH[2], false)
-				sub = 2
-		2:
-			if anim_finished():
-				play(A_LASH[3], true)
-				sub = 3
-				timer = 0.0
-		3:
-			lash_on = timer < LASH_FLAG_T
-			if timer >= LASH_T:
-				lash_on = false
-				play(A_LASH[4], false)
-				sub = 4
-		4:
-			if anim_finished():
-				lash_on = false
-				_end(DECIDE_MOVE)
-
-# Organ lash (vt+0x6c 0x8228f3b8, the +0xf434 block; re-read 2026-11-03): one tongue per update, class 0x824ac220 = the Cave Troll's tongue
-# (EnemyCaveTrollTongue, drawn from p_cyupa frame 0x22). Start point = a random point on the segment between joints 17 and 19 (+0x44 / +0x4c);
-# direction = (object + joint 5 + (80 s, 16)) - start point, turned by -t x s radians (t = the lash timer +0xf3f0, 0..1.5 s: the fan sweeps
-# up); max length frand(0.5, 1) x 192 x 0.0625 = 6..12 units of 16 px; life +0x1d8 = 1.0; flags 0x40000001; power ATK x 0.5.
-# Rotation sense: INFERRED from the FAQ (the lash goes upward); the joint order of the segment is read as A + (B - A) x r (INFERRED).
-func _tongue_assets() -> Dictionary:
-	if tongue_art.is_empty():
-		var dir := asset_dir.get_base_dir() + "/cyupa"
-		var frame := {}
-		var mat: Material = null
-		if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir)):
-			var tsf := OpdLoader.load_object(dir)
-			if tsf != null and tsf.has_meta("frames"):
-				frame = tsf.get_meta("frames")[0x22]
-				mat = OpdLoader.make_material(dir)
-		tongue_art = {"dir": dir, "frame": frame, "mat": mat}
-	return tongue_art
-
+	_lash._lash_step(_dt)
 func _spit() -> void:
-	var a := position + jp.joint_pos(LASH_JOINT_A)
-	var b := position + jp.joint_pos(LASH_JOINT_B)
-	var p := a + (b - a) * rng.randf()
-	var ref := position + jp.joint_pos(5) + Vector2(LASH_AIM.x * facing, LASH_AIM.y)
-	var d := (ref - p)
-	if d.length() < 0.001:
-		d = Vector2(facing, 0)
-	d = d.normalized().rotated(-timer * facing)
-	var s := EnemyCaveTrollTongue.new()
-	s.position = p
-	s.dir = d
-	s.max_len = LASH_TONGUE_MAX * rng.randf_range(0.5, 1.0)
-	s.life = 1.0
-	s.atk = atk * SPIT_POWER
-	var art := _tongue_assets()
-	s.setup(art.dir, art.frame, art.mat)
-	s.spr.flip_v = d.x < 0.0
-	spits_n += 1
-	_shots.append(s)
-	if spawn_shot.is_valid():
-		spawn_shot.call(s)
-	else:
-		s.free()
+	_lash._spit()
+func _tongue_assets() -> Dictionary:
+	return _lash._tongue_assets()
+
+
 
 # State 17 (MEASURED gergoth2, 3 runs): anim 5, at its step 3 the jump back (vy0 -288, vx = the exe aim vector length (_aim_back)); anim 0x21 from vy -144;
 # landing -> crouch 0x2b until its last step (105 ticks); slide 0x2c from 236 px/s slowing 90 px/s^2 until the body centre is 80 px off the wall
