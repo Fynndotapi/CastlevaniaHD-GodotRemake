@@ -28,8 +28,8 @@ const TOP_ROWS := [
 const SETTINGS_ROWS := [   # texts / hints as the Grimoire's settings rows (grimoire.gd TOP_PAGES)
 	{"id": "controller", "text": "Controller Settings", "hint": "Change your button settings."},
 	{"id": "sound", "text": "Sound Settings", "hint": "Change sound settings."},
-	{"id": "window", "text": "Window Settings", "hint": "Change window color and transparency.", "enabled": false},
-	{"id": "screen", "text": "Screen Settings", "hint": "Change screen settings.", "enabled": false},
+	{"id": "window", "text": "Window Settings", "hint": "Change window color and transparency."},
+	{"id": "screen", "text": "Screen Settings", "hint": "Change screen settings."},
 	{"id": "camera", "text": "Camera Settings", "hint": "Customize zoom and transition time."},
 ]
 const K := 2.0 / 3.0
@@ -104,6 +104,8 @@ func _on_confirm(i: int) -> void:
 		"items": _open(ItemCompendium.create(save))
 		"controller": _open(ControllerSettings.create(save, in_stage))
 		"sound": _open(SoundSettings.create(save, in_stage))
+		"window": _open(WindowSettings.create(save, in_stage))   # page 0x16 (MN-window-settings-7)
+		"screen": _open(ScreenSettings.create(save, in_stage))   # page 0x39 (MN-screen-settings-4)
 		"camera": _open(CameraSettings.create(save, in_stage))   # page 0x3a (MN-camera-settings-5)
 
 # How to Play: topic list (page 0x35) <-> topic pages (0x36); each new page turns from the one it replaces

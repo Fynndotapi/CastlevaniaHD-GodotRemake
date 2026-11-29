@@ -476,6 +476,13 @@ func window_color(i: int) -> Color:
 	var v := _r32(O_WINDOW_COLORS + 4 * clampi(i, 0, 3))
 	return Color8((v >> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff)
 
+# Member Windows (Screen Settings 0x39): B+0x25, default 1 (on)
+func member_windows() -> bool:
+	return block[O_MEMBER_WINDOWS] != 0
+
+func set_member_windows(on: bool) -> void:
+	block[O_MEMBER_WINDOWS] = int(on)
+
 func byte_at(o: int) -> int:
 	return block[o]
 

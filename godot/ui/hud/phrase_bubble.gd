@@ -13,8 +13,8 @@ static func show_for(p: Node2D, text: String) -> PhraseBubble:
 	b.z_index = DrawOrder.EFFECT
 	var box := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.05, 0.12, 0.85)
-	sb.border_color = Color(0.9, 0.9, 1.0)
+	sb.bg_color = SaveData.current().window_color(3)       # display window (type != 1): BG parts B+0x18, frame parts B+0x14 (0x8259ef68)
+	sb.border_color = SaveData.current().window_color(2)   # read when the bubble is made (exe: on each open); shape still by eye
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
 	sb.set_content_margin_all(3)

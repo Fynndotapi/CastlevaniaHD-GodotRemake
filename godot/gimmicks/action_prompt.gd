@@ -1,11 +1,13 @@
-# Contextual action prompt ("Open book", ...): dark framed bubble with a gold border, the RT button icon on the left, the label text, and a tail
+# Contextual action prompt ("Open book", ...): framed bubble in the selection-window colours (Window Settings), the RT button icon on the left, the label text, and a tail
 # pointing down-left at the object (V's Xenia crop docs/ref/v_2026-10-25/fountain_xenia.png). Icon = ui_btn0 frame RT (CONFIRMED asset); the bubble
-# art (fx/surface/ui_win0 9-slice parts) is not assembled, so frame, colours, font and size are INFERRED from the crop (roadmap M8).
+# art (fx/surface/ui_win0 9-slice parts) is not assembled, so frame, font and size are INFERRED from the crop (roadmap M8).
 class_name ActionPrompt extends Node2D
 const BTN_DIR := "res://assets/fx/surface/ui_btn0"
 const FONT := "res://assets/ui/fonts/mlscv.fnt"
-const FILL := Color(0.05, 0.05, 0.11, 0.94)
-const GOLD := Color(0.86, 0.68, 0.24)
+# Colours: the selection-window words of Window Settings (exe window class 0x8259ef68 type 1: BG parts B+0x10, frame parts B+0x0c), read when made
+# and again each time it shows (0x8259f058). Shape still by eye (the 25-part p_ui_win0 assembly is not read: roadmap M3/14).
+var fill := Color(0.05, 0.05, 0.11, 0.94)
+var border := Color(0.86, 0.68, 0.24)
 const SCALE := 0.5
 const TAIL := Vector2(8, 5)            # tail size (width, height) below the bubble's left edge
 var text := "":
@@ -16,12 +18,12 @@ var text := "":
 			_layout()
 var _label: Label
 var _box: PanelContainer
+var _sb: StyleBoxFlat
 
 func _init(t := "", button := 6) -> void:
 	_box = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = FILL
-	sb.border_color = GOLD
+	_sb = sb
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(6)
 	sb.content_margin_left = 6
@@ -43,6 +45,19 @@ func _init(t := "", button := 6) -> void:
 	_box.scale = Vector2(SCALE, SCALE)      # art drawn at 2x (bitmap font + 24 px icon stay sharp), halved to world size
 	add_child(_box)
 	text = t
+	apply_colors()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and visible:
+		apply_colors()
+
+func apply_colors() -> void:
+	var s := SaveData.current()
+	fill = s.window_color(1)
+	border = s.window_color(0)
+	_sb.bg_color = fill
+	_sb.border_color = border
+	queue_redraw()
 
 # Bottom-left corner of the bubble body at the node origin; the tail hangs below it.
 func _layout() -> void:
@@ -67,6 +82,6 @@ func _button_icon(button: int) -> TextureRect:
 func _draw() -> void:
 	var a := Vector2(3, 0)
 	var pts := PackedVector2Array([a, a + Vector2(TAIL.x, 0), a + Vector2(0, TAIL.y)])
-	draw_colored_polygon(pts, FILL)
-	draw_line(a + Vector2(0, TAIL.y), a + Vector2(TAIL.x, 0), GOLD, 1.0)
-	draw_line(a, a + Vector2(0, TAIL.y), GOLD, 1.0)
+	draw_colored_polygon(pts, fill)
+	draw_line(a + Vector2(0, TAIL.y), a + Vector2(TAIL.x, 0), border, 1.0)
+	draw_line(a, a + Vector2(0, TAIL.y), border, 1.0)

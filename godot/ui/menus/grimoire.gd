@@ -543,7 +543,11 @@ func _on_confirm(i: int) -> void:
 			elif id == "sound":
 				_open_sound_settings()
 			elif id == "camera":
-				_open_camera_settings()
+				_open_settings_page(CameraSettings.create(save, in_stage))
+			elif id == "window":
+				_open_settings_page(WindowSettings.create(save, in_stage))
+			elif id == "screen":
+				_open_settings_page(ScreenSettings.create(save, in_stage))
 			elif open_page.get_connections().is_empty():
 				MenuList.sfx(MenuList.SE_NG)   # screen not built yet (M3/06, M3/08)
 			else:
@@ -599,9 +603,8 @@ func _open_sound_settings() -> void:
 	compendium = c
 	add_child(c)
 
-# Camera Settings (page 0x3a): a MenuFrame on top, as Sound Settings
-func _open_camera_settings() -> void:
-	var c := CameraSettings.create(save, in_stage)
+# Camera / Window / Screen Settings (pages 0x3a / 0x16 / 0x39): a MenuFrame on top, as Sound Settings
+func _open_settings_page(c: MenuFrame) -> void:
 	list.set_active(false)
 	c.closed.connect(func(_changed):
 		compendium = null

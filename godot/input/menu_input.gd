@@ -17,6 +17,7 @@ const REPEAT_DELAY_MS := 500.0
 const RATE_BOOK_MS := 100.0
 const RATE_PLAY_MS := 20.0
 static var repeating := false              # true while MenuRepeat dispatches a repeat
+static var rate_override := -1.0           # >= 0: a page's own repeat rate (Window Settings edit mode 50 ms, repeat object +0x1c)
 static var pressed_of: Callable = Callable()   # tests: action -> bool (default Input.is_action_pressed)
 static var _held := {}                     # action -> held ms (absent = not held)
 static var _stick := {}                    # action -> stick / trigger past the dead zone (for the press edge)
@@ -74,6 +75,8 @@ static func _stick_edge(e: InputEventJoypadMotion) -> String:
 	return hit
 
 static func rate_ms() -> float:
+	if rate_override >= 0.0:
+		return rate_override
 	return RATE_BOOK_MS if MenuFrame.book_open() else RATE_PLAY_MS
 
 static func _pressed(a: String) -> bool:
