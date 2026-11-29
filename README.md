@@ -18,3 +18,8 @@ This repository holds **our code only**. It contains no game assets. You need **
 | `game/` | your game files go here (git-ignored, never commit them) |
 
 Castlevania and Harmony of Despair are trademarks of Konami. This is a non-commercial fan project, not affiliated with or endorsed by Konami.
+
+## License
+The code is open source under the [MIT License](LICENSE): use it, change it and share it, as long as you keep the copyright notice. It covers our code only, not the original game's assets.
+
+**Using our code or research? Link this repo as credit (https://github.com/godotvaniahd/CastlevaniaHD-GodotRemake). No other strings attached.**
