@@ -671,106 +671,13 @@ func _set_state(s: int) -> void:   # 0x82290b58 offline: the same state again is
 		return
 	_enter(s)
 
+var _ai_h := GergothAI.new(self)   # GergothAI (gergoth_ai.gd): moved code, forwarders below
 func _ai(dt: float) -> void:
-	if state == S_IDLE:
-		decide_t -= dt
-		if decide_t <= 0.0:
-			_decide()
-	elif state == S_WALK or state == S_BACK:
-		walk_t += dt   # +0xf3d0 += dt in states 0 and 15 (0x822913f0 / 0x822917a8)
-		if cut_wait:
-			decide_t -= dt
-			if decide_t <= 0.0:
-				cut_wait = false
-				_decide()
-		elif _walk_cut_due():
-			walk_t = 0.0
-			decide_t = CUT_DELAY
-			cut_wait = true
-
-func _walk_cut_due() -> bool:
-	var st := jp.step
-	var prev := _cut_step
-	_cut_step = st
-	if not cut_walks or prev < 0:
-		return false
-	var ev := (state == S_WALK and st == 5 and prev != 5) or (state == S_BACK and st == 0 and prev != 0)
-	if not ev:
-		return false
-	return walk_t > WALK_TIME_CUT or (facing < 0 and position.x < ARENA_X0) or (facing > 0 and position.x > ARENA_X1)   # object x (+0x58)
-
+	_ai_h._ai(dt)
 func _decide() -> void:
-	if not broken and hp < max_hp * PHASE_HP:
-		_set_state(S_SHATTER)
-		return
-	var px := _ai_p().x   # phase 0 -> 2 needs P.x (object + joint 5) in the band and the last decision a move (+0xf3b4 = 1)
-	if ai_last == 1 and px >= ARENA_X0 and px <= ARENA_X1:
-		_attack()
-	else:
-		_move()
-
-# Phase 1 (move, listing 0x822991f4..0x822994ec, CONFIRMED 2026-11-13): nothing while turning. Target behind: the wall ray from the anchor contact
-# (- 16 px) along the facing; < 128 px -> step back, else turn. Target ahead: rays from P along +x and -x; walk toward the side with more room,
-# step back when that side is behind him; equal -> no change.
+	_ai_h._decide()
 func _move() -> void:
-	ai_last = 1
-	if state == S_TURN:
-		return
-	if _target_behind():
-		var a := _pose_anchor()
-		var ahead := 0.0
-		if a >= 0:
-			var o := Vector2(roundf(position.x + jp.joint_pos(a).x), position.y + 1.0 - AIM_RAY_UP)
-			ahead = _ray_room(o, facing)
-		_set_state(S_BACK if ahead < FRONT_SCAN else S_TURN)
-		return
-	var p := _ai_p()
-	var rp := _ray_room(p, 1)
-	var rm := _ray_room(p, -1)
-	if rp > rm:
-		_set_state(S_WALK if facing > 0 else S_BACK)
-	elif rp < rm:
-		_set_state(S_WALK if facing < 0 else S_BACK)
-
-# 0x8224e890: distance to the first solid cell along +-x (4096 px, mode 3 line probe sampled every 16 px); without a stage the solid callable
-# is stepped in 16 px samples.
-func _ray_room(o: Vector2, dir: int) -> float:
-	if hit != null:
-		var h: Vector2 = hit.ray_cast(o, o + Vector2(dir * AIM_RAY_LEN, 0.0), 3)
-		return AIM_RAY_LEN if h == Vector2.INF else o.distance_to(h)
-	if is_solid.is_valid():
-		var d := 16.0
-		while d <= AIM_RAY_LEN:
-			if _solid(o + Vector2(dir * d, 0.0)):
-				return d
-			d += 16.0
-	return AIM_RAY_LEN
-
-# Phase 2 (attack, 0x82298e38 listing 0x82299128..): d = target point (+0x60) - P with P = object + joint 5 + (0, 16); a target behind
-# (facing -x and d.x > 0, facing +x and d.x < 0) turns him first, else the chooser (CONFIRMED 2026-11-13).
-func _ai_p() -> Vector2:
-	return position + (jp.joint_pos(5) if jp != null and not jp.wx.is_empty() else Vector2.ZERO) + Vector2(0.0, 16.0)
-
-func _target_behind() -> bool:
-	if target == null:
-		return false
-	var dx := _target_pt().x - _ai_p().x
-	return (facing < 0 and dx > 0.0) or (facing > 0 and dx < 0.0)
-
-func _attack() -> void:
-	ai_last = 2
-	if _target_behind():
-		_set_state(S_TURN)
-		return
-	# 0x82299608: dy = target point y - (object y + joint 5 y + 32), i.e. 25 px less than feet to feet on the same floor; x = P.x (object + joint 5).
-	# 0x8229ce08 there is the once-only fight start (boss BGM), not a turn to the target (corrected 2026-11-13).
-	var jp5 := jp.joint_pos(5) if jp != null and not jp.wx.is_empty() else Vector2.ZERO
-	var dy := _target_pt().y - (position.y + jp5.y + 32.0) if target != null else 0.0
-	var roll := forced_pick if forced_pick >= 0 else rng.randi_range(0, 5)
-	forced_pick = -1
-	var pick := choose_attack(_same_room(), _target_behind(), dy, broken, facing, position.x + jp5.x, roll)
-	angled = pick.angled
-	_set_state(pick.state)
+	_ai_h._move()
 
 # Chooser 0x82299608 (docs/enemies/gergoth.md "Chooser"): pure function of the inputs, so tests can call it.
 # facing: +1 or -1 (the docs' facing 0 = -1). dy = target y minus own y. roll = rand(0,6) in 0..5.
@@ -787,142 +694,25 @@ static func choose_attack(same_room: bool, behind: bool, dy: float, after_break:
 	var up := -80.0 if after_break else -32.0
 	return {"state": S_LASER, "angled": dy < up}
 
+var _states_h := GergothStates.new(self)   # GergothStates (gergoth_states.gd): moved code, forwarders below
 func _jump(vx: float, vy: float) -> void:
-	vel = Vector2(vx, vy)   # the next update's mover lifts him; the base collision turns airborne once the feet leave the floor
-	air_t = 0.0
-
-# Jump at the target (state 2, CONFIRMED 0x82292080 sub 1, frame 0x1f): d = target point (+0x60) - object point (+0x58);
-# vx = sign(d.x) x min(|d|, 96) (0x8228e530 = the length of the whole vector, 0x82454930 normalises (d.x, 0), cap 0x821d0cc4 = 96), vy = -288 (0x821f9910).
+	_states_h._jump(vx, vy)
 func _aim_vx(ax: float, ay: float, cap: float) -> float:
-	var dx := ax - position.x
-	var dy := ay - (position.y - OBJ_LIFT)
-	if dx == 0.0:
-		return 0.0
-	return signf(dx) * minf(sqrt(dx * dx + dy * dy), cap)
-
-func _jump_at(gx: float, gy: float) -> void:
-	_jump(_aim_vx(gx, gy, JUMP_VX_MAX), JUMP_VY)
-
+	return _states_h._aim_vx(ax, ay, cap)
 func _jump_step(landed: bool) -> void:
-	match sub:
-		0:
-			if jp.step >= JUMP_CUE_STEP:
-				_sound(SE_JUMP)
-				if target != null:
-					_jump_at(target.position.x, target.position.y)
-				else:
-					_jump(0.0, JUMP_VY)
-				sub = 1
-		1:
-			if vel.y >= -144.0:
-				play(A_RISE, false)
-				sub = 2
-		2:
-			if landed:
-				_land()
-				play(A_LAND, false)
-				_sound(SE_CHAKUTI)
-				_shake(0.75, 0.5)
-				_dust3(position)
-				sub = 3
-		3:
-			if anim_finished():
-				_end(DECIDE_MOVE)
+	_states_h._jump_step(landed)
 
-# State 6 (0x82292760 in vt+0x6c; re-read 2026-11-03): NOT a run at the player. Sub 0: anim 0x31 once and the companion request (+0xf424): the
-# 0x1050-byte object ctor 0x824b0cf8 = Soma's Gergoth soul beam in boss mode (EnemyGergothHBeam); if it was not made, +0xf3c8 = 1.5 and state 14.
-# Sub 1: at the end of 0x31, anim 0x32 (loop). Sub 2: after 1.0 s anim 0x33 (once, 180 ticks), the beam gets its start flag, and vx = s x -120
-# (the same sign formula as the laser recoil, measured backwards) falling by 128 t^2 per update until the sign changes. Sub 3: at anim step 1 of 0x33
-# vx = 0 and the beam gets its stop flag (its handle is dropped); at the end of the anim +0xf3c8 = 1.0 and state 14. Dust every 10th update.
+var _laser_h := GergothLaser.new(self)   # GergothLaser (gergoth_laser.gd): moved code, forwarders below
 func _charge_step(dt: float) -> void:
-	match sub:
-		0:
-			if hbeam == null:
-				_end(CHARGE_ABORT * 0.5)   # companion not made (no stage hook): +0xf3c8 = 1.5, counted down twice as fast in state 14
-				return
-			if anim_finished():
-				play(A_CHARGE[1], true)
-				sub = 1
-				timer = 0.0
-		1:
-			if timer >= CHARGE_HOLD:
-				play(A_CHARGE[2], false)
-				hbeam.start()
-				recoil_v = CHARGE_KICK
-				recoil_t = 0.0
-				_dust_t = 0.0
-				sub = 2
-		2:
-			recoil_t = minf(recoil_t + dt, 1.0)
-			if jp.step >= 1 and hbeam != null:   # the stop event (anim step 1): velocity 0, beam stop flag, handle dropped
-				recoil_v = 0.0
-				hbeam.stop()
-				hbeam.follow = Callable()
-				hbeam = null
-			if recoil_v > 0.0:
-				_run_dust(dt)
-				recoil_v -= CHARGE_DECEL * recoil_t * recoil_t * dt
-				if recoil_v <= 0.0:
-					recoil_v = 0.0
-			vel.x = -facing * recoil_v
-			if anim_finished():
-				vel.x = 0.0
-				if hbeam != null:
-					hbeam.stop()
-					hbeam = null
-				_end(DECIDE_MOVE)
-
+	_laser_h._charge_step(dt)
 func _laser_step(dt: float) -> void:
-	var anims := A_LASER_UP if angled else A_LASER
-	match sub:
-		0:
-			if anim_finished():
-				play(anims[1], true)
-				_laser_far = _mouth() + _head_axis() * LASER_FAR   # +0xf408 / +0xf40c, stored when the charge starts (0x82293218 sub 1; 0x82293f00..0x8229408c)
-				_laser_start = _mouth() + _head_axis() * LASER_START_K   # beam +0x2c / +0x30 (0x82293e08..0x82293ef0)
-				_charge_beam()
-				sub = 1
-				timer = 0.0
-		1:
-			if timer >= LASER_CHARGE:
-				play(anims[2], false)
-				_fire_beam()
-				recoil_v = LASER_RECOIL_V
-				recoil_t = 0.0
-				sub = 2
-		2:
-			if recoil_v > 0.0:   # MEASURED recoil: vx 120 backwards, falling by 512 t^2 per tick, ends at the sign change
-				recoil_t += dt
-				recoil_v -= LASER_RECOIL_K * recoil_t * recoil_t * dt
-				if recoil_v <= 0.0:
-					recoil_v = 0.0
-				vel.x = -facing * recoil_v
-			if anim_finished():
-				vel.x = 0.0
-				_end(DECIDE_MOVE)
-
-# The mouth joint (+0x40 of the joint table = joint 16): the vacuum point, the laser origin and the state 6 beam origin (0x82294348, 0x82293218, 0x8228f3b8).
+	_laser_h._laser_step(dt)
 func _mouth() -> Vector2:
-	if jp != null and not jp.wx.is_empty():
-		return position + jp.joint_pos(MOUTH_JOINT)
-	return position + Vector2(MOUTH.x * facing, MOUTH.y)
-
-func _target_pt() -> Vector2:   # the target point +0x60 (the player's body middle)
-	if target == null:
-		return position
-	return target.target_point() if target.has_method("target_point") else target.position
-
+	return _laser_h._mouth()
+func _target_pt() -> Vector2:
+	return _laser_h._target_pt()
 func _make_hbeam() -> void:
-	if not spawn_shot.is_valid():
-		hbeam = null
-		return
-	var b := EnemyGergothHBeam.new()
-	b.setup(facing, atk * 1.5, is_solid, beam_row)   # power ATK x 1.5 (+0x110 = ATK x 0x821c67c8)
-	b.follow = Callable(self, "_mouth")
-	b.soul.position = _mouth() + Vector2(EnemyGergothHBeam.OFFSET.x * facing, EnemyGergothHBeam.OFFSET.y)
-	hbeam = b
-	_shots.append(b)
-	spawn_shot.call(b)
+	_laser_h._make_hbeam()
 
 # Laser aim (0x82293218, CONFIRMED structure from the listing; no target involved): at the charge start the head axis d0 = unit(joint 15 - joint 10) is read
 # and a far point F = mouth + d0 x 4096 is stored at +0xf408; at the shot +0x19c = unit(F - P) with P = object + joint 10 + 24 (joint 15 - joint 10) (the
@@ -934,74 +724,19 @@ const LASER_START_K := 48.0
 var _laser_start := Vector2.ZERO
 const LASER_P_K := 24.0
 var _laser_far := Vector2.ZERO
-
 func _head_axis() -> Vector2:
-	if jp == null or jp.wx.is_empty():
-		return Vector2(facing, 0.0)
-	var d := jp.joint_pos(15) - jp.joint_pos(10)
-	return d.normalized() if d.length() > 0.0 else Vector2(facing, 0.0)
+	return _laser_h._head_axis()
 
 # Charge start (0x82293218 sub 1): the beam object gets +0x164 (2 when the facing flag is set, s = +1), +0x19c = the head axis d0, start +0x2c = charge point
 # +0x1a8 = mouth + 48 d0, start 0x824e1558, +0x188 = 1, +0x189 = 1 (the thin harmless charge strip). docs/enemies/gergoth.md "Beam charge effect".
 var _laser_beam: EnemyGergothBeam = null
 func _charge_beam() -> void:
-	var b := EnemyGergothBeam.new()
-	b.position = _laser_start if _laser_start != Vector2.ZERO else _mouth()
-	b.dir = _head_axis()
-	b.k = 1 if facing > 0 else -1   # +0x164 = 2 when the anim facing flag +0x28 is set (s = +1)
-	b.atk = atk * 1.5   # beam object power ATK x 1.5 (docs/enemies/gergoth.md "Beam object")
-	b.trace_charge = true
-	b.is_solid = is_solid
-	_laser_beam = b
-	_shots.append(b)
-	if spawn_shot.is_valid():
-		spawn_shot.call(b)
-		b.start_charge()
-	else:
-		b.free()
-		_laser_beam = null
-
-# The shot (sub 2 at 2.5 s): +0x164, +0x19c = unit(F - P), flags 0x40000001, fire 0x824e1620.
+	_laser_h._charge_beam()
 func _fire_beam() -> void:
-	var dir := Vector2(facing, 0)
-	if jp != null and not jp.wx.is_empty() and _laser_far != Vector2.ZERO:
-		var p := position + jp.joint_pos(10) + (jp.joint_pos(15) - jp.joint_pos(10)) * LASER_P_K
-		if (_laser_far - p).length() > 0.0:
-			dir = (_laser_far - p).normalized()
-	if _laser_beam == null or not is_instance_valid(_laser_beam) or _laser_beam.dead:
-		_laser_start = _laser_start if _laser_start != Vector2.ZERO else _mouth()
-		_charge_beam()
-	var b := _laser_beam
-	if b == null:
-		return
-	b.dir = dir
-	b.k = 1 if facing > 0 else -1   # +0x164 = 2 when the anim facing flag +0x28 is set (s = +1)
-	b.flags = 0x40000001
-	b.fire()
-	beams_n += 1
+	_laser_h._fire_beam()
 
 func _vacuum_step(dt: float) -> void:
-	_vac_step(dt)   # 0x8229be10 runs from the first update after the state starts
-	match sub:
-		0:
-			if anim_finished():
-				play(A_VACUUM[1], true)
-				sub = 1
-				timer = 0.0
-		1:
-			if timer > VAC_EMIT_T:
-				vac_emit = false
-			if timer <= VAC_TIME:
-				_inhale(timer)
-			else:
-				play(A_VACUUM[2], false)
-				sub = 2
-		2:
-			if not fx_done and jp.step >= BITE_STEP:
-				fx_done = true
-				_sound(SE_BITE)
-			if anim_finished():
-				_end(DECIDE_MOVE)
+	_states_h._vacuum_step(dt)
 
 var _vac := GergothVacuum.new(self)   # M10 P4: gergoth_vacuum.gd
 func _vac_init() -> void:
@@ -1026,53 +761,8 @@ func _tongue_assets() -> Dictionary:
 
 
 
-# State 17 (MEASURED gergoth2, 3 runs): anim 5, at its step 3 the jump back (vy0 -288, vx = the exe aim vector length (_aim_back)); anim 0x21 from vy -144;
-# landing -> crouch 0x2b until its last step (105 ticks); slide 0x2c from 236 px/s slowing 90 px/s^2 until the body centre is 80 px off the wall
-# ahead (it stops dead with ~110 px/s left: x 3214.6 / 3416.7 / 3415.3); stand up 0x2d until its last step (120 ticks); then the 0.5 s wait.
 func _slide_step(dt: float, landed: bool) -> void:
-	match sub:
-		0:   # jump back when the room behind allows it
-			if jp.step >= JUMP_CUE_STEP:
-				if _aim_ok:
-					_sound(SE_JUMP)
-					_jump(_jump_back_vx(), JUMP_VY)
-					_risen = false
-					sub = 1
-				else:
-					_slide_crouch()
-		1:
-			if not _risen and vel.y >= -144.0:
-				play(A_RISE, false)
-				_risen = true
-			if landed and _risen:   # +0xf44a: only once anim 0x21 has started
-				_land()
-				_sound(SE_CHAKUTI)
-				_slide_crouch()
-		4:   # crouch
-			vel.x = 0.0
-			if anim_finished():
-				play(A_SLIDE[1], true)
-				cmag = SLIDE_V_HARD if hard else SLIDE_V
-				sub = 2
-		2:
-			_run_dust(dt)
-			cmag -= SLIDE_DECEL * dt
-			if cmag <= 0.0 or _slide_stop_due():
-				cmag = 0.0
-				vel.x = 0.0
-				play(A_SLIDE[2], false)
-				sub = 3
-			else:
-				vel.x = 0.0
-				position.x += facing * cmag * dt   # 0x82297470 tail: the slide moves +0x58 itself (x += +0xf468 dt); the velocity stays 0 (log velx 0.0), so no wall probes are registered
-		3:   # stand up
-			vel.x = 0.0
-			if anim_finished():
-				_end(DECIDE_MOVE)   # MEASURED: the wait after the slide is 31..32 ticks like every other move (DECIDE_CHARGE was INFERRED here)
-
-func _slide_crouch() -> void:
-	play(A_SLIDE[0], false)
-	sub = 4
+	_states_h._slide_step(dt, landed)
 
 # Aim of the jump back (state 17 sub 0 / 1, 0x82297470) and of the first shatter leap (state 12 sub 1 / 2, 0x82295d68), CONFIRMED from the listing:
 # sub 0 takes the anchor contact (a, b) = (int(anchor joint x), int(ground y)) (0x823cf748), casts a ray from (a, b - 16) along the facing (dir (1, 0)) and
@@ -1082,179 +772,18 @@ func _slide_crouch() -> void:
 # vy = -288 (state 17) / -320 (state 12). Fits of both Xenia logs: aim x 3161 / 3154 / 3466 / 3468 are integers, = hit x +- 80.
 var _aim := Vector2.ZERO
 var _aim_ok := false
-
 func _aim_back() -> void:
-	_aim_ok = false
-	if hit == null:
-		return
-	var a := roundf(position.x + AIM_ANCHOR_AHEAD * facing)
-	var p0 := Vector2(a, position.y + 1.0 - AIM_RAY_UP)   # b = ground contact 1 px below the floor row top (353 on floor 368; 352 once in the logs)
-	var h: Vector2 = hit.ray_cast(p0, p0 + Vector2(-facing * AIM_RAY_LEN, 0.0), 3)
-	var dist := 0.0 if h == Vector2.INF else p0.distance_to(h)
-	if dist < AIM_MIN_ROOM:
-		return
-	_aim = Vector2(a - facing * dist + facing * AIM_OFF_WALL, p0.y)
-	_aim_ok = true
-
-func _jump_back_vx() -> float:
-	if not _aim_ok:
-		return 0.0
-	return _aim_vx(_aim.x, _aim.y, INF)
-
-# Slide stop (CONFIRMED 0x82297470 tail): the probe pos.x + joint 15 x + 16 s must stay within 3100..3530 (hard-coded world x).
-func _slide_stop_due() -> bool:
-	var px := position.x + jp.joint_pos(SLIDE_PROBE_JOINT).x + SLIDE_PROBE_DX * facing
-	return px < SLIDE_X_MIN or px > SLIDE_X_MAX
-
-# Charge and slide: a dust effect every 10 frames at the feet (docs states 6 / 17; puff count INFERRED 1).
+	_states_h._aim_back()
 func _run_dust(dt: float) -> void:
-	_dust_t += dt
-	while _dust_t >= DUST_PERIOD:
-		_dust_t -= DUST_PERIOD
-		_dust3(position + jp.joint_pos(5) + Vector2(0.0, rng.randf_range(-32.0, 0.0) + 32.0))   # 0x8229a038 at joint 5 + (0, frand(-32, 0) + 32)
-
-# Floor break (state 12, docs/enemies/gergoth.md "28b"): jump back, run to the far side, leap to the middle, stomp.
+	_states_h._run_dust(dt)
 func _shatter_step(landed: bool) -> void:
-	match sub:
-		0:   # leap away from the target (anim 5, cue at step 3): MEASURED vx 172.9, vy0 -320 (landed 185 px away at 1.07 s)
-			if jp.step >= JUMP_CUE_STEP:
-				_sound(SE_JUMP)
-				_jump(_jump_back_vx(), SHATTER_JUMP_VY)
-				_risen = false
-				sub = 1
-		1:
-			if not _risen and vel.y >= -144.0:   # anim 0x21 once vy >= -144 (as state 2; MEASURED at vy -139)
-				play(A_RISE, false)
-				_risen = true
-			if landed and _risen:   # case 3: probe hit, vy >= 0 and +0xf44a
-				_land()
-				play(A_LAND, false)   # MEASURED: anim 0x22 (65 ticks) before 0x1b
-				_sound(SE_CHAKUTI)
-				_shake(0.75, 0.5)
-				_dust3(position)
-				sub = 7
-		7:
-			if anim_finished():
-				play(A_SHATTER[0], false)
-				sub = 2
-		2:
-			if anim_finished():
-				play(A_SHATTER[1], true)
-				jp.speed = maxf(jp.speed, 1.2)   # anim speed 1.2 (sub 6)
-				facing = -1 if position.x > STOMP_X else 1   # MEASURED: he ran from the far side (x 3473) back across the arena to 3172, still facing the target
-				_place_sprite()
-				timer = 0.0
-				sub = 3
-		3:
-			if timer >= RUN_T and not _centre():   # MEASURED: 3.4 s = 3 s, outside the band, then the next anim step (foot event 3)
-				if _cut_step < 0:
-					_cut_step = jp.step
-				elif jp.step != _cut_step:
-					vel.x = 0.0
-					play(A_SHATTER[2], false)
-					sub = 8
-		8:   # jump wind-up: the leap at frame 0x5d = anim 0x1d step 1 (MEASURED 17.5 ticks at 1.2)
-			if jp.step >= 1:
-				_sound(SE_JUMP)
-				_jump(-facing * absf(position.x - STOMP_MID), STOMP_VY)   # CONFIRMED 0x82295d68 case 8: vx = -|x - 3320| s, vy = -350
-				sub = 4
-		4:
-			if landed:   # case 10: probe hit and vy >= 0
-				_land()
-				play(A_SHATTER[3], false)
-				_sound(SE_FUMITSUKE)
-				_shake(1.0, 0.5)
-				_dust3(position)
-				broken_under = _stomp_floor()
-				sub = 5
-		5:
-			if anim_finished():
-				if broken_under:
-					play(A_SHATTER[4], false)
-					sub = 6
-				else:
-					_end(DECIDE_MOVE)
-		6:
-			_crack_below()   # state 12 sub 12 (0x82297128 case 0xc): 0x82299d10 every frame while anim 0x1f plays
-			if anim_finished():
-				_enter(S_FALL)
-
-# Floor under him: 0x823c2d80 at 100 px below, message 0x207 byte 1 (stomp). Returns true when a floor was found.
+	_states_h._shatter_step(landed)
 func _stomp_floor() -> bool:
-	var f = _floor_at(position, 100.0)
-	if f == null:
-		return false
-	f.message(1, position)
-	return true
-
-# Floor 192 px below: message 0x207 byte 0 (cracked from above).
+	return _states_h._stomp_floor()
 func _crack_below() -> bool:
-	var f = _floor_at(position, 192.0, true)
-	if f == null:
-		return false
-	f.message(0, position)
-	return true
-
-# 0x82299ec8 / 0x82299d10 search downward from his feet: the nearest intact floor whose row lies within depth px below p
-# (the one he stands on counts; a broken one is skipped, so the crack search finds the next one down).
-func _floor_at(p: Vector2, depth: float, stomped_too := false) -> Node:
-	var best: Node = null
-	var best_y := INF
-	for f in fafni_floors:
-		if not is_instance_valid(f):
-			continue
-		var r: Rect2 = f.rect()
-		if p.x < r.position.x or p.x > r.end.x or r.end.y < p.y or r.position.y > p.y + depth:
-			continue
-		if f.state != 0 and not (stomped_too and f.state == GimmickFafniFloor.STOMPED):   # the crack ray finds a stomped floor's own quads first
-			continue
-		if r.position.y < best_y:
-			best_y = r.position.y
-			best = f
-	return best
-
-# State 13: fall to FALL_Y with the base fall formula, landing (broken = phase 2), then the head.
+	return _states_h._crack_below()
 func _fall_step(dt: float) -> void:
-	if sub == 0:
-		_crack_below()   # state 13 sub 1 (0x822951a8): 0x82299d10 every frame, so every floor he falls past (within 192 px below) cracks
-		# 0x822951a8 sub 1: vx = 0 and no probes (the lists were cleared, no anchor in anims 0x15), so no gravity: the vy carried from anim 0x1f
-		# is moved by the capped mover (480 px/s, MEASURED 8.0 px per tick); the fall ends once object + joint 5 + (0, 32) reaches y 1968 (0x821e0198).
-		vel.x = 0.0
-		vel.y = maxf(vel.y, fall_v)
-		if int(position.y + jp.joint_pos(5).y + LAND_PROBE_DY) >= int(FALL_Y):
-			broken = true
-			position.y = FALL_Y
-			vel.y = 0.0
-			_sound(SE_CHAKUTI)
-			_shake(1.0, 0.5)
-			_dust3(position)
-			play(A_FALL_LAND, false)
-			sub = 1
-	elif sub == 1:
-		vel.y = 0.0
-		if anim_finished():
-			play(A_FALL_STAND, true)   # loop (flags 0x62), MEASURED held 240.7 ticks
-			timer = 0.0
-			sub = 2
-			if rocks != null and jp != null:
-				rocks.spawn(position + jp.joint_pos(10), facing)   # 0x8229b018 + 0x8229b418
-			_head_ev = -1
-	elif sub == 2:
-		if timer >= FALL_STAND_T:
-			play(A_HEAD, false)
-			_sound(SE_HEAD)
-			sub = 3
-	elif sub == 3:
-		if rocks != null and jp.step != _head_ev:   # anim 0x18 step events (state 13 sub 4)
-			_head_ev = jp.step
-			if jp.step == 1:
-				rocks.launch_floor(position + jp.joint_pos(10))
-			elif jp.step == 4:
-				rocks.launch_held(facing)
-		if anim_finished():
-			if rocks != null:
-				rocks.launch_held(facing)   # sub 5: any held rock still in the mouth goes now
-			_end(DECIDE_MOVE)
+	_states_h._fall_step(dt)
 
 func _wake() -> void:
 	armed = false
@@ -1295,162 +824,23 @@ func _on_hit_alive() -> void:   # vt+0x84: a hit wakes him at once
 var _shots: Array = []
 var death_n := 0   # +0xf474: updates of state 11
 
-# vt+0x88 0x82290f48: dies at once unless he is turning (state 1) or falling (state 13); then +0xf3c0 is set and the next state change is the death.
+var _death_h := GergothDeath.new(self)   # GergothDeath (gergoth_death.gd): moved code, forwarders below
 func _on_death() -> void:
-	if state == S_TURN or state == S_FALL:
-		death_pending = true
-		return
-	_on_death_now()
-
-# Shots at the death (CONFIRMED 2026-11-13, docs "Closing pass 4"): the laser beam is stopped into its 1 s fade (0x824e16e0; it keeps hurting
-# while it shrinks and follows the head, _death_step); the organ-lash tongues are left alone (no handle is kept); the state 6 companion is
-# cancelled (INFERRED: whether it ends without the owner's stop flag is unread).
+	_death_h._on_death()
 func _on_death_now() -> void:
-	vel = Vector2.ZERO
-	var keep: Array = []
-	for sh in _shots:
-		if not is_instance_valid(sh):
-			continue
-		if sh is EnemyGergothBeam:
-			sh.stop()
-			keep.append(sh)
-		elif sh is EnemyGergothHBeam:
-			sh.cancel()
-	_shots = keep
-	death_n = 0
-	_enter(S_DEATH)
-	_sound(SE_OUT_BLOOD)   # sub 0 of 0x82294a98: anim 0x19 once, blood sound 0x14d and the cry cue
-	_sound(SE_CRYOUT)
-	boss_music_stop.emit()   # [0x8291d9d0]+0x24 = 1
-	var cue := 0x10 | (rng.randi() & 1)
-	if target != null:
-		SePlayer.voice(cue, target.position, target)   # the local player's FINISH voice (0x82453960); target stands in for the local player
-	player_voice.emit(cue)
-
-# State 11 sub 1 (0x82294a98): at anim step 2 dust + 0x145 + rumble; when the anim ends (once) dust + 0x14f + rumble, and the enemy is
-# finished (+0x1d3 = 1; here removed = true, which brings up the boss chest). Event timing = the step counter (CONFIRMED); the body vanishing at
-# the end is INFERRED (what the base does with a finished enemy).
+	_death_h._on_death_now()
 func _death_step() -> void:
-	death_n += 1
-	var jok := jp != null and not jp.wx.is_empty()
-	if jok:   # head of 0x82294a98: every update the laser beam is aimed along joint 10 -> joint 15, its start = mouth + 40 d0
-		var d0 := (jp.joint_pos(15) - jp.joint_pos(10)).normalized()
-		for sh in _shots:
-			if is_instance_valid(sh) and sh is EnemyGergothBeam and not sh.dead:
-				sh.position = _mouth() + d0 * DEATH_BEAM_K
-				sh.dir = d0
-	if sub == 0 and death_n % DEATH_BLOOD_EVERY == 0 and get_parent() != null:   # +0xf478: the mouth bleeds until the thud
-		BloodEffect.emitter(get_parent(), _mouth(), 6.0, 300.0, -PI / 2.0, 0.3141593, 200.0)   # 0x822287d8: r 6, 0.1 s, 100, 300, -pi/2 +- 0.1 pi, accel 200
-	var dust_at := position + (jp.joint_pos(DEATH_DUST_JOINT) if jok else Vector2.ZERO)
-	if sub == 0 and jp.step >= DEATH_THUD_STEP:
-		sub = 1
-		_dust3(dust_at)
-		_sound(SE_CHAKUTI)
-		_shake(DEATH_SHAKE.x, DEATH_SHAKE.y)
-	if sub == 1 and anim_finished():   # once (+0xf449): the body stays in the last pose (no removal in the exe)
-		sub = 2
-		_dust3(dust_at)
-		_sound(SE_OUT_TAORERU)
-		_shake(DEATH_END_SHAKE.x, DEATH_END_SHAKE.y)
-		finished = true
+	_death_h._death_step()
 
-# 0x8229a6a8 / 0x8229a9f8: joint 6 (leg A) and 14 (leg B) show OPD frame 0x3d / 0x3e instead of their foot sprite, 8 pieces of that frame fly off, cue
-# SE_EN_YOROI_SMALL_OUT. Debris launch values INFERRED (GergothLegDebris).
+var _legs_h := GergothLegs.new(self)   # GergothLegs (gergoth_legs.gd): moved code, forwarders below
 func _leggings_off() -> void:
-	if jp == null:
-		return
-	jp.frame_override = {6: 0x3d, 14: 0x3e}
-	for j in [6, 14]:   # the Draw slot draws the parts [1] / [2] after the skeleton (on top of every joint sprite)
-		jp.sprites[j].z_index = 1
-	jp._draw_sprites()
-	SePlayer.play_cue("SE_EN_YOROI_SMALL_OUT", position)
-	var parent := get_parent()
-	if parent == null:
-		return
-	var mat := OpdLoader.make_material(asset_dir)
-	for k in 2:
-		var fr := 0x3d + k
-		var path := "%s/frames/%03d.png" % [asset_dir, fr]
-		if not ResourceLoader.exists(path):
-			continue
-		var f = jp.frames[fr]
-		var d := GergothLegDebris.new()
-		d.position = position + jp.joint_pos(6 if k == 0 else 14)
-		var jj := 6 if k == 0 else 14
-		var ja := float(jp.wa[jj]) * TAU / 65536.0
-		d.setup(load(path), Vector2(f.ox, f.oy), mat, jp.flip, rng, -ja if jp.flip else ja, k, Callable(self, "_solid"))
-		parent.add_child(d)
-		leg_debris += 1
-
+	_legs_h._leggings_off()
 func _init_legs() -> void:
-	if jp != null:
-		jp.frame_override = {}
-		for j in [6, 14]:
-			if jp.sprites.size() > j:
-				jp.sprites[j].z_index = 0
-	leg_a_broken = false
-	leg_b_broken = false
-	armour_a = max_hp * (ARMOUR_FRAC_HARD if hard else ARMOUR_FRAC)
-	armour_b = armour_a
-	hit_part = -1
-
-func _break_legs() -> void:   # 0x8229a6a8 + 0x8229a9f8: both leggings come off together 
-	if leg_a_broken and leg_b_broken:
-		return
-	leg_a_broken = true
-	leg_b_broken = true
-	_leggings_off()
-	legs_broken.emit()
-
-# Hit on a leg (0x8229ceb8): the attack value is halved for the formula (fixed-% hits are not), x4 once that leg's armour is
-# broken, at least 1; the damage also comes off that leg's armour pool and either pool at 0 breaks both.
-func _leg_damage(d_full: float, flags: int, power: float, part: int, dragon_helm: Array, berserker: Array) -> float:
-	var d := d_full
-	if not (flags & CvDamage.FLAG_PERCENT):
-		d = CvDamage.player_hits_enemy(power * LEG_HALF, flags, def, max_hp, resist, dragon_helm, berserker, petrified)
-	var is_a := part == LEG_A
-	if (is_a and leg_a_broken) or (not is_a and leg_b_broken):
-		d *= LEG_BROKEN_MULT
-	if d > 0.0 and d < 1.0:
-		d = 1.0
-	if is_a and not leg_a_broken:
-		armour_a -= d
-	elif not is_a and not leg_b_broken:
-		armour_b -= d
-	if (is_a and not leg_a_broken and armour_a <= 0.0) or (not is_a and not leg_b_broken and armour_b <= 0.0):
-		_break_legs()
-	return d
-
-# Player hit (0x82290dd8 path): the phase rule keeps HP at 50 % or more until the floor break. Otherwise the same as EnemyBase.receive_hit.
+	_legs_h._init_legs()
+func _break_legs() -> void:
+	_legs_h._break_legs()
 func receive_hit(power: float, flags := 0, dragon_helm: Array = [], berserker: Array = []) -> float:
-	if removed or hp <= 0.0:
-		return 0.0
-	var d := CvDamage.player_hits_enemy(power, flags, def, max_hp, resist, dragon_helm, berserker, petrified)
-	if hit_part == LEG_A or hit_part == LEG_B:
-		d = _leg_damage(d, flags, power, hit_part, dragon_helm, berserker)
-	hit_part = -1
-	if not broken:   # phase rule (docs/enemies/gergoth.md): clamp after damage, 0x82290dd8 / 0x8229d354
-		d = minf(d, maxf(hp - max_hp * FLOOR_HP, 0.0))
-	hp = clampf(hp - d, 0.0, max_hp)
-	if int(d) > 0:
-		var hb := hurt_boxes()
-		var at := position + Vector2(0, -40)
-		if not hb.is_empty():
-			at = Vector2(hb[0].get_center().x, hb[0].position.y)
-		DamageNumber.spawn(get_parent(), at, int(d))
-		SaveData.record_damage(int(d))   # Grimoire "Damage Dealt" (0x82248e90)
-		SePlayer.play_cue(SePlayer.hit_cue(flags), at)
-		var hp_at: Vector2 = hb[0].get_center() if not hb.is_empty() else at
-		var hdir := Vector2(1.0 if target == null or position.x >= target.position.x else -1.0, 0.0)
-		if BloodEffect.spawn(get_parent(), hp_at, hdir, flags, int(stats.get("record", {}).get("o4a", -1))) == null:   # 0x82228938 (EnemyBase.receive_hit)
-			HitSpark.spawn(get_parent(), hp_at, flags)
-	if hp > 0.0:
-		_apply_ailments(flags)
-	if hp <= 0.0:
-		kill()
-	else:
-		_on_hit_alive()
-	return d
+	return _legs_h.receive_hit(power, flags, dragon_helm, berserker)
 
 # Boxes (vt+0x9c 0x82298250 -> attachment points 0x823cf090, docs/enemies/gergoth.md "Attack boxes"). One box per
 # j_fafni.jnt2 pts8 record; every record has flags 3 = 0x40000009 (body + attack), so each box is hurt and contact
