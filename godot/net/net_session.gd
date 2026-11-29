@@ -435,7 +435,7 @@ func _physics_process(dt: float) -> void:
 	var dt_since_send := _send_t
 	_send_t = 0.0
 	var me: Player = players[local_slot]
-	var ps := [PLAYER, local_slot, me.position.x, me.position.y, String(me.spr.animation), me.spr.frame, me.facing, me.hp, me.max_hp, me.dead, me.mp, me.max_mp, status_of(me)]   # [12] = status word (0x82461f50: bit 2 = holds a Water of Life, host +0xa7c)
+	var ps := [PLAYER, local_slot, me.position.x, me.position.y, String(me.spr.animation), me.spr.frame, me.facing, me.hp, me.max_hp, me.dead, me.mp, me.max_mp, status_of(me) | (STATUS_GROUND if me.on_ground else 0)]   # [12] = status word (0x82461f50: bit 2 = holds a Water of Life, host +0xa7c; bit 8 ours: on ground)
 	if StageSession.survival() and session != null:   # Survival: every player-state packet carries the sender's Results Total (packet bytes 0x1a..0x1d, 0x8243f738)
 		session.publish_total()
 		ps.append(session.total())
@@ -616,6 +616,8 @@ func _on_packet(from: int, m: Array) -> void:
 			_lobby_host_msg(from, m)
 
 const STATUS_WATER := 4   # status bit 2 of +0x1c
+const STATUS_GROUND := 0x100   # not an exe bit: the sender stands on ground. A copy runs no physics, so without it its on_ground stays false and
+                               # footBreakFloor / footSwitch / moveFloor riders never count it (_riding, stage_mover.gd)
 
 static func status_of(p: Object) -> int:
 	return STATUS_WATER if SkeletonForm.holds_water(p) else 0
@@ -639,6 +641,7 @@ func _apply_player(m: Array) -> void:
 	p.max_hp = float(m[8])
 	p.mp = float(m[10])
 	p.max_mp = float(m[11])
+	p.on_ground = m.size() > 12 and (int(m[12]) & STATUS_GROUND) != 0
 	if m.size() > 12:   # status bit 2 -> the copy's held-item flag, unless the copy is a skeleton (0x824626f0)
 		p.set_meta("water_of_life", (int(m[12]) & STATUS_WATER) != 0 and not SkeletonForm.is_skeleton(p))
 	if m.size() > 13 and session != null:   # Survival: the sender's Total into the local table (0x82440108)
