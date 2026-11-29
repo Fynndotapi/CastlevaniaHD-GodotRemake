@@ -31,6 +31,24 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 	_eq("popup freed with owner page", is_instance_valid(p2), false)
+	# lobby mode: the unused `list` member is a child (freed with the popup), not an orphan node (audit 2026-11-29)
+	var f3 := MenuFrame.new()
+	root.add_child(f3)
+	await process_frame
+	var p3 := MenuPopup.ask(f3.root, "Hi", f3.list, false, LobbyPopup.TYPE_YES_NO)
+	await process_frame
+	var l3 := p3.list
+	_eq("lobby popup list is in the tree", l3.is_inside_tree() and p3.is_ancestor_of(l3), true)
+	p3.press("menu_ok", true)
+	await process_frame
+	await process_frame
+	_eq("lobby popup list freed with the popup", is_instance_valid(l3), false)
+	# BookClose without a wall texture keeps its wall rect in the tree
+	var bc := MenuFrame.BookClose.new()
+	root.add_child(bc)
+	await process_frame
+	_eq("BookClose wall rect parented", bc.wall_rect.get_parent() == bc, true)
+	bc.queue_free()
 	quit(1 if fails else 0)
 
 func _eq(name: String, got, want) -> void:

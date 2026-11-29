@@ -301,13 +301,13 @@ func _draw() -> void:
 		var base := y + row_h * 0.5 + font_size * 0.35 + text_dy
 		var txt := str(rows[i].get("text", ""))
 		var tx := text_x + _row_dx(i)
-		var tr := float(rows[i].get("track", tracking))
+		var trk := float(rows[i].get("track", tracking))
 		if text_scale != Vector2.ONE or tracking != 0.0 or red_offset != Vector2.ZERO or rows[i].has("track"):
 			if red_offset != Vector2.ZERO and on_cursor:
-				MenuList.draw_text(self, f, Vector2(tx, base), txt, font_size, Color(0.1, 0.07, 0.05), text_scale, tr)
-				MenuList.draw_text(self, f, Vector2(tx, base) + red_offset, txt, font_size, col, text_scale, tr)
+				MenuList.draw_text(self, f, Vector2(tx, base), txt, font_size, Color(0.1, 0.07, 0.05), text_scale, trk)
+				MenuList.draw_text(self, f, Vector2(tx, base) + red_offset, txt, font_size, col, text_scale, trk)
 			else:
-				MenuList.draw_text(self, f, Vector2(tx, base), txt, font_size, col, text_scale, tr)
+				MenuList.draw_text(self, f, Vector2(tx, base), txt, font_size, col, text_scale, trk)
 		else:
 			draw_string(f, Vector2(text_x, base), txt, HORIZONTAL_ALIGNMENT_LEFT, size.x - 60, font_size, col)
 		if rows[i].has("right"):   # right-aligned column (shop cost)

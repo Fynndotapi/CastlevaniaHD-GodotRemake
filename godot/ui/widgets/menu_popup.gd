@@ -47,6 +47,8 @@ static func attach(p: MenuPopup, owner_node: Node) -> void:
 func _ready() -> void:
 	if lobby_type != 0:
 		lobby = LobbyPopup.new()
+		list.visible = false   # unused here (callers still touch it); in the tree so it is freed with the popup, not an orphan
+		add_child(list)
 		add_child(lobby)
 		lobby.show_popup(lobby_type, 0, message)
 		lobby.answered.connect(func(r: int): _close(lobby_type != LobbyPopup.TYPE_YES_NO or r == 1))

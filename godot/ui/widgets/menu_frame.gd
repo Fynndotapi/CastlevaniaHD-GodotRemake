@@ -276,12 +276,12 @@ class BookClose extends CanvasLayer:
 	func _init() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
 	func _ready() -> void:
+		add_child(wall_rect)   # always in the tree (_pose sets its alpha; without a wall texture it would be an orphan)
 		if wall_tex != null:
 			wall_rect.texture = wall_tex
 			wall_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			wall_rect.size = Vector2(1280, 720)
 			wall_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(wall_rect)
 		if page_tex != null:
 			var s := Sprite2D.new()
 			s.texture = page_tex
