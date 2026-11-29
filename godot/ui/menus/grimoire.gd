@@ -10,6 +10,11 @@
 # Gaps: the list layout (list on the left page, positions by eye), no item icons / gauge bars, no skull scrollbar, the "Saving..." popup
 # (M3/09), Status is always GOOD. Martial Arts opens MartialArtsPage (M3/12).
 class_name Grimoire extends MenuFrame
+const GrimoireSort := preload("res://ui/menus/grimoire_sort.gd")   # sort tables and keys, moved out in M10 P4
+const GrimoireFormat := preload("res://ui/menus/grimoire_format.gd")   # fixed-width number / time texts, moved out in M10 P4
+const SORT_NAME := GrimoireSort.SORT_NAME
+const TYPE_NAME := GrimoireSort.TYPE_NAME
+const TYPE_OF_MODE := GrimoireSort.TYPE_OF_MODE
 signal closed(changed: bool)
 signal open_page(id: String)
 enum Mode { TOP, OFFENSIVE, DEFENSIVE, PICK }
@@ -423,9 +428,6 @@ func _slot_rows() -> void:
 
 # Sort modes the list offers for the current tab (0x823eb...: list build, tab index = TAB_ORDER position): Alphabetical always,
 # By Strength except Accessory 1 / 2 / Item, By Value always, By Type only on X / Y for characters 1..2 (Soma, Alucard), one per weapon type present
-const SORT_NAME := ["Alphabetical", "By Strength", "By Value"]   # 0x1001ab, 0xc0063, 0x1001ac; 3..20 = "By Type" 0x1001ad
-const TYPE_NAME := ["Sword", "Greatsword", "Dagger", "Rapier", "Throwing Sword", "Snake Sword", "Axe", "Lance", "Katana", "Cestus", "Cudgel", "Firearm", "Shield", "Whip", "Glyphs", "Staff", "Tome", "Miscellaneous"]   # modes 3..20, 0x823e0b50
-const TYPE_OF_MODE := {3: 4, 4: 5, 5: 2, 6: 6, 7: 1, 8: 7, 9: 9, 10: 18, 11: 8, 12: 10, 13: 11, 14: 12, 15: 14, 16: 17, 17: 19, 18: 15, 19: 16, 20: 20}   # 0x823e0a98
 
 func sort_modes(ids: Array) -> Array:
 	var tab := TAB_ORDER.find(pick_slot)
@@ -440,7 +442,7 @@ func sort_modes(ids: Array) -> Array:
 	return out
 
 static func sort_name(m: int) -> String:   # chooser row text (0x823e0b50)
-	return SORT_NAME[m] if m < 3 else TYPE_NAME[m - 3]
+	return GrimoireSort.sort_name(m)
 
 func sort_label() -> String:
 	return SORT_NAME[sort_mode] if sort_mode < 3 else "By Type"
@@ -449,26 +451,7 @@ func sort_label() -> String:
 # |ATK o1c| + 10000 (shields, type 14: o20 alone), armour DEF o3c, subweapon o0a, soul o22, dark magic / learning o1c; value descending
 # = shop price (0x823c9c98); type ascending (0x823e0590): weapon type, souls 0x673 + class group of o0c, others their kind's first id
 static func sort_key(m: int, id: int) -> int:
-	var d := ItemDef.of(id)
-	if d == null:
-		return 0
-	if m == 1:
-		var v := 0
-		match d.kind:
-			ItemDef.KIND_WEAPON: v = d._f("o20") if d.weapon_type() == 14 else d.weapon_attack() + 10000
-			ItemDef.KIND_GUARD: v = d.guard_def()
-			ItemDef.KIND_SUBWEAPON: v = d._f("o0a")
-			ItemDef.KIND_SOUL: v = d._f("o22")
-			ItemDef.KIND_DARK_MAGIC, ItemDef.KIND_LEARNING: v = d._f("o1c")
-		return absi(v)
-	if m == 2:
-		return Shop.price(id)
-	match d.kind:
-		ItemDef.KIND_WEAPON: return d.weapon_type()
-		ItemDef.KIND_SOUL:
-			var t := d._f("o0c")
-			return 0x673 + (2 if t in [3, 4, 6, 7, 8, 11, 12] else 1 if t in [5, 9, 10, 13, 14] else 0)
-	return ItemCatalog.THRESHOLDS[d.kind - 1] if d.kind >= 1 and d.kind <= ItemCatalog.THRESHOLDS.size() else 0
+	return GrimoireSort.sort_key(m, id)
 
 func _sorted(ids: Array) -> Array:
 	var out := ids.duplicate()
@@ -745,18 +728,16 @@ func close() -> void:
 # ---- pages
 # Time Left `%2d:%02d.%02d` of the seconds left x 100, clamped to 599 999 (0x823ee6e0)
 static func format_left(sec: float) -> String:
-	var cs := clampi(int(sec * 100.0), 0, 599999)
-	return "%2d:%02d.%02d" % [cs / 6000, (cs / 100) % 60, cs % 100]
+	return GrimoireFormat.format_left(sec)
 
 static func fmt8(v: int) -> String:   # Gold / Kills / Damage `% 8d`, 0..99 999 999
-	return "%8d" % clampi(v, 0, 99999999)
+	return GrimoireFormat.fmt8(v)
 
 static func fmt_play(sec: int) -> String:   # Play Time `%3d:%02d:%02d`, clamp 3 599 999 s
-	var s := clampi(sec, 0, 3599999)
-	return "%3d:%02d:%02d" % [s / 3600, (s / 60) % 60, s % 60]
+	return GrimoireFormat.fmt_play(sec)
 
 static func fmt_hpmp(cur: int, mx: int) -> String:   # `% 4d/% 4d`
-	return "%4d/%4d" % [cur, mx]
+	return GrimoireFormat.fmt_hpmp(cur, mx)
 
 func time_left_text() -> String:
 	return format_left(float(time_left.call())) if time_left.is_valid() else "--:--.--"
