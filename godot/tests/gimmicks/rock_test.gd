@@ -170,5 +170,22 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 	_check("pieces freed with the stage", pcs == null or not is_instance_valid(pcs))
+	# audit 2026-11-29 item 3: the rolling loop SE stops when the boulder is freed mid-roll
+	SePlayer.enabled = true
+	var so2 := StageObjects.new()
+	root.add_child(so2)
+	so2.setup(hit, "00_04", [p], false)
+	var br := RockBoulder.spawn(so2, Vector2(300, 150), 1)
+	br.set_physics_process(false)
+	await process_frame
+	_run(br, 1.0)
+	var rh := AudioStreamPlayer2D.new()   # stand-in for the loop voice (no stream headless)
+	root.add_child(rh)
+	br.roll_handle = rh
+	_check("roll loop handle exists while rolling", is_instance_valid(rh))
+	br.queue_free()
+	await process_frame
+	await process_frame
+	_check("roll loop SE stopped when the boulder is freed", not is_instance_valid(rh) or rh.is_queued_for_deletion())
 	print("DONE fails=", fails)
 	quit(1 if fails else 0)

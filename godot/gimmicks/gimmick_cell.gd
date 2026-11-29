@@ -385,7 +385,7 @@ func _quad(pts: PackedVector2Array, uvs: PackedVector2Array, col: Color, cols :=
 		if absf((tp[1] - tp[0]).cross(tp[2] - tp[0])) < 1e-6:
 			continue
 		var cc := PackedColorArray([col, col, col]) if cols.size() < 4 else PackedColorArray([cols[t[0]], cols[t[1]], cols[t[2]]])
-		draw_polygon(tp, cc, PackedVector2Array([uvs[t[0]], uvs[t[1]], uvs[t[2]]]), tex)
+		draw_primitive(tp, cc, PackedVector2Array([uvs[t[0]], uvs[t[1]], uvs[t[2]]]), tex)   # no triangulation (slivers made draw_polygon print errors)
 
 func alpha_of(life: float) -> float:   # n = life x 8 / h; 1 when n >= 0.3 (0x821c1240), else clamp(n x 3.3333, 0, 1)
 	var n := life * 8.0 / size

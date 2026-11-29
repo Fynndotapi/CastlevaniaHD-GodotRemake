@@ -457,7 +457,7 @@ func _survival_scores_to_results() -> void:
 			continue
 		other_scores[slot] = {"name": str(player_names[slot]) if slot < player_names.size() else "Player", "total": int(e[1])}
 
-func _process(dt: float) -> void:
+func _physics_process(dt: float) -> void:   # game logic on the physics tick (audit 2026-11-29)
 	if survival() and result == 0 and _phase == 0:
 		if hud != null and hud.timer_started and hud.running and member_count() < 2:
 			end(-1)   # fewer than 2 members while the timer runs: Failed (flag 0x400)
@@ -465,6 +465,8 @@ func _process(dt: float) -> void:
 			_wait_t += dt
 			if _wait_t >= SURVIVAL_WAIT:
 				end(RESULT_WIN)   # state 12: no own result after 10.0 s -> You Win
+
+func _process(dt: float) -> void:
 	if _phase == 0:
 		if save != null and hud != null:   # play time: whole seconds of the stage clock as they pass (0x825950b0)
 			var s := int(hud.elapsed)

@@ -72,4 +72,16 @@ func _init() -> void:
 	_check("Hard chapter 1 Gergoth HP x 10 = Survival Hard Gergoth HP (floats [x,x,x] vs chapter floats)", g != null and g1 != null and g.max_hp > g1.max_hp, "%s vs %s" % [g.max_hp if g else 0, g1.max_hp if g1 else 0])
 	# ---- BGM: stage id 00_00 -> chapter 1 cues
 	_check("BGM cues = chapter 1's (stage 00_00)", StageBgm.cue_slot("00_00", -1) != "" and StageBgm.cue_slot("00_00", 0) != "", "%s / %s" % [StageBgm.cue_slot("00_00", -1), StageBgm.cue_slot("00_00", 0)])
+	# ---- audit 2026-11-29 item 5: the 10.0 s wait for the own result runs on the physics tick (state 12 -> You Win)
+	StageSession.play_mode = StageSession.MODE_SURVIVAL
+	var ss := StageSession.new()
+	root.add_child(ss)
+	ss.survival_connection_lost()
+	ss._process(20.0)
+	_check("wait timer not advanced by _process", ss.result == 0)
+	ss._physics_process(5.0)
+	_check("5 s of the 10 s wait: no result yet", ss.result == 0)
+	ss._physics_process(5.1)
+	_check("10 s wait elapsed on the physics tick: You Win", ss.result == StageSession.RESULT_WIN, str(ss.result))
+	StageSession.play_mode = StageSession.MODE_SOLO
 	quit(1 if fails > 0 else 0)

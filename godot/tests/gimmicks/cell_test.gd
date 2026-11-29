@@ -208,9 +208,9 @@ func _run() -> void:
 	_check("a 100 knock gives strength 100", c4.strength == 100.0)
 	# pass 2c: dents, UV, alpha, SE, depth, one quad
 	_check("z = layer 3 depth 20000 (in front of the characters)", c5z_ok(so))
-	var cd := GimmickCell.add_to(so, Vector2(1800, 400), 1)
-	cd.set_physics_process(false)
-	_to_state(cd, 3)
+	var cdg := GimmickCell.add_to(so, Vector2(1800, 400), 1)
+	cdg.set_physics_process(false)
+	_to_state(cdg, 3)
 	var pd := Player.new()
 	root.add_child(pd)
 	pd.set_physics_process(false)
@@ -219,34 +219,34 @@ func _run() -> void:
 	pd.on_ground = true
 	so.players = [pd]
 	pd.fx = 1800.0 + 4.0
-	cd._dents([pd])
-	_check("dent: nearest top-row node 2 -> y -8 (w / 8), neighbours 1 and 3 at -4 (|4 - 16| <= 5/16 x 64 = 20)", cd.nodes[2].dent and cd.nodes[2].disp.y == -8.0 and cd.nodes[3].disp.y == -4.0 and cd.nodes[1].disp.y == -4.0 and not cd.nodes[0].dent, str(cd.nodes[2].disp))
+	cdg._dents([pd])
+	_check("dent: nearest top-row node 2 -> y -8 (w / 8), neighbours 1 and 3 at -4 (|4 - 16| <= 5/16 x 64 = 20)", cdg.nodes[2].dent and cdg.nodes[2].disp.y == -8.0 and cdg.nodes[3].disp.y == -4.0 and cdg.nodes[1].disp.y == -4.0 and not cdg.nodes[0].dent, str(cdg.nodes[2].disp))
 	pd.fx = 1800.0 + 32.0 - 1.0   # far from node 1 (rest -16)? node 4 rest 32 nearest; node 3 at 16 within 20
-	cd._dents([pd])
-	_check("flags are cleared every frame, then re-set: node 4 dent, node 2 free", cd.nodes[4].dent and cd.nodes[3].dent and not cd.nodes[2].dent and not cd.nodes[0].dent)
+	cdg._dents([pd])
+	_check("flags are cleared every frame, then re-set: node 4 dent, node 2 free", cdg.nodes[4].dent and cdg.nodes[3].dent and not cdg.nodes[2].dent and not cdg.nodes[0].dent)
 	pd.on_ground = false
-	cd._dents([pd])
+	cdg._dents([pd])
 	var nodent := true
 	for i in 5:
-		nodent = nodent and not cd.nodes[i].dent
+		nodent = nodent and not cdg.nodes[i].dent
 	_check("no standing player -> no pinned top-row node", nodent)
 	pd.on_ground = true
 	pd.fx = 1800.0 + 4.0
-	cd._dents([pd])
-	var y2: float = cd.nodes[2].disp.y
-	cd._jelly(DT)
-	_check("a pinned (dented) node is not integrated", cd.nodes[2].disp.y == y2)
+	cdg._dents([pd])
+	var y2: float = cdg.nodes[2].disp.y
+	cdg._jelly(DT)
+	_check("a pinned (dented) node is not integrated", cdg.nodes[2].disp.y == y2)
 	pd.queue_free()
 	so.players = []
 	# UV: whole-texture fraction, half-texel inset on the outer edge
-	cd.variant = 0   # variant 1 mirrors u (fix 14, checked below)
-	var uv0: PackedVector2Array = cd._uvs(0, 0, 4, 4)
-	var uvl: PackedVector2Array = cd._uvs(3, 3, 4, 4)
-	var tw := float(cd.tex.get_width())
+	cdg.variant = 0   # variant 1 mirrors u (fix 14, checked below)
+	var uv0: PackedVector2Array = cdg._uvs(0, 0, 4, 4)
+	var uvl: PackedVector2Array = cdg._uvs(3, 3, 4, 4)
+	var tw := float(cdg.tex.get_width())
 	_check("UV (0,0) starts at 0.5 / w, (3,3) ends at 1 - 0.5 / w, inner edges are plain fractions", absf(uv0[0].x - 0.5 / tw) < 1e-6 and absf(uvl[2].x - (1.0 - 0.5 / tw)) < 1e-6 and absf(uv0[1].x - 0.25) < 1e-6 and absf(uvl[0].y - 0.75) < 1e-6)
-	cd.nodes[3].disp = Vector2(5.7, -3.9)   # inner node 3 (row 0 is border: halved to 2.85 / -1.95 -> 2 / -1)
-	var np3: Vector2 = cd.node_pos(3)
-	_check("drawn displacement truncated toward zero (border halved first)", absf(np3.x - (cd.nodes[3].rest.x + 2.0)) < 1e-4 and absf(np3.y - -(cd.nodes[3].rest.y - 1.0)) < 1e-4, str(np3))
+	cdg.nodes[3].disp = Vector2(5.7, -3.9)   # inner node 3 (row 0 is border: halved to 2.85 / -1.95 -> 2 / -1)
+	var np3: Vector2 = cdg.node_pos(3)
+	_check("drawn displacement truncated toward zero (border halved first)", absf(np3.x - (cdg.nodes[3].rest.x + 2.0)) < 1e-4 and absf(np3.y - -(cdg.nodes[3].rest.y - 1.0)) < 1e-4, str(np3))
 	# burst alpha
 	var pcs := GimmickCell.add_to(so, Vector2(2000, 400), 0)
 	pcs.set_physics_process(false)
@@ -315,5 +315,17 @@ func _run() -> void:
 	cz.set_physics_process(false)
 	_to_state(cz, 3)
 	_check("fix 16: zero knock = direction 0, strength 0", cz.take_enemy_region(Vector2(2000, 500), Vector2.ZERO) and cz.dir == Vector2.ZERO and cz.strength == 0.0)
+	# audit 2026-11-29 item 2: collapsed / crossed / sliver quads draw through draw_primitive (no triangulation error, no crash)
+	var cdeg := GimmickCell.add_to(so, Vector2(2200, 500), 0)
+	cdeg.set_physics_process(false)
+	_to_state(cdeg, 3)
+	var n0: int = 1 * GimmickCell.NODES + 1
+	for k in [0, 1, GimmickCell.NODES, GimmickCell.NODES + 1]:
+		cdeg.nodes[n0 + k].disp = Vector2.ZERO   # four nodes of one quad collapse onto one point
+		cdeg.nodes[n0 + k].rest = cdeg.nodes[n0].rest + Vector2(0.0000001 * k, 0.0)   # sliver, not exactly degenerate
+	cdeg.queue_redraw()
+	await process_frame
+	await process_frame
+	_check("audit: collapsed / sliver quads draw without a crash", is_instance_valid(cdeg) and cdeg.state >= 2)
 	print("FAILS ", fails)
 	quit(1 if fails > 0 else 0)

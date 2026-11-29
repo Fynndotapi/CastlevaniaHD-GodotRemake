@@ -220,6 +220,9 @@ func _stop_roll_se() -> void:
 	roll_handle = null
 	rolling_sound = false
 
+func _exit_tree() -> void:   # a loop voice must not outlive its owner (audit 2026-11-28)
+	SePlayer.stop(roll_handle)
+
 func _start_break() -> void:
 	_stop_roll_se()
 	speed = 0.0
