@@ -8,7 +8,7 @@ This repository holds **our code only**. It contains no game assets. You need **
 
 - Play the current web build: https://hd.vhascometo.online/
 - How to set up, build the assets and contribute: [CONTRIBUTING.md](CONTRIBUTING.md)
-- How the original game works (physics, combat, enemies, file formats): research notes in [CastlevaniaHD-Research](https://github.com/vm8127/CastlevaniaHD-Research)
+- How the original game works (physics, combat, enemies, file formats): research notes in [CastlevaniaHD-Research](https://github.com/godotvaniahd/CastlevaniaHD-Research)
 
 ## Layout
 | Path | What |
