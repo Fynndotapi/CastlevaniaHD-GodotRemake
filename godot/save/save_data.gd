@@ -23,7 +23,7 @@ const O_VIBRATION := 0x09         # byte toggled in Controller Settings (rumble 
 const O_WINDOW_COLORS := 0x0c     # 4 x u32 RGBA (defaults 0x821d4764; Window Settings 0x823f5108)
 const O_VOLUMES := 0x1c           # 3 bytes, 100 each (0x823df8a0 with 0x821d4774; INFERRED BGM / SE / voice)
 const O_OPT_1F := 0x1f            # byte, options screen 0x823f0158 (meaning OPEN)
-const O_CAMERA := 0x20            # 5 bytes {3, 0, 2, 0xff, 3} (camera slots / transition, CAMERA.md; INFERRED split)
+const O_CAMERA := 0x20            # 5 bytes {3, 0, 2, 0xff, 3}: 0x20 slot 0 (Full Screen, never edited), 0x21..0x23 slots 1..3 (signed: 0 Actual, 1 2x, 2 3x, -1 Off), 0x24 transition 1..10 (Camera Settings 0x3a, CONFIRMED)
 const O_MEMBER_WINDOWS := 0x25    # byte, show / hide member windows (0x82427ea0, text 358), default 1
 const O_EQUIP := 0x28             # 16 chars x 15 u32 global item ids (0x82224948; EQUIP_RULES.md slots)
 const O_ITEMS := 0x3e8            # 0x208b bytes = save +0x1400: high nibble count / level, bit 0x1 seen, bit 0x2 owned once
@@ -39,7 +39,8 @@ const O_LAST_CHAR := 0x32c8       # byte: last character id (1 full game, 2 tria
 const O_CHAR_COLOR := 0x32c9      # 16 bytes: colour variant per character id (save +0x42e0 + id -> +0xfc2)
 const O_HIGH_SCORE := 0x32dc      # 64 x s32, -1 = none (INFERRED: chapter x difficulty high scores)
 const O_BEST_TIME := 0x33dc       # 64 x u32, 600000 = none (INFERRED: best times, 1/100 s)
-const O_RECORDS := 0x34dc         # 32 x 3 u32 + 32 x 3 bytes at 0x365c, 32 x 2 bytes at 0x36bc (meaning OPEN)
+const O_BGM_SLOTS := 0x34d0       # Music Settings: u32 FNV-1 cue hash at + chapter x 12 + slot x 4 (chapters 1..32 -> 0x34dc.., slot 0 stage / 1 boss / 2 extra; 0 = own cue)
+const O_BGM_FLAGS := 0x3659       # Music Settings: flag byte at + chapter x 3 + slot (chapter 1 at 0x365c); a slot word counts only while its flag is set (0x823f27a8)
 const O_CLEARED := 0x36bc         # 32 x 2 bytes: chapter cleared flag, index (chapter - 1) * 2 + hard (0x82479998 state 12)
 const O_LAST_STAGE := 0x36fc      # byte: last chapter chosen (0x822244b0)
 const O_MONSTER_KILLS := 0x3700   # 256 u32 kill counter per EnemyParam index (0x82246df0 / 0x82285218, clamp 999 999; Monster Compendium)
@@ -443,6 +444,33 @@ func set_char_color(char_id: int, v: int) -> void:
 	block[O_CHAR_COLOR + _ci(char_id)] = v & 0xff
 
 # ---- options and records (raw accessors; menus are M3)
+# Camera Settings (page 0x3a, docs/menus/camera-settings.md): slot i 0..3 (0 = Full Screen, fixed), signed; transition 1..10 (x 0.1 s)
+func camera_slot(i: int) -> int:
+	var v := int(block[O_CAMERA + clampi(i, 0, 3)])
+	return v - 256 if v >= 128 else v
+
+func set_camera_slot(i: int, v: int) -> void:
+	block[O_CAMERA + clampi(i, 1, 3)] = v & 0xff
+
+func camera_transition() -> int:
+	return int(block[O_CAMERA + 4])
+
+func set_camera_transition(v: int) -> void:
+	block[O_CAMERA + 4] = clampi(v, 1, 10)
+
+# Music Settings slots (sound-settings.md MN-sound-settings-6): chapter 1..32, slot 0 stage / 1 boss / 2 extra
+func bgm_slot(chapter: int, slot: int) -> int:
+	return _r32(O_BGM_SLOTS + chapter * 12 + slot * 4)
+
+func set_bgm_slot(chapter: int, slot: int, h: int) -> void:
+	_w32(O_BGM_SLOTS + chapter * 12 + slot * 4, h)
+
+func bgm_flag(chapter: int, slot: int) -> bool:
+	return block[O_BGM_FLAGS + chapter * 3 + slot] != 0
+
+func set_bgm_flag(chapter: int, slot: int, on: bool) -> void:
+	block[O_BGM_FLAGS + chapter * 3 + slot] = int(on)
+
 # Window colours (Window Settings, M3/08): 0 selection frame, 1 selection BG, 2 display frame, 3 display BG. RGBA, alpha = transparency.
 func window_color(i: int) -> Color:
 	var v := _r32(O_WINDOW_COLORS + 4 * clampi(i, 0, 3))

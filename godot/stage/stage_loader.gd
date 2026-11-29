@@ -90,6 +90,7 @@ func build(host: Node2D, stage_id: String, specs: Array, local := 0, hard := fal
 		p.facing = objs.start_facing(i)   # flag 1 = right, flag 0 = left (0x8245c990, stage doc 00_00 fix 3)
 		if i == local:
 			spawn = sp
+	PlayerCamera.load_save(SaveData.current())   # Camera Settings slots / transition (MN-camera-settings-4)
 	cam = PlayerCamera.new()
 	local_player.add_child(cam)
 	cam.setup(Vector2(bg.texture.get_width(), bg.texture.get_height()))

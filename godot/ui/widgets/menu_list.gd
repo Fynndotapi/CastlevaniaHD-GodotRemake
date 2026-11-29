@@ -204,6 +204,32 @@ func confirm() -> void:
 	if pen:
 		pen.play("a001")
 
+# a free-standing p_pen2 nib (pages with several pens: Sound Settings slot / song pens, Camera Settings); null when the art is missing.
+# The node position = the nib tip (OPD origin); "a000" idle, "a001" the check once.
+static func make_pen(parent: Node) -> AnimatedSprite2D:
+	if not FileAccess.file_exists(PEN_DIR + "/object.json"):
+		return null
+	var p := AnimatedSprite2D.new()
+	p.sprite_frames = OpdLoader.load_object(PEN_DIR)
+	p.sprite_frames.set_animation_loop("a001", false)
+	p.material = OpdLoader.make_material(PEN_DIR)
+	p.centered = false
+	var upd := func():
+		var offs: Array = p.sprite_frames.get_meta("offsets")[p.animation]
+		p.offset = offs[mini(p.frame, offs.size() - 1)]
+	p.frame_changed.connect(upd)
+	p.animation_changed.connect(upd)
+	parent.add_child(p)
+	p.play("a000")
+	return p
+
+# the check once, then back to idle (0x823dca50 on a pen whose page stays)
+static func pen_check(p: AnimatedSprite2D) -> void:
+	if p == null:
+		return
+	p.play("a001")
+	p.animation_finished.connect(func(): p.play("a000"), CONNECT_ONE_SHOT)
+
 # "check" anim length: the sum of its step durations at 60 ticks/s (13 ticks)
 func _check_time() -> float:
 	if pen == null:

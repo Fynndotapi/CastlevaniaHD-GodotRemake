@@ -1,4 +1,5 @@
-# Sound Settings page 0x15 (docs/menus/sound-settings.md): rows, volume steps and wrap, Play All SFX, Defaults, live bus level, Done / save.
+# Sound Settings page 0x15 (docs/menus/sound-settings.md): rows, volume steps and wrap, Play All SFX, Defaults, live bus level, Done / save;
+# jukebox MN-sound-settings-2..6 (music list, slots, validation, modes 1 / 2, X preview states, Voices sample) and the stage BGM override (-7).
 extends SceneTree
 var fails := 0
 
@@ -17,7 +18,7 @@ func _init() -> void:
 	root.add_child(s)
 	await process_frame
 	_eq("rows", s.list.rows.map(func(r): return r.text), ["Music", "SFX", "Voices", "Play All SFX", "Music Settings", "Defaults", "Done"])
-	_eq("Music Settings not usable (jukebox not built): grey, skipped", s.list.is_enabled(4), false)
+	_eq("Music Settings not usable without a cleared chapter: grey, skipped", s.list.is_enabled(4), false)
 	_eq("defaults 100 / 100 / 100, Play All SFX off", [s.volume(0), s.volume(1), s.volume(2), s.play_all()], [100, 100, 100, false])
 	var y4 := s.list.position.y + s.list.row_y(4) + s.list.row_h * 0.5 + 0.35 * 32
 	var y6 := s.list.position.y + s.list.row_y(6) + s.list.row_h * 0.5 + 0.35 * 32
@@ -48,5 +49,100 @@ func _init() -> void:
 	_eq("Done after a change: closed(true) (no save before boot)", got, [true])
 	s.queue_free()
 	await process_frame
+	await _jukebox()
+	_override()
 	print("sound_settings_test: ", "OK" if fails == 0 else "%d FAIL(S)" % fails)
 	quit(fails)
+
+func _jukebox() -> void:
+	_eq("FNV-1 32 of \"a\" (0x825bff28)", MusicList.fnv1("a"), 0x050c5d7e)
+	var e: Array = MusicList.entries()
+	_eq("music list: 17 base cues first, then DLC songs", [e.size() >= 17, e[0].cue, e[0].name, e[16].cue], [true, "BGM_1_1", "Ruined Castle Corridor", "BGM_3_B4"])
+	var sv := SaveData.new_game()
+	sv.set_cleared(1, false)
+	sv.set_cleared(6, true)
+	sv.set_bgm_flag(1, 0, true)
+	sv.set_bgm_slot(1, 0, MusicList.fnv1("BGM_2_1"))   # a valid choice is kept
+	sv.set_bgm_slot(1, 1, 12345)                       # flag off -> reset to the own cue
+	SaveData.set_current(sv)
+	var s := SoundSettings.create(sv)
+	root.add_child(s)
+	await process_frame
+	_eq("usable with a cleared chapter", [s.usable, s.list.is_enabled(4)], [true, true])
+	_eq("slots: ch 1 stage / boss, ch 6 stage / boss 1 / boss 2 (third track)", s.slots, [[1, 0], [1, 1], [6, 0], [6, 1], [6, 2]])
+	_eq("slot texts", [s.slot_text(0), s.slot_text(1), s.slot_text(3), s.slot_text(4)], ["Chapter 1 Stage Music", "Chapter 1 Boss Music", "Chapter 6 Boss Music 1", "Chapter 6 Boss Music 2"])
+	_eq("validation keeps a valid word, resets the rest to the own cue", [MusicList.cue_of(sv.bgm_slot(1, 0)), MusicList.cue_of(sv.bgm_slot(1, 1)), MusicList.cue_of(sv.bgm_slot(6, 2)), sv.bgm_flag(1, 1)], ["BGM_2_1", "BGM_1_B1", "BGM_3_B3", true])
+	_eq("validation alone is no change", s.changed(), false)
+	_eq("widget 40 shown, Play Music", [s.play_shown(), s.play_label()], [true, "Play Music"])
+	s.list.index = 4
+	s.enter_slots()
+	_eq("A on Music Settings: mode 1", [s.mode, s.list.active], [1, false])
+	s.handle_jukebox("menu_up", false)
+	_eq("held up at the top does not wrap", s.slot_cur, 0)
+	s.handle_jukebox("menu_up", true)
+	_eq("fresh up wraps to the last slot, window follows", [s.slot_cur, s.slot_top], [4, 2])
+	s.handle_jukebox("menu_lb", true)
+	_eq("LB: cursor - 2 and the window with it", [s.slot_cur, s.slot_top], [2, 0])
+	s.slot_cur = 1
+	s.song_cur = 20
+	s.handle_jukebox("menu_ok", true)
+	_eq("A: mode 2, song top = clamp(cursor - 6)", [s.mode, s.song_top], [2, 14 if MusicList.count() >= 26 else maxi(MusicList.count() - 12, 0)])
+	s.song_cur = 5
+	s.press_x()
+	_eq("X: menu music fades (state 5)", [s.preview_state, s.preview_song], [5, 5])
+	s.handle_jukebox("menu_down", true)
+	_eq("mode 2 input ignored while loading", s.song_cur, 5)
+	s.preview_tick(1.0)
+	_eq("after the fade: state 1 (no menu music)", s.preview_state, 1)
+	s.preview_tick(0.016)
+	_eq("state 2: the preview plays BGM_2_1", [s.preview_state, s.preview.cue_name], [2, "BGM_2_1"])
+	_eq("cursor on the playing song: Stop Music", s.play_label(), "Stop Music")
+	s.song_cur = 6
+	s.press_x()
+	_eq("X on another song: stop, then that one", [s.preview_state, s.preview_song, s._next_song], [3, -1, 6])
+	s.preview_tick(0.5)
+	s.preview_tick(0.016)
+	_eq("the new song plays", [s.preview_state, s.preview.cue_name], [2, "BGM_2_2"])
+	s.choose_song()
+	_eq("A: the hash goes into the slot, preview stops, mode 1", [MusicList.cue_of(sv.bgm_slot(1, 1)), s.preview_state, s.mode], ["BGM_2_2", 3, 1])
+	s.preview_tick(0.5)
+	s.preview_tick(0.016)
+	_eq("menu music back: state 0", s.preview_state, 0)
+	_eq("a slot change counts as changed", s.changed(), true)
+	s.handle_jukebox("menu_cancel", true)
+	_eq("B in mode 1: mode 0, list active", [s.mode, s.list.active], [0, true])
+	s.defaults()
+	_eq("Defaults resets the slots to the chapters' own cues", [MusicList.cue_of(sv.bgm_slot(1, 0)), MusicList.cue_of(sv.bgm_slot(1, 1))], ["BGM_1_1", "BGM_1_B1"])
+	SaveData.sel_char = SaveData.SOMA
+	s.voice_played.clear()
+	s.list.index = 2
+	s.step(-1)
+	s.step(1)
+	s._process(0.3)
+	_eq("no voice before 0.5 s", s.voice_played, [])
+	s._process(0.25)
+	_eq("Voices sample: Soma's select voice 0.5 s after the last change", s.voice_played, ["VX_SOM_SELECT"])
+	s.queue_free()
+	await process_frame
+	var st := SoundSettings.create(sv, true)
+	root.add_child(st)
+	await process_frame
+	_eq("in a stage: Music Settings grey, no widget 40", [st.usable, st.list.is_enabled(4), st.play_shown()], [false, false, false])
+	st.queue_free()
+	await process_frame
+
+func _override() -> void:   # MN-sound-settings-7 (0x82593438)
+	var sv := SaveData.new_game()
+	SaveData.set_current(sv)
+	_eq("no slot word: the record cues", [StageBgm.cue_slot("00_00", -1), StageBgm.cue_slot("00_00", 0), StageBgm.cue_slot("00_08", 1)], ["BGM_1_1", "BGM_1_B1", "BGM_3_B3"])
+	sv.set_bgm_slot(1, 0, MusicList.fnv1("BGM_3_3"))
+	sv.set_bgm_slot(1, 1, MusicList.fnv1("BGM_2_B2"))
+	sv.set_bgm_slot(6, 2, MusicList.fnv1("BGM_1_B2"))
+	_eq("slot words override stage / boss / extra", [StageBgm.cue_slot("00_00", -1), StageBgm.cue_slot("00_00", 0), StageBgm.cue_slot("00_08", 1)], ["BGM_3_3", "BGM_2_B2", "BGM_1_B2"])
+	_eq("no extra: the (overridden) boss cue", StageBgm.cue_slot("00_00", 1), "BGM_2_B2")
+	var b := BgmPlayer.create("00_00")
+	root.add_child(b)
+	b.play_stage()
+	_eq("BgmPlayer.play_stage uses the override", b.cue_name, "BGM_3_3")
+	b.queue_free()
+	SaveData.set_current(SaveData.new_game())

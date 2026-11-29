@@ -542,6 +542,8 @@ func _on_confirm(i: int) -> void:
 				_open_controller_settings()
 			elif id == "sound":
 				_open_sound_settings()
+			elif id == "camera":
+				_open_camera_settings()
 			elif open_page.get_connections().is_empty():
 				MenuList.sfx(MenuList.SE_NG)   # screen not built yet (M3/06, M3/08)
 			else:
@@ -590,6 +592,16 @@ func _open_controller_settings() -> void:
 # Sound Settings (page 0x15): a MenuFrame on top; Done / B closes it (it saves itself when changed, never in a stage).
 func _open_sound_settings() -> void:
 	var c := SoundSettings.create(save, in_stage)
+	list.set_active(false)
+	c.closed.connect(func(_changed):
+		compendium = null
+		list.set_active(true))
+	compendium = c
+	add_child(c)
+
+# Camera Settings (page 0x3a): a MenuFrame on top, as Sound Settings
+func _open_camera_settings() -> void:
+	var c := CameraSettings.create(save, in_stage)
 	list.set_active(false)
 	c.closed.connect(func(_changed):
 		compendium = null

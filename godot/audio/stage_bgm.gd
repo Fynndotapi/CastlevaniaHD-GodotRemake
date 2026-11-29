@@ -15,13 +15,44 @@ static func cue(stage_id: String, boss := false) -> String:
 	return String(e.get("boss" if boss else "bgm", ""))
 
 # cue for a sound-manager slot sel (0x82599f08): -1 stage, 0 boss, 1 extra (stage record +0x78, 00_08 BGM_3_B3; "" -> the boss cue, AUDIO.md).
+# Stage start (0x82593438, MN-sound-settings-7): a non-zero Music Settings slot of the chapter replaces the record's cue (slot 0 stage, 1 boss,
+# 2 extra), then the extra falls back to the boss cue when empty. Each console reads its own save (INFERRED: no sync seen). A hash that is not
+# in the music list keeps the record's cue (INFERRED: the page's validation never leaves one).
 static func cue_slot(stage_id: String, sel: int) -> String:
-	var e: Dictionary = _json("res://assets/stage_bgm.json").get(stage_id, {})
+	var stage := record_cue(stage_id, 0)
+	var boss := record_cue(stage_id, 1)
+	var extra := record_cue(stage_id, 2)
+	var ch := chapter_of(stage_id)
+	if ch >= 1 and ch <= 32:
+		var s := SaveData.current()
+		stage = _override(s.bgm_slot(ch, 0), stage)
+		boss = _override(s.bgm_slot(ch, 1), boss)
+		extra = _override(s.bgm_slot(ch, 2), extra)
 	if sel < 0:
-		return String(e.get("bgm", ""))
-	if sel == 1 and String(e.get("extra", "")) != "":
-		return String(e["extra"])
-	return String(e.get("boss", ""))
+		return stage
+	if sel == 1 and extra != "":
+		return extra
+	return boss
+
+static func _override(h: int, own: String) -> String:
+	if h == 0:
+		return own
+	var c := MusicList.cue_of(h)
+	return c if c != "" else own
+
+# the stage record's own cue for a Music Settings slot: 0 bgm, 1 bossBgm, 2 the third string ("" when empty)
+static func record_cue(stage_id: String, slot: int) -> String:
+	var e: Dictionary = _json("res://assets/stage_bgm.json").get(stage_id, {})
+	return String(e.get(["bgm", "boss", "extra"][clampi(slot, 0, 2)], ""))
+
+# chapter number of a stage id (LevelRegistry), 0 when none
+static func chapter_of(stage_id: String) -> int:
+	if stage_id == "":
+		return 0
+	for d in LevelRegistry.all():
+		if d.stage_id == stage_id:
+			return d.number
+	return 0
 
 # boss-room marker point on the stage's 512 x 400 lobby map picture = stage record u32 words 2 / 3 (stages/00_00.md step 11); Vector2.INF when absent.
 static func marker(stage_id: String) -> Vector2:

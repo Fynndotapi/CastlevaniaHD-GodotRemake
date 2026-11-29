@@ -15,6 +15,19 @@ const LOOK_RANGE := 0.3                          # look distance = 0.3 x screen 
 const RSTICK_DZ := 8689.0 / 32767.0              # XInput right-stick dead zone used by the pad reader 0x8260fc50
 static var slots: Array = SLOTS_DEFAULT.duplicate()
 static var transition := TRANSITION_DEFAULT
+
+# slots / transition from the save (MN-camera-settings-4): at stage start and when Camera Settings commits. The exe loader (0x82476de0)
+# accepts slots -1..3 and transition 1..10 only; other values keep the defaults here (INFERRED).
+static func load_save(s: SaveData) -> void:
+	if s == null:
+		return
+	var out: Array = [FULL]
+	for i in range(1, 4):
+		var v := s.camera_slot(i)
+		out.append(v if v >= -1 and v <= 3 else SLOTS_DEFAULT[i])
+	slots = out
+	var t := s.camera_transition()
+	transition = t if t >= 1 and t <= 10 else TRANSITION_DEFAULT
 var slot := 0
 var atlas := Vector2(1280, 720)
 var off := Vector2.ZERO          # view top-left in screen px (camera +0x2e0/+0x2e4)
