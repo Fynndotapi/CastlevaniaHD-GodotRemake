@@ -416,274 +416,28 @@ func _notice() -> bool:   # 0x823087d8
 		return room_at.call(position + Vector2(0, -40)) == room_at.call(target.position)
 	return true
 
-func _pick() -> int:   # 0x82307620: weights with the last pick divided by (repeats + 1), half the cut shared out to the others
-	var w: Array = WEIGHTS.duplicate()
-	if last_pick < 3 and repeats != 0:
-		w[last_pick] = w[last_pick] / float(repeats + 1)
-		var give: float = (WEIGHTS[last_pick] - w[last_pick]) * 0.5
-		for i in 3:
-			if i != last_pick:
-				w[i] += give
-	var r := rng.randf_range(0.0, 100.0)
-	var acc := 0.0
-	for i in 3:
-		if r >= acc and r < acc + float(w[i]):
-			return i
-		acc += float(w[i])
-	return 4
-
-# 0x82308f38(dir, dist): a wall ray from the body over dist (probe height INFERRED 16 px up), then floor at the end (within 24 px, 8 px steps).
-func path_ok(d: float, dist: float) -> bool:
-	if not is_solid.is_valid():
-		return true
-	var x := 8.0
-	while x <= dist:
-		if _solid(position + Vector2(d * x, -16.0)):
-			return false
-		x += 8.0
-	var end := position + Vector2(d * dist, 0.0)
-	for i in 4:
-		if _solid(end + Vector2(0.0, 8.0 * i)):
-			return true
-	return false
-
+var _bd := DullahanBody.new(self)   # M10 P4: dullahan_body.gd
 func _decide() -> void:
-	if dying:
-		_go(S_DEATH)
-		return
-	if not awake:
-		if not _notice():
-			return
-		awake = true
-		next_state = S_THROW
-	elif state == S_IDLE:
-		next_state = S_THROW
-	elif target != null:
-		var dx := target.position.x - position.x
-		var d := 1.0 if dx > 0.0 else -1.0
-		var ad := absf(dx)
-		if (dx > 0.0) == _right():   # the player is in front
-			if not atk_set and BAND - band <= ad and ad <= BAND + band:
-				var p := _pick()
-				if p == 4:
-					atk_set = false
-					repeats = 0
-				else:
-					atk_set = true
-					repeats = repeats + 1 if p == last_pick else 1
-				last_pick = p
-			if atk_set:
-				atk_set = false
-				match last_pick:
-					0: next_state = (S_LUNGE_UP if above else S_LUNGE) if path_ok(d, PATH_LUNGE) and path_ok(-d, BAND) else S_HEAD_ATK
-					1: next_state = S_JUMP if path_ok(d, PATH_JUMP) else S_HEAD_ATK
-					_: next_state = S_HEAD_ATK
-				# GAP: the alternative "walk back" branch (owner flag 8 via 0x825c09a8, meaning not traced) is left out
-			elif ad >= BAND:
-				next_state = S_FWD if path_ok(d, BAND) else S_BACK
-			else:
-				next_state = S_FWD if not path_ok(-d, BAND) else S_BACK
-		else:
-			next_state = S_TURN
-	_go(S_NEXT)
+	_bd._decide()
+func _jump(dt: float) -> void:
+	_bd._jump(dt)
+func _lunge(dt: float) -> void:
+	_bd._lunge(dt)
+func _next(dt: float) -> void:
+	_bd._next(dt)
+func _pick() -> int:
+	return _bd._pick()
+func _throw() -> void:
+	_bd._throw()
+func _turn(dt: float) -> void:
+	_bd._turn(dt)
+func _wait(dt: float) -> void:
+	_bd._wait(dt)
+func _walk() -> void:
+	_bd._walk()
+func path_ok(d: float, dist: float) -> bool:
+	return _bd.path_ok(d, dist)
 
-func _wait(dt: float) -> void:   # 0x82305580
-	if sub == 0:
-		_play(A_IDLE_B if jp.anim == A_PRE_TURN_B else A_IDLE, true)
-		t = 0.0
-		snap = true
-		vel = Vector2.ZERO
-		sub = 1
-	if dying:
-		_decide()
-		return
-	t += dt
-	if t > WAIT_T:
-		_decide()
-
-func _next(dt: float) -> void:   # 0x82305700 (solo path; the net path waits for the host's packet 0x82302000)
-	if hstate > 0x10:
-		_go(S_DEATH)
-		return
-	if sub == 0:
-		if from_throw:
-			from_throw = false
-			_play(A_IDLE_B if jp.anim == A_PRE_TURN_B else A_IDLE, true)
-		jp.visible = true
-		turn_spr.spr.visible = false
-		t = 0.0
-		snap = true
-		sub = 1
-	t = minf(t, NEXT_T) + dt
-	if t > NEXT_T:
-		_go(next_state)
-
-func _throw() -> void:   # 0x823030c0
-	match sub:
-		0:
-			if hstate == H_READY:
-				sub = 1
-			if dying:
-				_go(S_DEATH)
-		1:
-			_play(A_THROW, false)
-			sub = 2
-		2:
-			if _at_step(5):
-				_se(SE_THROW)
-				if hstate <= 0x10:
-					hstate = H_TOSS
-			if jp.finished:
-				band = rng.randf_range(0.0, 100.0)
-				sub = 3
-		3:
-			from_throw = true
-			_go(S_WAIT)
-
-func _walk() -> void:   # 0x82303360 / 0x82303550
-	if sub == 0:
-		_play(A_FWD if state == S_FWD else A_BACK, false)
-		vel = Vector2(float(facing) * (1.0 if state == S_FWD else -1.0), 0.0)   # 0x82303278(+-1): root motion walks
-		sub = 1
-		return
-	if state == S_FWD:
-		if _at_step(2) or _at_step(6):
-			_se(SE_STEP)
-	else:
-		if _at_step(5) or _at_step(1):
-			_se(SE_STEP)
-		if _at_step(6) or _at_step(2):
-			_se(SE_STEP)
-	if jp.finished:
-		band = rng.randf_range(0.0, 100.0)
-		_go(S_WAIT)
-
-func _turn(dt: float) -> void:   # 0x823037a0
-	match sub:
-		0:
-			_play(A_PRE_TURN_B if jp.anim == A_PRE_TURN_B else A_PRE_TURN, false)
-			vel = Vector2.ZERO
-			sub = 1
-		1:
-			if not jp.finished:
-				return
-			jp.visible = false
-			facing = -facing
-			turn_spr.spr.visible = true
-			_pplay(turn_spr, P_TURN, false)
-			_se_a = false
-			_se_b = false
-			sub = 2
-		2:
-			_ptick(turn_spr, dt)
-			var tk: float = turn_spr.t   # part anim time in ticks (+0x14)
-			if tk >= 20.0 and tk < 70.0 and not _se_a:
-				_se(SE_STEP)
-				_se_a = true
-			elif tk >= 70.0 and not _se_b:
-				_se(SE_STEP)
-				_se_b = true
-				_se_a = false
-			elif tk > 124.0 and not _se_a:
-				_se(SE_STEP)
-				_se_a = true
-			if not turn_spr.done:
-				return
-			jp.visible = true
-			turn_spr.spr.visible = false
-			_play(A_POST_TURN, false)
-			sub = 3
-		3:
-			if jp.finished:
-				sub = 4
-		_:
-			_go(S_WAIT)
-
-func _lunge(dt: float) -> void:   # 0x82303ba0 / 0x82304028
-	var up := state == S_LUNGE_UP
-	match sub:
-		0:
-			_play(A_LUNGE_UP if up else A_LUNGE, false)
-			vel = Vector2(float(facing), 0.0)
-			dash = LUNGE_UP_V if up else LUNGE_V
-			sub = 1
-		1:
-			if _at_step(8 if up else 9):
-				_se(SE_STEP)
-			if _at_step(7 if up else 8):
-				sword = true
-				_se(SE_THRUST)
-				sub = 2
-		2:
-			dash = maxf(dash - (LUNGE_UP_DECEL if up else LUNGE_DECEL) * dt, 0.0)
-			var dx := float(facing) * dash * dt
-			if dx != 0.0 and not _solid(position + Vector2(signf(dx) * 12.0, -30.0)):
-				position.x += dx
-			if _at_step(12):
-				sword = false
-			if jp.finished:
-				sword = false
-				sub = 3
-		_:
-			_go(S_WAIT)
-
-func _jump(dt: float) -> void:   # 0x823044b0
-	match sub:
-		0:
-			_play(A_JUMP, false)
-			vel = Vector2(float(facing), 0.0)
-			jump_v = JUMP_V
-			stab = false
-			sub = 1
-		1:
-			if _at_step(3):   # off the ground: no floor snap, no anchor (+0x50 = 4)
-				snap = false
-				jp.ground_anchor = false
-				_se(SE_JUMP)
-				stab = false
-				sub = 2
-		2:
-			if not stab and _at_step(5):
-				stab = true
-				sword = true
-				_se(SE_STAB)
-			if blocked:
-				jump_v.x = 0.0
-			jump_v.y -= JUMP_G * dt
-			var nx := position.x + float(facing) * jump_v.x * dt
-			if _solid(Vector2(nx + float(facing) * 12.0, position.y - 30.0)):
-				blocked = true
-				jump_v.x = 0.0
-				nx = position.x
-			position = Vector2(nx, position.y - jump_v.y * dt)
-			if stab:
-				var tip := foot_tip()
-				if _solid(tip):   # 0x823c31d8 & 3 (one-way 0x20 excluded: StageHit.point already leaves one-way plates out)
-					sword = false
-					var fy := BodyProbe.drop_to_floor(is_solid, tip - Vector2(0, FOOT_PROBE), int(FOOT_PROBE) + 1)
-					stuck_at = Vector2(position.x, position.y + (fy - tip.y))
-					position = stuck_at
-					_make_blade(Vector2(tip.x + float(facing) * BLADE_OFF, fy))
-					sub = 3
-		3:   # held at the stick point (+0xf3f4) until anim 4 ends; then +0x50 = 0x60 (anchor back on) and the floor snap
-			position = stuck_at
-			if jp.finished:
-				jp.ground_anchor = true
-				snap = true
-				_play(A_STUCK, true)
-				t = 0.0
-				sub = 4
-		4:
-			t += dt
-			if t >= STUCK_T and _cycle:
-				_play(A_PULL, false)
-				sub = 5
-		5:
-			if jp.finished:
-				sub = 6
-		_:
-			blocked = false
-			_go(S_WAIT)
 
 func foot_tip() -> Vector2:   # +0xcc[12] point + (0, 32)
 	return position + jp.joint_pos(FOOT) + Vector2(0.0, FOOT_PROBE)
@@ -718,289 +472,28 @@ func _head_attack() -> void:   # 0x82304e80
 		_:
 			_go(S_WAIT)
 
-# ---- head 0x82305a40 ---------------------------------------------------------------------------------------------------------------
-func _hand_point() -> Vector2:   # hand joint + (+-15, 14) turned by the hand angle (x sign by facing)
-	var off := Vector2(HAND_OFF.x * (1.0 if _right() else -1.0), HAND_OFF.y)
-	var s: Sprite2D = jp.sprites[HAND]
-	return position + jp.joint_pos(HAND) + off.rotated(s.rotation)
-
-func _roam_point() -> Vector2:   # 0x82308ab8: body position (+0x58) + joint 1 point (+0xcc[1]) + (rx behind the facing, ry above)
-	var base := position + jp.joint_pos(ROAM_JOINT)
-	var rx := rng.randf_range(ROAM_X.x, ROAM_X.y)
-	var ry := rng.randf_range(ROAM_Y.x, ROAM_Y.y)
-	return base + Vector2(-rx if _right() else rx, ry)
-
-func _steer(goal: Vector2) -> void:   # 0x82308d20: blend the heading toward the goal
-	var to := goal - head_pos
-	if to.length() < 0.0001:
-		return
-	var nd := hdir * STEER_KEEP + to.normalized() * STEER_TURN
-	if nd.length() > 0.0001:
-		hdir = nd.normalized()
-
-func _head(dt: float) -> void:
-	if hstate == H_LOAD or hstate == H_GONE:
-		return
-	_ptick(head, dt)
-	match hstate:
-		H_HAND, H_GRAB, H_HOLD, H_READY:
-			head_pos = _hand_point()
-			head_angle = (jp.sprites[HAND] as Sprite2D).rotation
-			head_flip = _right()
-			if hstate == H_GRAB:
-				_pplay(head, P_GRAB, false)
-				hstate = H_HOLD
-			elif hstate == H_HOLD and head.done:
-				hstate = H_READY
-		H_TOSS:
-			_pplay(head, P_FLY, true)
-			hspeed = HEAD_TOSS_V
-			hdir = Vector2(HEAD_TOSS_DIR.x * (1.0 if _right() else -1.0), HEAD_TOSS_DIR.y).normalized()
-			ht = 0.0
-			spinning = true
-			_spin_n = 0
-			hstate = H_FLY
-		H_FLY:
-			head_pos += hdir * hspeed * dt
-			var v := hdir * hspeed + Vector2(0.0, HEAD_G * dt)
-			hspeed = v.length()
-			hdir = v.normalized()
-			if v.y >= HEAD_FALL:
-				_go_pick()
-		H_PICK:
-			_go_pick()
-		H_ROAM:
-			ht += dt
-			if state != S_HEAD_ATK and head.done:
-				_pplay(head, P_FLY, false)
-			head_pos += hdir * hspeed * dt
-			if wobble:   # +0xf474: a small bob (amplitude lane lost, INFERRED 1 px at 0.628 rad per 60 Hz frame)
-				head_pos.y += sin(ht * 60.0 * 0.6283185) * 0.5
-			_steer(hgoal)
-			if (hgoal - head_pos).length() >= ROAM_NEAR:
-				hspeed += ROAM_ACC * dt
-			else:
-				hspeed -= ROAM_ACC * dt
-			hspeed = clampf(hspeed, ROAM_MIN, ROAM_MAX)
-			if state != S_HEAD_ATK:
-				if ht >= ROAM_T:
-					ht = 0.0
-					_go_pick()
-			elif ht >= RECALL_T:
-				ht = 0.0
-				hstate = H_OPEN
-		H_TURN:
-			_pplay(head, P_FLY, false)
-			hstate = H_TURN2
-		H_TURN2:
-			if head.t >= _ptotal(head) * 0.5:
-				head_flip = not head_flip
-				_pplay(head, P_FLY, false)
-				_go_pick()
-		H_RECALL:
-			head_done = false
-			hgoal = position + Vector2(RECALL_OFF.x * (1.0 if _right() else -1.0), RECALL_OFF.y)
-			ht = 0.0
-			_pplay(head, P_MOUTH, true)
-			hstate = H_ROAM
-		H_OPEN:
-			_pplay(head, P_MOUTH, false)
-			ht = 0.0
-			hstate = H_AIM
-		H_AIM:
-			ht += dt
-			if ht >= AIM_T:
-				ht = 0.0
-				hstate = H_SPIT
-				_spit()
-		H_SPIT:
-			ht += dt
-			if absf(recoil) > 0.00001:
-				recoil -= RECOIL_DECEL * dt
-				# exe: > 0 keeps moving; a remainder under 1e-5 would re-arm the 200 px/s recoil (fixed 1/60 s steps hit that), so Godot ends it there
-				if recoil > 0.00001:
-					head_pos.x -= float(facing) * recoil * dt   # backward (sign lane lost: INFERRED away from the facing)
-				else:
-					recoil = 0.0
-					ht = 0.0
-					hstate = H_REST
-			elif ht >= RECOIL_DELAY:
-				recoil = RECOIL_V
-		H_REST:
-			ht += dt
-			if ht >= REST_T:
-				head_done = true
-				_go_pick()
-		H_DIE:
-			_pplay(head, P_BURN0, true)
-			_burn_anim = P_BURN0
-			ht = 0.0
-			_fire_t = 0.0
-			spinning = false
-			hstate = H_BURN
-		H_BURN:
-			_fire_t += dt
-			if _fire_t > FIRE_SE_T:
-				_fire_t -= FIRE_SE_T
-				_se(SE_FIRE, head_pos)
-			_ring_t += dt
-			if _ring_t >= RING_TICK:
-				_ring_t -= RING_TICK
-				_head_ring()
-			ht += dt
-			if ht >= BURN_STEP:
-				_burn_anim += 1
-				if _burn_anim == P_BURN_LAST:
-					_pplay(head, P_BURN_LAST, false)
-					hstate = H_LAST
-				else:
-					_pplay(head, _burn_anim, true)
-				ht = 0.0
-		H_LAST:
-			if head.done:
-				_pplay(head, P_ASH, true)
-				ht = 0.0
-				hstate = H_FADE
-		H_FADE:
-			ht += dt
-			if ht < FADE_T:
-				head_alpha = (FADE_T - ht) * 255.0
-			else:
-				head_alpha = 0.0
-				hstate = H_GONE
-	if spinning:
-		_spin(dt)
-	# the flame rings (0x82309540) now spawn in H_BURN above; the flame object's anim 0x97 is out of the com00 range (0..69) so the fire anim stands in
-
-func _go_pick() -> void:   # head state 7
-	wobble = rng.randf_range(0.0, 100.0) < 50.0
-	_pplay(head, P_FLY, false)
-	hspeed = ROAM_MIN
-	hgoal = _roam_point()
-	ht = 0.0
-	if hdir == Vector2.ZERO:
-		hdir = Vector2(-1.0 if _right() else 1.0, 0.0)
-	hstate = H_ROAM
-
-func _spin(dt: float) -> void:   # 0x82307530: 2 turns/s (left +, right -) until the angle has crossed 0 twice
-	var prev := head_angle
-	var a := head_angle + (1.0 if not _right() else -1.0) * TAU * SPIN * dt
-	a = wrapf(a, -PI, PI)
-	head_angle = a
-	if absf(a) < PI * 0.5 and a * prev < 0.0:
-		_spin_n += 1
-		if _spin_n > 1:
-			head_angle = 0.0
-			_spin_n = 0
-			spinning = false
-
-func _spit() -> void:   # +0xf4bd -> driver 0x82301d60: 0x824d1708(0, 0x33, ..) at the head + (10 x facing, 0) (0x82103b00)
-	ghosts += 1
-	var cb := players_fn if players_fn.is_valid() else func() -> Array: return [target] if target != null else []
-	var g := EnemyGhostChaser.launch(head_pos + Vector2(GHOST_OFF * float(facing), 0.0), facing, atk, cb)
-	g.is_solid = is_solid
-	CharlotteBound.tag(g, self)   # BS-C2: Ghost Chaser 1882
-	if spawn_shot.is_valid():
-		spawn_shot.call(g)
-	elif get_parent() != null:
-		get_parent().add_child(g)
-
-# ---- effects 0x82309378 / 0x82309460 / 0x82309540 / 0x823096a0 / 0x82309bc0 -----------------------------------------------
-func _fx_parent() -> Node:
-	return get_parent() if get_parent() != null else self
-
-# Flame object 0x821e3e70 (start 0x823097f0, re-read 2026-11-15): p_com00 anim 0x3b (fx +0x66; the old "anim 0x97" was the palette field),
-# palette row 0x97 (fx +0x58 -> sprite +0x54), additive (fx +0x5b = sprite +0x8c = 1), flip 2 when rand(0, 100) < 50, angle = the emitter's angle
-# (+0x28, copied by the emitter's place hook 0x822a7ef0) + rand(-10, +10) deg, the factory's velocity turned by that angle (0x8236e4f8).
-# Layer 3 (emitter default), depth int(enemy depth) (ring) / int(skeleton depth - 0.001) (neck): just behind the body and head parts.
-func _flame(at: Vector2, scale: float, v: Vector2, base_angle := 0.0) -> void:
-	var f := FxSprite.spawn(_fx_parent(), FLAME_ANIM, at)
-	if f == null:
-		return
-	if _flame_mat == null:
-		_flame_mat = OpdLoader.make_material(FxSprite.DIR, OpdLoader.BLEND_ADD)
-		if _flame_mat != null:
-			_flame_mat.set_shader_parameter("palette_offset", FLAME_SHIFT)
-			_flame_mat.set_shader_parameter("shift_all", true)
-	f.material = _flame_mat
-	f.z_index = DrawOrder.ENEMY - 1
-	f.scale = Vector2.ONE * scale
-	f.flip_x = rng.randf_range(0.0, 100.0) < 50.0
-	f._place()
-	var a := base_angle + deg_to_rad(rng.randf_range(-FLAME_JIT, FLAME_JIT))
-	f.vel = v.rotated(a)
-	f.rotation = a
-	fx_n += 1
-
-# Neck flame 0x823096a0 (death step 2, at pts4 record 8): burst radius 2, 3.5 s, 60 objects, scale 0.6, v (0, -100). Emitter +0x68 = joint 1's
-# sprite angle now, +0x64 = 0; every death update (tail of 0x82305060) 0x82309b20 moves it to pts4 record 8 and sets its angle to
-# joint 1's angle - +0x68 + +0x64.
-func _neck_flame() -> void:
-	if jp == null or jp.sk.points4.size() <= 8:
-		return
-	var at := _pts4_point(jp.sk.points4[8])
-	_neck_fx = FxBurst.start(_fx_parent(), at, NECK_R, NECK_T, NECK_N, func(p: Vector2) -> void:
-		_flame(p, NECK_SCALE, NECK_V, _burst_angle(_neck_fx)))   # the first object comes inside start(): angle 0
-	if _neck_fx != null:
-		_neck_fx.set_meta("start", _joint_angle(1))
-		_neck_fx.set_meta("offset", 0.0)
-		_neck_fx.set_meta("angle", 0.0)
-
-# Head flame ring 0x82309540 (every 0.5 s in the burn states 0x11..0x13): 5 emitters at n x 20 deg + base + i x 72 deg + rand(-10, +10) deg
-# (listing 0x8230740c..0x82307458), each radius 3, 0.6 s, 6 objects, scale 0.5, v (0, -80). Emitter +0x64 = +0x28 = that angle (wrapped
-# to 0..2 pi), +0x68 = the head angle now; every head update +0x64 += pi dt and 0x82309b20 moves it to the head and sets its angle to
-# head angle - +0x68 + +0x64.
-func _head_ring() -> void:
-	if _ring_base == 0.0:
-		_ring_base = deg_to_rad(rng.randf_range(0.0, 360.0))
-	for i in RING_SEGS:
-		var a := fposmod(deg_to_rad(_ring_n * 20.0) + _ring_base + deg_to_rad(float(i) * 72.0) + deg_to_rad(rng.randf_range(-FLAME_JIT, FLAME_JIT)), TAU)
-		var holder := {"b": null}
-		var b := FxBurst.start(_fx_parent(), head_pos, RING_R, RING_T, RING_N, func(p: Vector2) -> void:
-			_flame(p, RING_SCALE, RING_V, _burst_angle(holder.b) if holder.b != null else a))
-		if b != null:
-			holder.b = b
-			b.set_meta("start", head_angle)
-			b.set_meta("offset", a)
-			b.set_meta("angle", a)
-			_ring_fx.append(b)
-	_ring_n += 1
-
-# 0x82309b20 angle of an emitter: (owner angle now - +0x68) + +0x64, wrapped to 0..2 pi (0x821df6bc / 0x821df6c0).
-func _burst_angle(b: FxBurst) -> float:
-	if b == null or not is_instance_valid(b):
-		return 0.0
-	return b.get_meta("angle", 0.0)
-
-func _joint_angle(j: int) -> float:
-	if jp == null or jp.sprites.size() <= j or jp.sprites[j] == null:
-		return 0.0
-	return (jp.sprites[j] as Sprite2D).rotation
-
-func _flame_follow(dt: float) -> void:
-	if _neck_fx != null:
-		if not is_instance_valid(_neck_fx):
-			_neck_fx = null
-		elif jp != null and jp.sk.points4.size() > 8:
-			_neck_fx.position = _pts4_point(jp.sk.points4[8])
-			_neck_fx.set_meta("angle", fposmod(_joint_angle(1) - float(_neck_fx.get_meta("start")) + float(_neck_fx.get_meta("offset")), TAU))
-	var keep: Array = []
-	for b in _ring_fx:
-		if not is_instance_valid(b):
-			continue
-		b.set_meta("offset", float(b.get_meta("offset")) + RING_TURN * dt)
-		b.position = head_pos
-		b.set_meta("angle", fposmod(head_angle - float(b.get_meta("start")) + float(b.get_meta("offset")), TAU))
-		keep.append(b)
-	_ring_fx = keep
-
+var _hd := DullahanHead.new(self)   # M10 P4: dullahan_head.gd
 func _draw_parts() -> void:
-	var hv := hstate != H_LOAD and hstate != H_GONE
-	head.spr.visible = hv
-	if hv:
-		_pdraw(head, head_pos - position, head_angle, head_flip, head_alpha)
-	if turn_spr.spr.visible:
-		_pdraw(turn_spr, Vector2.ZERO, 0.0, _right(), 255.0)
+	_hd._draw_parts()
+func _flame(at: Vector2, scale: float, v: Vector2, base_angle := 0.0) -> void:
+	_hd._flame(at, scale, v, base_angle)
+func _flame_follow(dt: float) -> void:
+	_hd._flame_follow(dt)
+func _fx_parent() -> Node:
+	return _hd._fx_parent()
+func _hand_point() -> Vector2:
+	return _hd._hand_point()
+func _head(dt: float) -> void:
+	_hd._head(dt)
+func _neck_flame() -> void:
+	_hd._neck_flame()
+func _spin(dt: float) -> void:
+	_hd._spin(dt)
+func _spit() -> void:
+	_hd._spit()
+func _steer(goal: Vector2) -> void:
+	_hd._steer(goal)
+
 
 # ---- death -------------------------------------------------------------------------------------------------------------------------
 func _on_hit_alive() -> void:   # vt+0x84 0x823085d8: a hit wakes it
@@ -1026,89 +519,12 @@ func _on_death() -> void:   # vt+0x58 0x823085f8: the head starts burning; the b
 	hstate = H_DIE
 	sword = false
 
-func _death(dt: float) -> void:   # 0x82305060
-	match sub:
-		0:
-			_play(A_DEATH, false)
-			vel = Vector2.ZERO
-			sword = false
-			sub = 1
-		1:
-			if _at_step(2):   # neck flame 0x823096a0 at pts4 record 8
-				_neck_flame()
-				_fire_t = 0.0
-				sub = 2
-		2:
-			_fire_t += dt
-			if not jp.finished or hstate != H_GONE:
-				if _fire_t > FIRE_SE_T:
-					_fire_t -= FIRE_SE_T
-					_se(SE_FIRE)
-				return
-			_break_up()
-			_se(SE_BREAK)
-			sub = 3
-		3:
-			if _pieces_think(dt):
-				state = S_GONE
-				visible = false
-				removed = true
+var _dth := DullahanDeath.new(self)   # M10 P4: dullahan_death.gd
+func _death(dt: float) -> void:
+	_dth._death(dt)
+func _pieces_think(dt: float) -> bool:
+	return _dth._pieces_think(dt)
 
-func _break_up() -> void:   # 20 pieces (0x82309ca8), one per joint with its own OPD frame and delay
-	snap = false
-	for e in PIECES:
-		var j: int = e[0]
-		var s: Sprite2D = jp.sprites[j]
-		var fr: int = e[1]
-		var c := Sprite2D.new()
-		c.centered = false
-		c.material = s.material
-		if fr < jp.frames.size() and jp.frames[fr].tex != null:
-			var f = jp.frames[fr]
-			c.texture = f.tex
-			c.flip_h = s.flip_h
-			c.offset = Vector2(-f.ox - f.w if s.flip_h else f.ox, f.oy)
-		c.position = s.position
-		c.rotation = s.rotation
-		c.z_index = s.z_index
-		add_child(c)
-		jp.detached[j] = true
-		_pieces.append({"n": c, "delay": float(e[2]) * PIECE_T, "t": 0.0, "v": Vector2.ZERO, "landed": false, "done": false,
-			"w": rng.randf_range(PI / 12.0, PI / 4.0) * (1.0 if rng.randi() % 2 == 0 else -1.0)})
-	for s in jp.sprites:
-		s.visible = false
-
-func _pieces_think(dt: float) -> bool:   # 0x82309e48 per piece; true when all are done
-	var all_done := true
-	for p in _pieces:
-		if p.done:
-			continue
-		all_done = false
-		var c: Sprite2D = p.n
-		p.t += dt
-		if not p.landed and p.t <= p.delay:   # +0x30 delay, then it falls (+0x29)
-			continue
-		p.v.y += PIECE_G * dt
-		c.position += p.v * dt
-		c.rotation += p.w * dt
-		if _solid(position + c.position):
-			if not p.landed:
-				p.landed = true   # piece smoke 0x82309bc0 (first floor touch)
-				FxSprite.smoke(_fx_parent(), position + c.position, SMOKE_LIFE, SMOKE_S0, SMOKE_S1, SMOKE_RISE, SMOKE_ALPHA)
-				fx_n += 1
-				p.t = 0.0
-			p.v = Vector2(p.v.x * PIECE_BOUNCE.x, p.v.y * PIECE_BOUNCE.y)
-			if absf(p.v.y) < PIECE_STOP:
-				p.v = Vector2.ZERO
-				p.w = 0.0
-				c.position.y -= 1.0
-		if p.landed:
-			if p.t >= PIECE_FADE:
-				p.done = true
-				c.visible = false
-			else:
-				c.modulate.a = 1.0 - p.t / PIECE_FADE
-	return all_done
 
 # ---- boxes 0x82307780 --------------------------------------------------------------------------------------------------------------
 # A broad rect +-90 around (x, y - 16) (0x40000000) latches +0xf410 when a player touches it. Before that the skeleton's bounds rect hurts
