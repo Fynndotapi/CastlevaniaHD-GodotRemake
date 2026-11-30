@@ -25,6 +25,7 @@ var panel: Label
 var legend: Label
 var _boxes: Array = []   # [{rect, kind}] collected this frame
 var _lines: Array = []   # [from, to] enemy -> target
+var perf: PerfReadout   # frame-time readout (F4 alone; its line is shown in this panel too)
 
 static func create(p_hit: StageHit, p_objs: StageObjects, p_player: Node2D) -> DebugOverlay:
 	var d := DebugOverlay.new()
@@ -46,6 +47,8 @@ static func create(p_hit: StageHit, p_objs: StageObjects, p_player: Node2D) -> D
 	for k in KINDS:
 		lt += "%s: %s\n" % [k, KINDS[k][1]]
 	d.legend.text = lt.strip_edges()
+	d.perf = PerfReadout.create()
+	d.add_child(d.perf)
 	d.set_on(_persist)
 	return d
 
@@ -68,6 +71,11 @@ func set_on(v: bool) -> void:
 	if not v:
 		_boxes.clear()
 		_lines.clear()
+
+# Godot turns processing on at READY for any script with _process, undoing set_on(false) from create(): the hidden overlay then
+# collected every box each frame (~3.3 ms per rendered frame on desktop, M6/01 web rendering). Re-apply the state here.
+func _ready() -> void:
+	set_process(on)
 
 func toggle() -> void:
 	set_on(not on)
@@ -200,6 +208,8 @@ func status_text() -> String:
 			if is_instance_valid(e) and not e.removed:
 				alive += 1
 	s += "enemies %d  boxes %d" % [alive, _boxes.size()]
+	if perf != null and perf.text != "":
+		s += "\n" + perf.text
 	return s
 
 # ---- drawing (world space; only tiles in view) ----

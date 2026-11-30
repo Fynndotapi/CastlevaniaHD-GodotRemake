@@ -24,8 +24,20 @@ func _init() -> void:
 	pd.setup(player, so)
 	player.damage = pd
 	player.position = Vector2(100, 100)
+	DebugOverlay._persist = false
+	PerfReadout._persist = false
 	var d := DebugOverlay.create(hit, so, player)
 	root.add_child(d)
+	await process_frame
+	# M6/01: Godot turns processing on at READY for scripts with _process; the hidden overlay then collected boxes every frame (~3.3 ms)
+	_check("created off: still not processing after ready", not d.on and not d.is_processing())
+	_check("perf readout child, off by default", d.perf != null and not d.perf.on and not d.perf.visible)
+	d.perf.set_on(true)
+	for i in 3:
+		await process_frame
+	var smp := d.perf.sample()
+	_check("perf sample has frame / logic / draw / draw calls", smp.has("frame") and smp.has("logic") and smp.has("draw") and smp.has("draws"), str(smp))
+	d.perf.set_on(false)
 	d.set_on(false)
 	_check("off: hidden, not processing", not d.visible and not d.is_processing())
 	d.set_on(true)
