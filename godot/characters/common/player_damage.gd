@@ -216,8 +216,19 @@ func _guard_inks() -> void:
 
 # Room scope (docs/stages/00_00.md fix 5): the player body box (query centre) only meets enemy contact / shot boxes registered in its room, the listed rooms and room 0.
 # Which side is the query is not read (INFERRED: the player body); it only matters for the one-way room pairs of 00_03. Region room = the room at the object position (INFERRED).
-func _in_scope(body: Rect2, region_pt: Vector2) -> bool:
-	return stage == null or stage.hit == null or stage.hit.scope_sees_px(body.get_center(), region_pt)
+var _scope_body := Rect2(INF, INF, 0, 0)
+var _scope_rooms := {}
+func _in_scope(body: Rect2, region_pt: Vector2) -> bool:   # = stage.hit.scope_sees_px(body.get_center(), region_pt); the query room's set is kept while the body rect is the same (M6/01)
+	if stage == null or stage.hit == null:
+		return true
+	var h: StageHit = stage.hit
+	if h.hit2.is_empty():
+		return true
+	if body != _scope_body:
+		_scope_body = body
+		var c := body.get_center()
+		_scope_rooms = h.scope_set(h.room_at(int(c.x) >> 4, int(c.y) >> 4))
+	return _scope_rooms.has(h.room_at(int(region_pt.x) >> 4, int(region_pt.y) >> 4))
 
 # Spike tiles (0x8244bb88, CONFIRMED 2026-10-24): 8 points over the player's collision box (2 columns: left / right edge; 4 rows: top ..
 # bottom in thirds); a tile with bit 0x04 set, bit 0x08 clear, no slope bits 0xc0 and sub-type (t >> 4) & 3 of 0 or 1 hurts: resolver

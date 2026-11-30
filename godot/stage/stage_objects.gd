@@ -1218,6 +1218,23 @@ func _enemy_json(dir: String, n: String):
 
 # Every frame each enemy re-picks its target (nearest player, ties -> lowest slot; ENEMY_AI.md). Parent runs before the enemies' own update.
 func _retarget() -> void:
+	# = session.nearest_player(e.position) per enemy, with the players' target points read once per frame (M6/01: ~116 enemies x a method call each)
+	if session == null:   # bare StageObjects (tests): no players to aim at
+		return
+	var ps: Array = []
+	var tps: Array = []
+	for p in session.players:
+		if is_instance_valid(p):
+			ps.append(p)
+			tps.append(p.target_point() if p.has_method("target_point") else p.position)
 	for e in all_enemies():
 		if is_instance_valid(e):
-			e.target = session.nearest_player(e.position)
+			var best: Node2D = null
+			var bd := INF
+			var pos: Vector2 = e.position
+			for i in ps.size():
+				var d: float = pos.distance_squared_to(tps[i])
+				if d < bd:   # strict: ties keep the lowest slot
+					bd = d
+					best = ps[i]
+			e.target = best

@@ -10,7 +10,11 @@ var data := PackedByteArray()
 var overlay := PackedByteArray()
 
 # Per-room .hit2 neighbour lists {room: [rooms]} (file header table from 0x10; hit2bin.mjs writes <stage>_rooms.json beside the bin). Empty = no list data: every box is in scope.
-var hit2: Dictionary = {}
+var hit2: Dictionary = {}:
+	set(v):
+		hit2 = v
+		_scope_cache.clear()
+var _scope_cache := {}   # M6/01: query room -> {region room: true}, built once per room (hit_rooms() made a new array on every scope test)
 
 static func load_bin(path: String) -> StageHit:
 	var s := StageHit.new()
@@ -40,13 +44,23 @@ func hit_rooms(room: int) -> Array:
 func scope_sees(query_room: int, region_room: int) -> bool:
 	if hit2.is_empty():
 		return true
-	return region_room in hit_rooms(query_room)
+	return scope_set(query_room).has(region_room)
+
+# The rooms a query in `query_room` sees, as a set {room: true} (cached; hit_rooms() as a set).
+func scope_set(query_room: int) -> Dictionary:
+	var seen = _scope_cache.get(query_room)
+	if seen == null:
+		seen = {}
+		for r in hit_rooms(query_room):
+			seen[r] = true
+		_scope_cache[query_room] = seen
+	return seen
 
 # The same test from two world points (a region's room byte 0 = the room at the centre point of its shape, 0x823c3150: high byte of the tile word, truncated ints).
 func scope_sees_px(query_pt: Vector2, region_pt: Vector2) -> bool:
 	if hit2.is_empty():
 		return true
-	return scope_sees(room_px(Vector2(int(query_pt.x), int(query_pt.y))), room_px(Vector2(int(region_pt.x), int(region_pt.y))))
+	return scope_sees(room_at(int(query_pt.x) >> 4, int(query_pt.y) >> 4), room_at(int(region_pt.x) >> 4, int(region_pt.y) >> 4))   # = room_px of the truncated point (TILE 16)
 
 func type_at(tx: int, ty: int) -> int:
 	if tx < 0 or ty < 0 or tx >= w or ty >= h:
