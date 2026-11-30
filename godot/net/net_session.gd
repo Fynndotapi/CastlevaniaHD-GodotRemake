@@ -334,6 +334,7 @@ func exit_stage() -> bool:
 
 # ---- enemy shots (M5/29, StageObjects "Enemy shots online"): the host announces each tracked shot once (SHOT_NEW = [id, script path, owner enemy index,
 # state], reliable), streams [[id, x, y, rotation, visible, dead], ...] at 30 Hz as the 3rd field of ENEMIES (unreliable) and SHOT_DEL = [ids] (reliable) when one is gone.
+const SHOT_LOOK_HEAL := 0.5        # s: an unchanged shot look is re-sent this often (a lost unreliable packet heals)
 var shots_sent := 0                # SHOT_NEW messages sent (tests)
 var shot_bytes_total := 0          # payload bytes of SHOT_NEW / SHOTS sent (tests)
 
@@ -359,7 +360,14 @@ func _send_shots() -> Array:   # announces / retires shots (reliable); returns t
 			shot_bytes_total += var_to_bytes(nm).size()
 			_send_members(nm)
 		if n is Node2D:
-			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead, shot_look(n)])
+			var lk := shot_look(n)   # only when it changed, and every SHOT_LOOK_HEAL s (the stream is unreliable): bytes (M5/34 bandwidth)
+			sh["look_t"] = float(sh.get("look_t", 0.0)) + 1.0 / SEND_HZ
+			if lk != sh.get("look") or sh.look_t >= SHOT_LOOK_HEAL:
+				sh["look"] = lk
+				sh["look_t"] = 0.0
+			else:
+				lk = []
+			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead, lk])
 	if not gone.is_empty():
 		_send_members([SHOT_DEL, gone])
 	objs.shots = objs.shots.filter(func(sh): return not sh.get("done", false))
@@ -499,8 +507,12 @@ func _physics_process(dt: float) -> void:
 	if StageSession.survival() and session != null:   # Survival: every player-state packet carries the sender's Results Total (packet bytes 0x1a..0x1d, 0x8243f738)
 		session.publish_total()
 		ps.append(session.total())
+	var vm := [VIS, local_slot, vis.collect()]
 	net.send(0 if is_host() else 1, ps, false)
-	net.send(0 if is_host() else 1, [VIS, local_slot, vis.collect()], false)
+	net.send(0 if is_host() else 1, vm, false)
+	if measure:
+		player_bytes_total += var_to_bytes(ps).size()
+		vis_bytes_total += var_to_bytes(vm).size()
 	if is_host():
 		_send_enemies(dt_since_send, _send_shots())   # the shot stream rides in the ENEMIES packet: a second unreliable packet right behind the big fragmented one would drop it
 
@@ -514,6 +526,10 @@ var _enemy_last := {}              # peer -> last snapshot sent per enemy index
 var _enemy_refresh_t := 0.0
 var enemy_bytes_total := 0         # all ENEMIES payload bytes sent so far (tests: bytes per second per client)
 var enemy_bytes_sent := 0          # payload bytes of the biggest ENEMIES message of the last tick (tests, bandwidth numbers)
+var measure := false                # tests / tools: tally ENEMIES entry bytes per enemy script in enemy_bytes_by_class (bandwidth audit, M5/34)
+var enemy_bytes_by_class := {}
+var player_bytes_total := 0        # measure: this console's own PLAYER / VIS payload bytes sent
+var vis_bytes_total := 0
 
 func _send_enemies(dt: float, live_shots := []) -> void:
 	var es := objs.all_enemies()
@@ -542,9 +558,15 @@ func _send_enemies(dt: float, live_shots := []) -> void:
 			if full or (near and snaps[i] != last[i]):
 				last[i] = snaps[i]
 				out.append([i, snaps[i]])
-		if out.is_empty() and live_shots.is_empty():
+				if measure:
+					var k: String = es[i].get_script().resource_path.get_file()
+					enemy_bytes_by_class[k] = int(enemy_bytes_by_class.get(k, 0)) + var_to_bytes([i, snaps[i]]).size()
+		var near_shots := live_shots if full else live_shots.filter(func(s): return absf(float(s[1]) - at.x) <= INTEREST and absf(float(s[2]) - at.y) <= INTEREST)   # far shots wait for the refresh (M5/34 bandwidth)
+		if out.is_empty() and near_shots.is_empty():
 			continue
-		var msg := [ENEMIES, out, live_shots]
+		var msg := [ENEMIES, out, near_shots]
+		if measure:
+			enemy_bytes_by_class["(shots)"] = int(enemy_bytes_by_class.get("(shots)", 0)) + var_to_bytes(near_shots).size()
 		var nb := var_to_bytes(msg).size()
 		enemy_bytes_sent = maxi(enemy_bytes_sent, nb)
 		enemy_bytes_total += nb

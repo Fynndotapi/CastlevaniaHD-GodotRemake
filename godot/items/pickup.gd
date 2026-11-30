@@ -50,6 +50,11 @@ func _init() -> void:
 
 func _ready() -> void:
 	_build_look()
+	if local_only_of == null:   # M5/34: every pickup under an online stage (candle, break wall, enemy drops) is made per console for its own player and the collect
+		var a := get_parent()   # handler 0x82374ed0 applies to the local player only: a remote copy touching it must not take this console's player's item
+		while a != null and not ("net_act" in a):
+			a = a.get_parent()
+		local_only_of = a
 
 # Hurt gold drop 0x82452df0 (SO-P4, Mimic): n coins (id 1, flags 2) around the point: x = px + (i x 2L) / (n - 1) - L (integer steps, L = 4 for n < 4 else 8; the single
 # coin of n = 1 at px), y = py + a random int in -8..7 (0x825c08c8(-8, 8)). Returns at once in Survival (0x82223348 mode 2). The point is the player effect point (+0x8ec / +0x8f0, INFERRED = the body centre).

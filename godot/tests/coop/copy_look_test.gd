@@ -122,6 +122,7 @@ func _init() -> void:
 	_ok("grave on the other console too", await _wait(func(): return ld[0].session.coop_death.graves.size() == 1, 1.0))
 	var g0: Grave = ld[0].session.coop_death.graves[0].grave if ld[0].session.coop_death.graves.size() > 0 else null
 	var g1: Grave = ld[1].session.coop_death.graves[0].grave if ld[1].session.coop_death.graves.size() > 0 else null
+	await _wait(func(): return g0 != null and g1 != null and g0.respawn_point().distance_to(g1.respawn_point()) < 1.0, 1.0)   # the active part may still be falling on one console
 	_ok("same grave place", g0 != null and g1 != null and g0.respawn_point().distance_to(g1.respawn_point()) < 1.0, "%s vs %s" % [g0.respawn_point() if g0 else null, g1.respawn_point() if g1 else null])
 	_ok("skeleton on both consoles", await _wait(func(): return SkeletonForm.is_skeleton(own) and SkeletonForm.is_skeleton(copy), 4.0))
 	for k in 20:

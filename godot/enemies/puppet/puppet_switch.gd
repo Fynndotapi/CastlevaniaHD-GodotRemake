@@ -79,7 +79,7 @@ func _switch_step(dt: float) -> void:
 					own.maiden_request.call(own, own.maiden_cur, own.target)
 				elif own.maiden_points[own.maiden_cur].has("node") and is_instance_valid(own.maiden_points[own.maiden_cur].node):   # event 0x211 to the maiden
 					own.maiden_points[own.maiden_cur].node.boss = own
-					own.maiden_points[own.maiden_cur].node.boss_request(own.target)
+					own.maiden_points[own.maiden_cur].node.boss_request_net(own.target)   # online: every console's maiden takes it (M5/34)
 				own.sub = 3
 			elif own.decision == 1:
 				own._puff(mp)

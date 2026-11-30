@@ -146,6 +146,16 @@ func _put_player(x: float) -> void:   # 0x82395288: the warp packet places the b
 		who.position = Vector2(x, position.y)
 
 # Boss event 0x211 (0x82395020 offline: the local player) -> taken from anywhere.
+## The boss AI runs on the host only (clients' bosses are puppets), so online the event goes through the world-event path (StageObjects.act, kind "boss",
+## arg = the target's slot): every console's maiden takes the same player, and the target's own console holds / hides / places its own player (M5/34;
+## the exe's online path of 0x211 is unread, M5/30).
+func boss_request_net(p) -> void:
+	var so := get_parent()
+	if so != null and "net_act" in so and so.net_act.is_valid() and so.players.has(p):
+		so.act(self, "boss", float(so.players.find(p)))
+	else:
+		boss_request(p)
+
 func boss_request(p) -> void:
 	if p == null or pending or who != null:
 		return

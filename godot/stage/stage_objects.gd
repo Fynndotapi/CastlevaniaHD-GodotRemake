@@ -376,6 +376,9 @@ func apply_world(node: Node, kind: String, arg: float, slot: int) -> void:
 		"trigger":   # searchSwitch online relay (p3 != 0): every console's copy fires (vt+0x74 0x823a4e80)
 			if node.has_method("net_trigger"):
 				node.net_trigger()
+		"boss":   # ironMaiden boss event 0x211 (Puppet Master, host AI): arg = the target's slot (M5/34)
+			if node.has_method("boss_request") and int(arg) >= 0 and int(arg) < players.size():
+				node.boss_request(players[int(arg)])
 		"take":   # survivalItem: the console that took the food tells the others (gimmick message 0x20f, net type 6, vt+0x74 0x823a7920): they remove their copy
 			if node.has_method("net_take"):
 				node.net_take()
@@ -409,8 +412,9 @@ var net_shots := {}                # client: shot id -> node
 func track_shot(s: Node, owner_enemy: Node) -> void:
 	# Only shots that can hurt (`harmful`) and whose script has a file (an inner class such as the spray particles cannot be rebuilt by path: the
 	# client sees its own spray owner only) are streamed; cosmetic effects (the witch's sparkles: hundreds per second) stay local to the host.
+	# M5/34: also shots with a box but no `harmful` flag (Malachi's shot, the Specter's lantern: puppet_audit listed them host-only).
 	var scr = s.get_script()
-	if not ("harmful" in s) or scr == null or String(scr.resource_path).is_empty():
+	if not (("harmful" in s) or s.has_method("hit_rects")) or scr == null or String(scr.resource_path).is_empty():
 		return
 	shots.append({"id": _shot_seq, "node": s, "owner": owner_enemy, "sent": false})
 	_shot_seq += 1
