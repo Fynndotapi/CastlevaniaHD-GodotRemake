@@ -82,7 +82,8 @@ func setup(p_hit: StageHit, stage_id: String, p_players: Array, p_hard := false)
 	boss_skipped = skip_boss and not stage_id in REAL_BOSS_STAGES
 	data = load_data(stage_id, hard, StageSession.survival())
 	if stage_id in EMPTY_STAGES:   # map-only stage: no objects, zones or enemies, just the debug boss chest by the spawn (and a real boss that is built: BOSS_ONLY_STAGES)
-		_add_debug_boss_chest()
+		if DebugTools.enabled():   # debug build only (debug/debug_tools.gd)
+			_add_debug_boss_chest()
 		if BOSS_ONLY_STAGES.has(stage_id):
 			for en in data.get("enemies", []):
 				if en.name == BOSS_ONLY_STAGES[stage_id]:
@@ -163,7 +164,7 @@ func setup(p_hit: StageHit, stage_id: String, p_players: Array, p_hard := false)
 		_index(o, GimmickCellController.add_to(self, o))
 	if boss == null:   # no boss class placed (an unbuilt boss class): the chest wakes on room entry (no stage uses it now: 00_11 has Ryukotsu)
 		boss_skipped = true
-	if debug_end_chest and not StageSession.survival() and hit != null and (boss != null or boss_chest != null):   # arena = the boss's room, else the real chest's room
+	if debug_end_chest and DebugTools.enabled() and not StageSession.survival() and hit != null and (boss != null or boss_chest != null):   # arena = the boss's room, else the real chest's room
 		_add_debug_end_chest()
 
 func start_point(slot: int) -> Vector2:

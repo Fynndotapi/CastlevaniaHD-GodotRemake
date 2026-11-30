@@ -20,7 +20,7 @@ func _ready() -> void:
 	add_child(WebPadFallback.Poller.new())   # web pads with no known mapping: generic W3C-order map + POV hat (M6/01)
 	add_child(MenuInput.MenuRepeat.new())    # menu hold repeat (exe timing, keyboard and pad)
 	var a := OS.get_cmdline_user_args()
-	if "--selftest" in a or "--stage" in a:
+	if DebugTools.enabled() and ("--selftest" in a or "--stage" in a):   # start flags: debug build only (debug/debug_tools.gd)
 		go("stage")
 	else:
 		go("title")   # logos disabled for now (V, 2026-10-24); re-enable with go("logos")

@@ -6,7 +6,7 @@ extends Node2D
 const STAGES := ["00_00", "00_01", "00_02", "00_05", "00_07", "00_08", "00_03", "00_04", "00_09", "00_10", "00_11"]
 var hit: StageHit
 var player: Player
-var selftest := "--selftest" in OS.get_cmdline_user_args()
+var selftest := DebugTools.enabled() and "--selftest" in OS.get_cmdline_user_args()
 var t := 0
 var stage_id := "00_00"
 var spawn_rule := ""
@@ -16,7 +16,7 @@ var net: NetSession = null   # online test level only (`--host` / `--join`); sol
 
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
-	var i := a.find("--stage")
+	var i := a.find("--stage") if DebugTools.enabled() else -1   # start flags are debug-build only (DebugTools)
 	if i >= 0 and i + 1 < a.size():
 		stage_id = a[i + 1]
 	elif get_parent() is SceneFlow and get_parent().net != null and get_parent().net.started:   # started from the online lobby (M5/23)
@@ -105,11 +105,14 @@ func _load_stage() -> void:
 		else:
 			SaveData.boot()
 			_load_stage.call_deferred())
-	add_child(DebugOverlay.create(hit, objs, player))   # F3: collision + box overlay (docs/DEBUG_MODE.md)
+	if DebugTools.enabled():   # developer tools exist only in a debug build (editor F5); a release export creates none (debug/debug_tools.gd)
+		add_child(DebugOverlay.create(hit, objs, player))   # F3: collision + box overlay, Shift+F3 frame-time readout (docs/DEBUG_MODE.md)
+		add_child(DebugTeleport.create(hit, objs, player))   # F5 next point, Shift+F5 previous, left click = to the cursor (docs/DEBUG_MODE.md)
+		add_child(DebugTime.create())   # F7 speed, F8 pause, F9 frame step, F12 screenshot (docs/DEBUG_MODE.md)
+	elif DebugTools.has_arg("--perf"):   # release build measured locally: the frame-time readout alone, no key (DebugTools)
+		add_child(PerfReadout.create())
 	DebugInventory.model = DebugInventoryModel.for_save(SaveData.current(), SaveData.sel_char)   # saved equipment + soul slots -> Soma now
-	add_child(DebugInventory.create(soul.soul_slots(), player))   # F4: debug inventory menu (docs/DEBUG_INVENTORY.md)
-	add_child(DebugTeleport.create(hit, objs, player))   # F5 next point, Shift+F5 previous, left click = to the cursor (docs/DEBUG_MODE.md)
-	add_child(DebugTime.create())   # F7 speed, F8 pause, F9 frame step, F12 screenshot (docs/DEBUG_MODE.md)
+	add_child(DebugInventory.create(soul.soul_slots(), player))   # applies the saved equipment (always); F4 menu only in a debug build (docs/DEBUG_INVENTORY.md)
 	var bgm := BgmPlayer.create(stage_id)   # stage cue from the exe's stage table, boss cue on a boss's fight start (docs/AUDIO.md)
 	add_child(bgm)
 	bgm.play_stage()
@@ -180,10 +183,12 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	# menus' _unhandled_input (Godot: unhandled key input first), so without the guard Esc in the pause menu quit the game and Tab left menu_mode stuck at 1.
 	if GameInput.menu_mode != 0:
 		return
+	if e is InputEventKey and e.pressed and e.keycode == KEY_C:
+		cam.next_zoom()
+	if not DebugTools.enabled():   # Esc quit, V colour variant, Tab next stage: debug build only
+		return
 	if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
 		get_tree().quit()
-	elif e is InputEventKey and e.pressed and e.keycode == KEY_C:
-		cam.next_zoom()
 	elif e is InputEventKey and e.pressed and e.keycode == KEY_V:   # Soma colour variant 0-7
 		player.set_variant(player.variant + 1)
 	elif e is InputEventKey and e.pressed and e.keycode == KEY_TAB:   # cycle stages

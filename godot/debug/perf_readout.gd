@@ -99,7 +99,7 @@ func _reset() -> void:
 	_win_start = Time.get_ticks_msec()
 
 func _unhandled_key_input(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F3 and e.shift_pressed:
+	if DebugTools.enabled() and e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F3 and e.shift_pressed:
 		set_on(not on)
 
 # One sample: the logic / draw time and monitors of the frame that just ended, and the wall time since the last _process.

@@ -100,6 +100,8 @@ func _sync_weapon() -> void:
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not (e is InputEventKey) or not e.pressed or e.echo:
 		return
+	if not DebugTools.enabled():   # release build: the menu does not exist, the node only applies the saved equipment
+		return
 	if e.keycode == KEY_F4:
 		_set_open(not open)
 	elif open:
