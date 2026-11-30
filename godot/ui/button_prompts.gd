@@ -128,7 +128,7 @@ static func button_of(action: StringName) -> String:
 # name drawn on the keycap of a key event ("ENTER", "Z", "<" for the left arrow ...)
 static func key_name(e: InputEventKey) -> String:
 	var kc: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
-	var lab: int = DisplayServer.keyboard_get_label_from_physical(kc) if (e.physical_keycode != 0 and DisplayServer.get_name() != "headless") else kc
+	var lab: int = DisplayServer.keyboard_get_label_from_physical(kc) if (e.physical_keycode != 0 and DisplayServer.get_name() != "headless" and not OS.has_feature("web")) else kc   # web: not supported by its display server (console error per call)
 	var n := OS.get_keycode_string(lab if lab != 0 else kc).to_upper()
 	return String(KEY_ABBREV.get(n, n))
 

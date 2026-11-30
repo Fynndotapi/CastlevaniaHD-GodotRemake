@@ -31,3 +31,7 @@ project/assembly_name="ReCastlevaniaHD"
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
+
+[physics]
+
+common/max_physics_steps_per_frame.web=3
