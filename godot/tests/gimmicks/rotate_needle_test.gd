@@ -43,5 +43,31 @@ func _init() -> void:
 		ok = ok and f.sprs[i].z_index == DrawOrder.FRONT and (i == 0 or f.sprs[i].get_index() > f.sprs[i - 1].get_index())
 	_check("all arms in FRONT, slots in ascending draw order", ok)
 	_check("registered as a hazard (stage bones), flags 0x30081, power 10", so.bones.has(f) and f.flags == 0x30081 and f.atk == 10.0 and f.harmful)
+	# re-hit 0.5 s (0x823c4c40 float; Discord 2026-11-30: a player standing in a slow arm was hit ~30 times and died at once)
+	_check("needle / fire pillar / boulder pass re-hit 0.5 s to the victim list", f.player_rehit == 0.5 and GimmickFirePillar.new().player_rehit == 0.5 and RockBoulder.new().player_rehit == 0.5)
+	var so2 := StageObjects.new()
+	root.add_child(so2)
+	var p := Player.new()
+	p.use_script = true
+	p.position = Vector2(320, 480)
+	root.add_child(p)
+	p.set_physics_process(false)   # no stage terrain here: only the damage pass runs
+	var pd := PlayerDamage.new()
+	pd.setup(p, so2)
+	p.max_hp = 300.0
+	p.hp = 300.0
+	var s := GimmickRotateNeedle.add_to(so2, {"x": 320, "y": 460, "params": [90, 0, 0, 3, 3, 3]})   # frozen, one arm
+	s.set_physics_process(false)
+	var body := p.body_rect()
+	p.position += s.position + Vector2.from_angle(s.screen_angle(0)) * 40.0 - body.get_center()   # body centre on the rod
+	_check("player body sits on the frozen arm", s.hits_rect(p.body_rect()))
+	for i in 120:   # 2 s standing in it; 0x30081 has strong 0x20000 -> knockback: land at once, still on the arm (worst case: pinned by a wall)
+		p.knock = false
+		pd._physics_process(1.0 / 60.0)
+	var hits := int(round((300.0 - p.hp) / 30.0))   # 10 % of 300 per hit
+	_check("2 s in the arm: a few hits (flinch + 0.5 s re-hit), not one per frame", hits >= 3 and hits <= 5 and p.hp > 0.0, "hits=%d hp=%d" % [hits, int(p.hp)])
+	so2.bones.clear()
+	pd.free()
+	p.free()
 	print("DONE fails=", fails)
 	quit(1 if fails else 0)

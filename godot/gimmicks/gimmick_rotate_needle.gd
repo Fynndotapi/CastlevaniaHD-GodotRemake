@@ -16,6 +16,7 @@ var rate := 0.0
 var arms: Array = []
 var atk := 10.0
 var flags := 0x30081
+var player_rehit := 0.5   # 0x823c4c40 float = the victim's re-hit time (COMBAT.md; filter 0x8224e4e8 in PlayerDamage)
 var harmful := true
 var dead := false
 var sprs: Array = []

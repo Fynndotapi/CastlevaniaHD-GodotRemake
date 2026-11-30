@@ -46,6 +46,7 @@ var _mat_plain: Material = null
 var _mat_shift := {}            # appear-state palette shift (5, 6) -> material
 var rehit_t := 0.0
 var flags := 0x30001
+var player_rehit := 0.5   # 0x823c4c40 re-hit 0.5 s (0x829006d8) = the victim's re-hit time (PlayerDamage re-hit list)
 var atk := 10.0
 var harmful := false
 var dead := false

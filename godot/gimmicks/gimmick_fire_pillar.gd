@@ -39,6 +39,7 @@ var timer := 0.0
 var segs: Array = []
 var atk := 10.0
 var flags := 0x30101
+var player_rehit := 0.5   # 0x823c4c40 float 0.5 = the victim's re-hit time (COMBAT.md; PlayerDamage re-hit list)
 var harmful := true
 var dead := false
 var hit: StageHit = null
