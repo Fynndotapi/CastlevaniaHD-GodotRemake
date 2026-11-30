@@ -692,9 +692,19 @@ var body_hidden := false:
 		if spr != null:
 			spr.visible = not v
 
+## What another console must show of this player (tests / tools/puppet_audit.gd: owner vs its copy, like EnemyBase.visual_state()).
+func visual_state() -> Dictionary:
+	var m := spr.material as ShaderMaterial
+	return {"anim": String(spr.animation), "frame": spr.frame, "facing": facing, "visible": spr.visible, "modulate": spr.modulate.to_html(),
+		"rotation": snappedf(spr.rotation, 0.001), "draw_offset": draw_offset, "palette": int(m.get_shader_parameter("palette_offset")) if m != null and m.get_shader_parameter("palette_offset") != null else 0,
+		"invis": snappedf(invis_fade, 0.01), "skeleton": SkeletonForm.is_skeleton(self), "dead": dead, "down": down, "low": low_posture(),
+		"ailments": ailments.has.duplicate() if ailments != null else [], "exe_state": exe_state, "walk_dir": walk_dir, "pos": Vector2i(position.round())}
+
 func _place_sprite() -> void:
 	_sprite_placed = true
 	var offs: Array = spr.sprite_frames.get_meta("offsets")[spr.animation]
+	if spr.frame >= offs.size():   # a frame set swapped under a running anim (SkeletonForm.become during the death anim): the frame is clamped and placed again
+		return
 	var o: Vector2 = offs[spr.frame]
 	SpriteFlip.place(spr, o + draw_offset, facing < 0)
 

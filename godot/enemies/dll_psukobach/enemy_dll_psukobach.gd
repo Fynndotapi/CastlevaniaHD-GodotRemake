@@ -131,6 +131,31 @@ func _init_state() -> void:      # Load 0x887916f8 + set.dat param 0x887919e8 + 
 	glow.play("a002")
 	_place_parts()
 
+# Online (M5/34): a puppet runs no Init / Update, so its parts never faced its way, the glow never flickered and the death body B never showed.
+# The host sends the part state; the puppet places the parts for its facing.
+func net_extra() -> Array:
+	return [dir, state != S_DEAD, flame.visible, glow.visible, body_b.visible, b_alpha]
+
+func net_apply_extra(a: Array) -> void:
+	if a.size() < 6:
+		return
+	dir = float(a[0])
+	_net_flicker = bool(a[1])   # the glow flickers 0 / 0x80 every update: sampled at 30 Hz it would alias, so the puppet flickers itself
+	flame.visible = bool(a[2])
+	glow.visible = bool(a[3])
+	body_b.visible = bool(a[4])
+	b_alpha = float(a[5])
+	body_b.modulate = Color(1, 1, 1, b_alpha)
+	_place_parts()
+
+var _net_flicker := false
+
+func _update_scatter(dt: float) -> void:   # the puppet's per-frame hook (EnemyBase._physics_process)
+	super._update_scatter(dt)
+	if puppet and _net_flicker:
+		glow.modulate.a = (GLOW_ALPHA if (flicker & 1) == 1 else 0) / 255.0
+		flicker += 1
+
 func _face(v: float) -> void:    # 0x88791b28: v >= 0 -> dir +1, parts flip 2 (mirrored; art faces left); else dir -1, flip 0
 	dir = 1.0 if v >= 0.0 else -1.0
 	facing = int(dir)

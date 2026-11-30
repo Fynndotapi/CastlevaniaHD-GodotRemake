@@ -1,7 +1,8 @@
 # Audit tool: godot --headless --path godot --script res://tests/tools/puppet_audit.gd [-- 00_03 ...]
 # Roadmap M5/29 puppet audit. Builds every stage of main.gd STAGES as host + one client (real_stage_online_test pattern), then moves the client's
 # player (and the host's) next to one enemy of every script class in turn, ~0.3 s each, so the puppet's boxes() / contact_boxes() / draw run.
-# Also compares EnemyBase.visual_state() (anim, visibility, skeleton anim / flip) of the host's and the client's copy: "VISUAL MISMATCH" lines.
+# Also compares EnemyBase.visual_state() (anim, visibility, skeleton anim / flip) of the host's and the client's copy: "VISUAL MISMATCH" lines,
+# and each console's own player against its copy on the other console (Player.visual_state(), M5/34): "PLAYER COPY MISMATCH" lines.
 # Script errors go to stderr as "SCRIPT ERROR": run with `2>&1 | grep -B1 -A4 "SCRIPT ERROR"` and read which enemy file they name.
 extends SceneTree
 var port := 24950
@@ -42,6 +43,62 @@ func _visual_diff(h: EnemyBase, c: EnemyBase) -> Dictionary:
 			out[k] = [a[k], b.get(k)]
 	return out
 
+## Player copies (M5/34): every console's own player vs its copy on the other console (Player.visual_state(); position within 16 px, frame within one
+## send interval: both are polled up to 150 frames before a "PLAYER COPY MISMATCH" line).
+var player_mismatches := 0
+const PLAYER_KEYS := ["anim", "facing", "visible", "modulate", "rotation", "draw_offset", "palette", "invis", "skeleton", "dead", "down", "low", "ailments", "exe_state", "walk_dir"]
+
+func _player_diff(own: Player, copy: Player) -> Dictionary:
+	var a := own.visual_state()
+	var b := copy.visual_state()
+	var out := {}
+	for k in PLAYER_KEYS:
+		if a[k] != b[k]:
+			out[k] = [a[k], b[k]]
+	if (a.pos as Vector2i - b.pos as Vector2i).length() > 16.0:   # the copy trails by one send interval (a falling player moves ~13 px in 1/30 s)
+		out["pos"] = [a.pos, b.pos]
+	return out
+
+func _check_players(ld: Array, where: String) -> void:
+	for side in 2:
+		var own: Player = ld[side].players[side]
+		var copy: Player = ld[1 - side].players[side]
+		var diff := _player_diff(own, copy)
+		var k := 0
+		while not diff.is_empty() and k < 150:
+			await physics_frame
+			diff = _player_diff(own, copy)
+			k += 1
+		if not diff.is_empty():
+			print("   PLAYER COPY MISMATCH slot ", side, " ", where, " ", diff)
+			player_mismatches += 1
+
+## Nodes added under each console's level after the build, by script (inner classes: "<file>::inner"), players and their subtrees left out.
+var _added := [{}, {}]
+var _levels := [null, null]
+
+func _on_added(n: Node) -> void:
+	for side in 2:
+		var lv = _levels[side]
+		if lv == null or not is_instance_valid(lv) or not lv.is_ancestor_of(n):
+			continue
+		var a := n.get_parent()
+		while a != null and a != lv:
+			if a is Player:
+				return
+			a = a.get_parent()
+		if n is Player:
+			return
+		var s: Script = n.get_script()
+		if s == null:
+			return
+		var key := s.resource_path.get_file()
+		if key == "":
+			var b := s.get_base_script()
+			key = (b.resource_path.get_file() if b != null else "?") + "::inner"
+		if key.begins_with("enemy_") or key.contains("::inner") or s.resource_path.begins_with("res://combat/") or s.resource_path.begins_with("res://enemies/"):
+			_added[side][key] = int(_added[side].get(key, 0)) + 1
+
 func _init() -> void:
 	GameInput.setup()
 	await process_frame
@@ -73,6 +130,10 @@ func _init() -> void:
 			l.build(n.get_parent(), stage_id, specs, n.local_slot)
 			n.attach(l.players, l.objs, l.session, l.chests())
 			ld.append(l)
+		_added = [{}, {}]
+		_levels = [t[0].get_parent(), t[1].get_parent()]
+		if not node_added.is_connected(_on_added):
+			node_added.connect(_on_added)
 		var host_es: Array = ld[0].objs.all_enemies()
 		var seen := {}
 		var visits: Array = []   # [index, script path]
@@ -99,16 +160,24 @@ func _init() -> void:
 			if not diff.is_empty():
 				print("   VISUAL MISMATCH ", v[1].get_file(), " ", diff)
 				mismatches += 1
+			await _check_players(ld, v[1].get_file())
 			# force the puppet through its box / draw code even when asleep
 			ce.boxes()
 			if ce.has_method("contact_boxes"):
 				ce.contact_boxes()
 			ce.queue_redraw()
 		await _wait(func(): return false, 5.0)
+		# M5/34: objects the host's enemies made that the client never had (not streamed: inner classes, cosmetic effects, non-harmful parts)
+		var only_host := []
+		for k in _added[0]:
+			if not _added[1].has(k):
+				only_host.append("%s x%d" % [k, _added[0][k]])
+		only_host.sort()
+		print("   HOST-ONLY OBJECTS ", stage_id, " (", only_host.size(), "): ", ", ".join(only_host))
 		for n in t:
 			n.shutdown()
 			n.get_parent().queue_free()
 		await process_frame
 		await process_frame
-	print("puppet_audit: done, visual mismatches: ", mismatches)
+	print("puppet_audit: done, visual mismatches: ", mismatches, ", player copy mismatches: ", player_mismatches)
 	quit(0)

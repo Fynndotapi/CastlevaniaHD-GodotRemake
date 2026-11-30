@@ -18,7 +18,7 @@ const SEND_HZ := 30.0             # player and enemy state streams
 const SNAP_DIST := 96.0           # a jump this far is a respawn / teleport: no interpolation
 enum { HELLO = 1, START, PLAYER, ENEMIES, HIT, HIT_DONE, CHEST_REQ, CHEST, VIS,
 	WELCOME, REFUSE, ROSTER, SETTINGS, CHAR, READY, REQUEST, LEAVE, DISBAND, KICKED, NOTICE,   # the second row = lobby messages (events, reliable)
-	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
+	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
 const CLOCK_HZ := 2.0
 enum State { WAITING, FINALIZED, STARTED }     # WAITING: joins allowed; FINALIZED: closed (host may reopen); STARTED: in the stage
 # roster entry = [peer id, character id, name, colour, ready, requested chapter, requested hard, ping ms, unlocked-chapter mask]
@@ -170,6 +170,31 @@ func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_c
 		if session.hud != null:
 			session.hud.net_clock = not is_host()   # the host runs the one clock, clients show its value
 		session.ended.connect(_on_session_ended)   # host: END + SCORE; client: SCORE
+		if session.coop_death != null and not session.coop_death.water_used.is_connected(_water_send):
+			session.coop_death.water_used.connect(_water_send)
+
+# ---- Water of Life use (COOP.md "Revive"; message layout ours, M5/34): the user's console sends WATER [user slot, target slot] (reliable, a client's
+# through the host, which relays it); the target's own console revives it (0x82462834: only the console that controls the target), every other console plays
+# SE 0x187 at the user (the handler gives the user effect 0x61 + sound 0x187; INFERRED that every console that gets the message does).
+func _water_send(user: int, target: int) -> void:
+	if user == local_slot:
+		net.send(0 if is_host() else 1, [WATER, user, target])
+
+func _water_msg(from: int, m: Array) -> void:
+	if is_host():
+		for r in roster:
+			if int(r[R_PEER]) != 1 and int(r[R_PEER]) != from:
+				net.send(int(r[R_PEER]), m)
+	var user := int(m[1])
+	var target := int(m[2])
+	if user == local_slot or session == null or session.coop_death == null:
+		return
+	var u = session.coop_death.player(user)
+	if u != null:
+		u.set_meta("water_of_life", false)
+		SePlayer.play(CoopDeath.WATER_SE, u.position)
+	if target == local_slot:
+		session.coop_death.apply_water(target)
 
 # ---- Survival PvP (stage/pvp_target.gd, stage/pvp.gd; SURVIVAL.md "Player vs player damage"). The attacker's console finds its attack on a remote copy and sends
 # PVP_HIT [attacker slot, victim slot, power, flags, attacker x] (a client's goes through the host); the victim's console judges it (Pvp.victim_hit) and answers with
@@ -334,7 +359,7 @@ func _send_shots() -> Array:   # announces / retires shots (reliable); returns t
 			shot_bytes_total += var_to_bytes(nm).size()
 			_send_members(nm)
 		if n is Node2D:
-			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead])
+			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead, shot_look(n)])
 	if not gone.is_empty():
 		_send_members([SHOT_DEL, gone])
 	objs.shots = objs.shots.filter(func(sh): return not sh.get("done", false))
@@ -351,6 +376,40 @@ func _shots_apply(list: Array) -> void:
 			s.visible = bool(e[4])
 			if "dead" in s and bool(e[5]):
 				s.dead = true
+			if e.size() > 6:
+				_shot_look_apply(s, e[6])
+
+## A client's shot runs no script (StageObjects.spawn_net_shot), so whatever its script does to its body sprite (`spr`: frame stepping, spin, fades,
+## flips) froze there (M5/34). Generic: the node's modulate plus its `spr` anim / frame / rotation / scale / flip / modulate / visible. [] = no `spr`.
+## Not covered: shots that draw with _draw() from script state, child parts other than `spr` (roadmap M5/34 "shots").
+static func shot_look(n: Node2D) -> Array:
+	var sp = n.get("spr")
+	if not (sp is Sprite2D or sp is AnimatedSprite2D) or not is_instance_valid(sp):
+		return [n.modulate.to_rgba32()]
+	var anim := String(sp.animation) if sp is AnimatedSprite2D else ""
+	return [n.modulate.to_rgba32(), anim, sp.frame, sp.rotation, sp.scale.x, sp.scale.y, sp.flip_h, sp.modulate.to_rgba32(), sp.visible]
+
+static func _shot_look_apply(s: Node2D, l: Array) -> void:
+	if l.is_empty():
+		return
+	s.modulate = Color.hex(int(l[0]))
+	var sp = s.get("spr")
+	if l.size() < 9 or not (sp is Sprite2D or sp is AnimatedSprite2D) or not is_instance_valid(sp):
+		return
+	if sp is AnimatedSprite2D:
+		var a := StringName(l[1])
+		if sp.sprite_frames != null and sp.sprite_frames.has_animation(a):
+			if sp.animation != a:
+				sp.animation = a
+			sp.pause()
+			sp.frame = int(l[2])
+	elif sp.hframes * sp.vframes > int(l[2]):
+		sp.frame = int(l[2])
+	sp.rotation = float(l[3])
+	sp.scale = Vector2(float(l[4]), float(l[5]))
+	sp.flip_h = bool(l[6])
+	sp.modulate = Color.hex(int(l[7]))
+	sp.visible = bool(l[8])
 
 # ---- world events (StageObjects.act): [WORLD_REQ / WORLD, address, kind, arg, slot]. The host orders them: its own input is applied and broadcast,
 # a client's goes to the host first (WORLD_REQ), is applied there and broadcast to every client, the sender included (it did not apply it).
@@ -429,13 +488,14 @@ func _physics_process(dt: float) -> void:
 			n.fx = n.position.x
 			n.fy = n.position.y
 	vis.follow()
+	_copy_looks(minf(dt, Player.DT_MAX))
 	_send_t += dt
 	if _send_t < 1.0 / SEND_HZ:
 		return
 	var dt_since_send := _send_t
 	_send_t = 0.0
 	var me: Player = players[local_slot]
-	var ps := [PLAYER, local_slot, me.position.x, me.position.y, String(me.spr.animation), me.spr.frame, me.facing, me.hp, me.max_hp, me.dead, me.mp, me.max_mp, status_of(me) | (STATUS_GROUND if me.on_ground else 0) | (STATUS_SKELETON if SkeletonForm.is_skeleton(me) else 0)]   # [12] = status word (0x82461f50: bit 2 = holds a Water of Life, host +0xa7c; ours: 0x100 on ground, 0x200 skeleton)
+	var ps := [PLAYER, local_slot, me.position.x, me.position.y, String(me.spr.animation), me.spr.frame, me.facing, me.hp, me.max_hp, me.dead, me.mp, me.max_mp, copy_status(me), motion_of(me), look_of(me)]   # [12] = status word (0x82461f50: bit 2 = holds a Water of Life, host +0xa7c; the rest ours), [13] motion word, [14] body look (ours, M5/34)
 	if StageSession.survival() and session != null:   # Survival: every player-state packet carries the sender's Results Total (packet bytes 0x1a..0x1d, 0x8243f738)
 		session.publish_total()
 		ps.append(session.total())
@@ -584,6 +644,8 @@ func _on_packet(from: int, m: Array) -> void:
 		SHOT_NEW:
 			if not is_host() and objs != null:
 				objs.spawn_net_shot(int(m[1]), str(m[2]), m[4])
+		WATER:
+			_water_msg(from, m)
 		PVP_HIT:
 			_pvp_hit_msg(m)
 		PVP_REPORT:
@@ -620,8 +682,58 @@ const STATUS_GROUND := 0x100   # not an exe bit: the sender stands on ground. A 
                                # footBreakFloor / footSwitch / moveFloor riders never count it (_riding, stage_mover.gd)
 const STATUS_SKELETON := 0x200 # not an exe bit: the sender is in skeleton form; the copy swaps to / from the skl_pl sprite (CoopDeath runs local slots only)
 
+const STATUS_DOWN := 0x400     # not an exe bit: Player.down (the death hop landed). The copy's console spawns the same grave (CoopDeath.remote_step)
+const STATUS_LOW := 0x800      # not an exe bit: Player.low_posture() (crouch / slide / hard landing / low hurt): the copy's body rect and target point (enemy aim, PushBox)
+const STATUS_CAPE := 0x1000    # not an exe bit: the Cape of Invisibility is worn (GetStat 0x23): hides the copy's ailment look (gate 0x82453440)
+const STATUS_AIL := 0x10000    # not exe bits: PlayerAilments.has[i] at bit 16 + i (poison, curse, stone): the copy's status look (PlayerStatusLook) and Player.stone
+
+## The sender's status word (index 12). Copies run no physics, CoopDeath or ailment tick: every flag another console's code reads from a player is here.
+static func copy_status(p: Player) -> int:
+	var s := status_of(p) | (STATUS_GROUND if p.on_ground else 0) | (STATUS_SKELETON if SkeletonForm.is_skeleton(p) else 0)
+	s |= (STATUS_DOWN if p.down else 0) | (STATUS_LOW if p.low_posture() else 0) | (STATUS_CAPE if int(p.equip_stat.get(0x23, 0)) > 0 else 0)
+	if p.ailments != null:
+		for i in 3:
+			if p.ailments.has[i]:
+				s |= STATUS_AIL << i
+	return s
+
 static func status_of(p: Object) -> int:
 	return STATUS_WATER if SkeletonForm.holds_water(p) else 0
+
+## Motion word (index 13, ours): exe state (+0x23c) and previous state (+0x240) for diffusionFloor, walk_dir for the PushBox push sender.
+static func motion_of(p: Player) -> int:
+	return (p.exe_state & 0xff) | ((p.exe_prev_state & 0xff) << 8) | ((p.walk_dir + 1) & 3) << 16
+
+## Body look (index 14, ours): what the owner's code does to the body sprite that the copy cannot derive from the anim name: modulate (death fade,
+## flashes), rotation, draw offset (weapon art hop), hidden body (Mist, art dash), Cape fade, colour row shown. [] when all default (bytes).
+static func look_of(p: Player) -> Array:
+	var l := [p.spr.modulate.to_rgba32(), p.spr.rotation, p.draw_offset.x, p.draw_offset.y, p.invis_fade, p._colour_shown, p.spr.visible]
+	return [] if l == LOOK_DEFAULT else l
+const LOOK_DEFAULT := [0xffffffff, 0.0, 0.0, 0.0, 0.0, true, true]
+
+func _apply_look(p: Player, look: Array) -> void:
+	var l: Array = look if look.size() == LOOK_DEFAULT.size() else LOOK_DEFAULT
+	p.spr.modulate = Color.hex(int(l[0]))
+	p.spr.rotation = float(l[1])
+	p.draw_offset = Vector2(float(l[2]), float(l[3]))
+	p.spr.visible = bool(l[6])
+	p.invis_fade = float(l[4])
+	p._look._invis_look()
+	p._colour_shown = bool(l[5])
+	if p._invis_mat == null:
+		p._apply_colour()
+
+## Copies: the per-frame looks a Player runs in its own (here disabled) physics step: body afterimage trail and the ailment status look.
+func _copy_looks(dt: float) -> void:
+	for i in players.size():
+		if i == local_slot:
+			continue
+		var p: Player = players[i]
+		if not is_instance_valid(p):
+			continue
+		p._body_trail_step()
+		if p.ailments != null:
+			p.ailments._status_look(dt)
 
 func _apply_player(m: Array) -> void:
 	var slot := int(m[1])
@@ -643,6 +755,23 @@ func _apply_player(m: Array) -> void:
 		p.spr.pause()
 		p.spr.frame = int(m[5])
 	p.facing = int(m[6])
+	var st := int(m[12]) if m.size() > 12 else 0
+	if m.size() > 14:
+		_apply_look(p, m[14])   # before _place_sprite: it adds draw_offset
+		var mo := int(m[13])
+		p.exe_state = mo & 0xff
+		p.exe_prev_state = (mo >> 8) & 0xff
+		p.walk_dir = ((mo >> 16) & 3) - 1
+		p.crouching = (st & STATUS_LOW) != 0
+		if int(p.equip_stat.get(0x23, 0)) > 0 != ((st & STATUS_CAPE) != 0):
+			p.equip_stat = p.equip_stat.duplicate()
+			if st & STATUS_CAPE:
+				p.equip_stat[0x23] = 1
+			else:
+				p.equip_stat.erase(0x23)
+		if p.ailments != null:
+			for i in 3:
+				p.ailments.has[i] = (st & (STATUS_AIL << i)) != 0
 	p._place_sprite()
 	p.hp = float(m[7])
 	p.max_hp = float(m[8])
@@ -650,10 +779,19 @@ func _apply_player(m: Array) -> void:
 	p.max_mp = float(m[11])
 	if m.size() > 12:   # status bit 2 -> the copy's held-item flag, unless the copy is a skeleton (0x824626f0)
 		p.set_meta("water_of_life", (int(m[12]) & STATUS_WATER) != 0 and not SkeletonForm.is_skeleton(p))
-	if m.size() > 13 and session != null:   # Survival: the sender's Total into the local table (0x82440108)
-		session.scores.set_score(StageSession.net_id(slot), int(m[13]))
+	if m.size() > 15 and session != null:   # Survival: the sender's Total into the local table (0x82440108)
+		session.scores.set_score(StageSession.net_id(slot), int(m[15]))
 	var was_dead := p.dead
 	p.dead = bool(m[9])
+	var was_down := p.down
+	p.down = (st & STATUS_DOWN) != 0
+	if p.down and not was_down:   # the grave takes the death spot: the sent position, not the interpolated one
+		p.position = Vector2(float(m[2]), float(m[3]))
+		p.fx = p.position.x
+		p.fy = p.position.y
+		_interp.erase(p)
+	if session != null and session.coop_death != null:
+		session.coop_death.remote_step(slot, p)   # the grave of a copy's first death (CoopDeath runs the flow for local slots only)
 	if p.dead and not was_dead and session != null and is_host() and not StageSession.survival() and session.all_dead():
 		session.end(-2)   # run end when every player is dead (COOP.md "Run end"); the host owns the result
 

@@ -110,5 +110,18 @@ func _init() -> void:
 		await physics_frame
 	var left := root.get_children().filter(func(q): return q is FxSprite).size()
 	_check("effects free themselves", left == 0, str(left))
+	# online puppet (M5/34): no Init / Update runs there; the snapshot + net_extra must face its parts and flicker its glow
+	var hz2 := _make(hit, Vector2(320, 240), -1, p)
+	_step(hz2, 2)
+	var pup := _make(hit, Vector2(320, 240), 1, p)
+	pup.puppet = true
+	pup._first = false
+	pup.apply_snapshot(hz2.net_snapshot())
+	_check("puppet: parts face the host's way (flame placed like the host's)", pup.dir == hz2.dir and pup.flame.flip_h == hz2.flame.flip_h and pup.flame.position == hz2.flame.position, "%s %s / %s %s" % [pup.dir, pup.flame.position, hz2.dir, hz2.flame.position])
+	var seen := {}
+	for i in 4:
+		pup._physics_process(DT)
+		seen[pup.glow.modulate.a > 0.0] = true
+	_check("puppet: the glow flickers on its own", seen.size() == 2)
 	print("DONE fails=", fails)
 	quit(1 if fails > 0 else 0)

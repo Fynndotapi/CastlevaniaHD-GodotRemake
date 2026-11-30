@@ -98,6 +98,20 @@ func _death_step(slot: int, p: Node2D, dt: float) -> void:
 			became_skeleton.emit(slot)
 		respawn(slot, p, was_skel or survival)
 
+## A remote copy (NetSession._apply_player, ours): its owner's console runs the flow; this console only mirrors the grave of a first death, with the same
+## once-rule (+0xa74): down and not a skeleton. The flag clears when the copy is alive in normal form again (Water of Life revive, Survival respawn).
+func remote_step(slot: int, p: Node2D) -> void:
+	if not session.coop or slot in local_slots:
+		return
+	var r := _rec(slot)
+	var skel := SkeletonForm.is_skeleton(p)
+	if p.down and not skel and not r.grave:
+		r.grave = true
+		spawn_grave(slot, p)
+	elif not p.dead and not skel and (survival or r.get("revived_seen", false)):
+		r.grave = false
+	r.revived_seen = skel   # co-op: a skeleton seen, then normal form alive = revived (a fresh death makes a new grave)
+
 func spawn_grave(slot: int, p: Node2D) -> Grave:
 	var a: Vector2 = p.target_point() if p.has_method("target_point") else p.position   # point A = body point (0x82448998)
 	var b: Vector2 = p.position                                                         # point B = the death spot (+0x8fc / +0x900)

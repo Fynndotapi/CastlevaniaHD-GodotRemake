@@ -76,6 +76,23 @@ func _init() -> void:
 	# the host moves it; the client's copy follows
 	b.position += Vector2(80, 0)
 	_ok("the client's shot follows the host's position", await _wait(func(): return cs != null and absf(cs.position.x - b.position.x) < 1.0, 2.0))
+	# M5/34: what the shot's script does to its body sprite (the client's runs no script) reaches the client
+	var bone := EnemyBone.new()
+	bone.position = spot + Vector2(0, -40)
+	bone.atk = 5.0
+	owner_e.spawn_shot.call(bone)
+	bone.set_physics_process(false)   # hold it: the test sets what its script would
+	var bid: int = o0.shots.back().id
+	await _wait(func(): return o1.net_shots.has(bid), 2.0)
+	var cb = o1.net_shots.get(bid)
+	bone.spr.rotation = 1.25
+	bone.spr.modulate = Color(1, 1, 1, 0.5)
+	bone.spr.flip_h = true
+	bone.modulate = Color(1, 0.5, 0.5, 1)
+	_ok("the bone's sprite spin / fade / flip and node modulate reach the client", await _wait(func():
+		var c = cb.get("spr") if is_instance_valid(cb) else null
+		return c != null and absf(c.rotation - 1.25) < 0.001 and absf(c.modulate.a - 0.5) < 0.01 and c.flip_h and absf(cb.modulate.g - 0.5) < 0.01, 2.0))
+	bone.queue_free()
 	# the client's own player takes the hit it sees
 	var p: Player = ld[1].players[1]
 	var hp0: float = p.hp
