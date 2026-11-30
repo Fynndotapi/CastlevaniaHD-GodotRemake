@@ -22,7 +22,8 @@ export function parseXsb(buf) {
     const flags = u8(off);
     const complex = flags & 1;
     const len = u16(off + 7);
-    const o = { flags, category: u16(off + 1), volume: u8(off + 3), pitch: buf.readInt16BE(off + 4), priority: u8(off + 6), length: len, waves: [] };
+    // flags & 0x0e = the sound has an RPC list (MonoGame XactSound); every such sound in this game lists all 5 XGS curves (blob 00 17 05 + 5 curve offsets, AUDIO.md "Distance curves")
+    const o = { flags, rpc: (flags & 0x0e) !== 0, category: u16(off + 1), volume: u8(off + 3), pitch: buf.readInt16BE(off + 4), priority: u8(off + 6), length: len, waves: [] };
     if (!complex) {
       o.waves.push({ wave: u16(off + 9), bank: u8(off + 11) });
     } else {

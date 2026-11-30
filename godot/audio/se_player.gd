@@ -2,6 +2,7 @@
 # Data: res://assets/audio/se.json {ids: {"<id>": cue}, cues: {cue: {files, db}}} + res://assets/audio/se/*.ogg (tools/se2godot.mjs).
 # The game plays sounds by id through 0x82250ad8(id, x, y) / 0x82599310(id, pos) -> name slot -> XACT cue; a cue with several
 # waves picks one at random (XSB variation, AUDIO.md). Missing assets (--no-audio rebuild) = silent, no error.
+# Level = XACT gain + Sound Settings + the XGS CameraMode distance curves; XACT cue / category instance limits are applied (AUDIO.md "Distance curves", "Instance limits").
 class_name SePlayer
 extends RefCounted
 
@@ -10,6 +11,14 @@ const HIT_TABLE := [[0x1000, "SE_HIT_DARK"], [0x800, "SE_HIT_LIGHT"], [0x400, "S
 	[0x100, "SE_HIT_FLAME"], [0x20, "SE_HIT_SLASH"], [0x80, "SE_HIT_SPEAR"], [0x40, "SE_HIT_NN"]]
 const HIT_DEFAULT := "SE_HIT_NL"   # id 0x2a, no element bit
 const MAX_VOICES := 16
+## 3D sound (exe 0x82591d70, called by the positional plays 0x825993a0 / 0x82599458; AUDIO.md "Distance curves"): distance d = |source - listener| with a per-mode
+## depth z added (sqrt(dx^2 + dy^2 + z^2), z = 100 / 500 / 1000 / 2000 / 2000 for CameraMode 7..11, stack table at 0x82591df0..), capped at 100000 (0x82104568);
+## the cue-instance variable of the current mode = d, the other four = 0 (0x821030c4); every sound with an RPC list carries all 5 curves, summed in dB.
+const CAM_DEPTH := [100.0, 500.0, 1000.0, 2000.0, 2000.0]
+const DIST_MAX := 100000.0
+const VAR_MAX := 5000.0   # XGS variable max of CameraMode_01..05
+const RPC_FLOOR_DB := -96.0
+const CAM_MODE_INIT := 9   # sound init 0x825910d4 stores 9 (Big) before the first SetMode
 
 # Soma voice variants: the DLL writes a variant number into the host (obj+0x320, Function_830AC380 / 830AC3D8) and the host plays the voice.
 # Variant -> cue by the bank's cue names (1..6 attack ATK1..6, 7..10 hurt DAM1..4, 0xb / 0xc OUT1/2): CONFIRMED by each DLL's cue-name table (vt+0x450:
@@ -47,6 +56,134 @@ static var _host: Node = null
 static var played: Array = []      # last cues started (tests / debug), newest last
 static var enabled := true
 static var _loops: Array = []   # looping players handed out by play_loop_cue (stop_loops cuts the ones still alive)
+## [0x8291cb80]: the XACT variable index 7..11 (CameraMode_01_Small .. CmaeraMode_05_All) picked by the camera zoom at every SetMode (0x82598bb8)
+static var cam_mode := CAM_MODE_INIT
+## [0x82930b14]: the listener = the camera's view centre (0x82596e30), world px
+static var listener := Vector2.ZERO
+## live instances for the XACT cue / category instance limits: {node, cue, cat, pri, seq}
+static var _active: Array = []
+static var _seq := 0
+
+## 0x82598bb8(zoom): zoom >= 3 -> 7 Small, >= 2 -> 8 Normal, >= 1 -> 9 Big, < 1 -> 10 Huge, or 11 All when options +0x1037 (= save B+0x1f, Play All SFX) is set
+static func mode_for_zoom(zoom: float, play_all: bool) -> int:
+	if zoom >= 3.0:
+		return 7
+	if zoom >= 2.0:
+		return 8
+	if zoom >= 1.0:
+		return 9
+	return 11 if play_all else 10
+
+## PlayerCamera SetMode hook (the exe calls 0x82598bb8 with the target zoom of every SetMode)
+static func set_camera_zoom(zoom: float) -> void:
+	var s: SaveData = SaveData._current
+	cam_mode = mode_for_zoom(zoom, s != null and int(s.block[SaveData.O_VOLUMES + 3]) != 0)
+
+## one XGS RPC curve at x (linear between points, flat outside: XACT clamps to the end points)
+static func curve_db(i: int, x: float) -> float:
+	var cv: Array = _load().get("curves", [])
+	if i >= cv.size() or (cv[i] as Array).is_empty():
+		return 0.0
+	var pts: Array = cv[i]
+	if x <= float(pts[0][0]):
+		return float(pts[0][1])
+	for k in range(1, pts.size()):
+		var a: Array = pts[k - 1]
+		var b: Array = pts[k]
+		if x < float(b[0]):
+			return lerpf(float(a[1]), float(b[1]), (x - float(a[0])) / (float(b[0]) - float(a[0])))
+	return float(pts[-1][1])
+
+## sum of the 5 CameraMode curves for a sound with an RPC list; pos null = no 3D call, every variable stays at its init 0
+static func rpc_db(pos = null) -> float:
+	var d := 0.0
+	if pos is Vector2:
+		var z: float = CAM_DEPTH[clampi(cam_mode - 7, 0, 4)]
+		d = minf(sqrt((pos - listener).length_squared() + z * z), DIST_MAX)
+	var db := 0.0
+	for i in 5:
+		db += curve_db(i, clampf(d, 0.0, VAR_MAX) if pos is Vector2 and i == cam_mode - 7 else 0.0)
+	return maxf(db, RPC_FLOOR_DB)
+
+## final level of a cue in dB: XACT gain (cue volume + category chain) + Sound Settings slider + the distance curves
+static func level_db(cue_name: String, pos = null) -> float:
+	var c: Dictionary = _load()["cues"].get(cue_name, {})
+	var db := float(c.get("db", 0.0)) + SoundVolume.offset_db(SoundVolume.Group.VOICE if c.get("voice", false) else SoundVolume.Group.SFX)
+	if c.get("rpc", false):
+		db += rpc_db(pos)
+	return db
+
+static func _live(e: Dictionary) -> bool:
+	return is_instance_valid(e.node) and not e.node.is_queued_for_deletion() and not e.get("dying", false)
+
+## XACT instance limits (AUDIO.md "Instance limits"): the complex cue's own limit (lim, behaviour beh) and its sound category's limit (se.json cats).
+## Behaviour 0 = fail to play, 4 = replace the lowest-priority instance (priority byte: 0 highest; ties -> the oldest), the replaced one fades out over the
+## cue's / category's fade-out ms and the new one fades in over the fade-in ms. Returns the fade-in seconds (0 = none) or -1.0 when the play fails.
+static func _admit(cue_name: String, c: Dictionary) -> float:
+	_active = _active.filter(func(e) -> bool: return _live(e))
+	var pri := int(c.get("pri", 0))
+	var fade_in := 0.0
+	var lim := int(c.get("lim", 255))
+	if lim < 255:
+		var r := _limit(_active.filter(func(e) -> bool: return e.cue == cue_name), lim, int(c.get("beh", 0)), pri, float(c.get("fo", 0)))
+		if r < 0.0:
+			return -1.0
+		if r > 0.0:
+			fade_in = float(c.get("fi", 0)) * 0.001
+	var cat := int(c.get("cat", -1))
+	var k: Dictionary = _load().get("cats", {}).get(str(cat), {})
+	if not k.is_empty():
+		var r2 := _limit(_active.filter(func(e) -> bool: return e.cat == cat), int(k.lim), int(k.beh), pri, float(k.fo))
+		if r2 < 0.0:
+			return -1.0
+		if r2 > 0.0:
+			fade_in = maxf(fade_in, float(k.fi) * 0.001)
+	return fade_in
+
+## -1 = fail, 0 = room left, 1 = an instance was replaced
+static func _limit(group: Array, lim: int, beh: int, pri: int, fade_out_ms: float) -> float:
+	if group.size() < lim:
+		return 0.0
+	if beh == 0:
+		return -1.0
+	var victim = null
+	for e in group:   # lowest priority = highest byte; ties -> the oldest
+		if victim == null or e.pri > victim.pri or (e.pri == victim.pri and e.seq < victim.seq):
+			victim = e
+	if victim.pri < pri:
+		return -1.0   # every live instance outranks the new one
+	_fade_out(victim, fade_out_ms * 0.001)
+	return 1.0
+
+static func _fade_out(e: Dictionary, sec: float) -> void:
+	e["dying"] = true
+	var n: Node = e.node
+	if sec <= 0.0 or not n.is_inside_tree():
+		n.queue_free()
+		return
+	var tw := n.create_tween()
+	tw.tween_property(n, "volume_db", -80.0, sec)
+	tw.tween_callback(n.queue_free)
+
+static func _track(n: Node, cue_name: String, c: Dictionary, db: float, fade_in: float) -> void:
+	_seq += 1
+	_active.append({"node": n, "cue": cue_name, "cat": int(c.get("cat", -1)), "pri": int(c.get("pri", 0)), "seq": _seq})
+	if fade_in > 0.0:
+		n.volume_db = -80.0
+		n.create_tween().tween_property(n, "volume_db", db, fade_in)
+
+## live instances of a cue (tests)
+static func active_count(cue_name: String) -> int:
+	return _active.filter(func(e) -> bool: return _live(e) and e.cue == cue_name).size()
+
+## 2D player at a world position: our levels already hold the exe's distance curves, so Godot's own falloff is off (attenuation exponent 0 = flat inside
+## max_distance); Godot still pans by screen position (the exe pans by direction, scaled by d / 250 / 1250 / 2000 near the centre: not modelled).
+static func _player_2d(pos: Vector2) -> AudioStreamPlayer2D:
+	var p2 := AudioStreamPlayer2D.new()
+	p2.position = pos
+	p2.max_distance = DIST_MAX
+	p2.attenuation = 0.0
+	return p2
 
 static func _load() -> Dictionary:
 	if _data.is_empty():
@@ -134,22 +271,20 @@ static func play_cue(cue_name: String, pos = null) -> void:
 	if s == null or host == null or host.get_child_count() >= MAX_VOICES:
 		return
 	var c: Dictionary = _load()["cues"][cue_name]
-	var db := float(c.get("db", 0.0)) + SoundVolume.offset_db(SoundVolume.Group.VOICE if c.get("voice", false) else SoundVolume.Group.SFX)   # Sound Settings
+	var fade_in := _admit(cue_name, c)
+	if fade_in < 0.0:
+		return
+	var db := level_db(cue_name, pos)   # XACT gain + Sound Settings + distance curves
 	var pl: Node
 	if pos is Vector2:
-		var p2 := AudioStreamPlayer2D.new()
-		p2.position = pos
-		p2.max_distance = 4000.0
-		p2.stream = s
-		p2.volume_db = db
-		pl = p2
+		pl = _player_2d(pos)
 	else:
-		var p1 := AudioStreamPlayer.new()
-		p1.stream = s
-		p1.volume_db = db
-		pl = p1
+		pl = AudioStreamPlayer.new()
+	pl.stream = s
+	pl.volume_db = db
 	host.add_child(pl)
 	pl.finished.connect(pl.queue_free)
+	_track(pl, cue_name, c, db, fade_in)
 	pl.play()
 
 # Looping play (x1dr00.md fix list pass 7 item 1: SE_GM_HIBASIRA_FIRE, SE_SW_BIBLE, the other looping cues): returns the player (the handle) or null.
@@ -171,6 +306,9 @@ static func play_loop_cue(cue_name: String, pos = null) -> AudioStreamPlayer2D:
 	var host := _get_host()
 	if host == null or host.get_child_count() >= MAX_VOICES:
 		return null
+	var fade_in := _admit(cue_name, c)
+	if fade_in < 0.0:
+		return null
 	var i := randi() % files.size()
 	var p := "res://assets/audio/se/%s" % files[i]
 	var s := load(p) as AudioStream if ResourceLoader.exists(p) else null
@@ -181,14 +319,13 @@ static func play_loop_cue(cue_name: String, pos = null) -> AudioStreamPlayer2D:
 		s = (s as AudioStreamOggVorbis).duplicate()
 		s.loop = true
 		s.loop_offset = float(loops[i][1]) / float(loops[i][0])
-	var p2 := AudioStreamPlayer2D.new()
-	p2.position = pos if pos is Vector2 else Vector2.ZERO
-	p2.max_distance = 4000.0
+	var p2 := _player_2d(pos if pos is Vector2 else Vector2.ZERO)
 	p2.stream = s
 	if s is AudioStreamOggVorbis and (s as AudioStreamOggVorbis).loop:
 		p2.playback_type = AudioServer.PLAYBACK_TYPE_STREAM   # web "Sample" playback ignores loop_offset (BgmPlayer.create)
-	p2.volume_db = float(c.get("db", 0.0)) + SoundVolume.offset_db(SoundVolume.Group.VOICE if c.get("voice", false) else SoundVolume.Group.SFX)
+	p2.volume_db = level_db(cue_name, pos)
 	host.add_child(p2)
+	_track(p2, cue_name, c, p2.volume_db, fade_in)
 	p2.play()
 	_loops = _loops.filter(func(h) -> bool: return is_instance_valid(h))
 	_loops.append(p2)

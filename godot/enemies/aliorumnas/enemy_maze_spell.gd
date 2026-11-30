@@ -245,7 +245,9 @@ func _se_start() -> void:
 		if "loop" in s: s.loop = true
 		se_loop.stream = s
 	se_loop.position = goal - position
-	se_loop.max_distance = 4000.0
+	se_loop.max_distance = SePlayer.DIST_MAX
+	se_loop.attenuation = 0.0   # the level carries the exe distance curves (SePlayer.level_db)
+	se_loop.volume_db = SePlayer.level_db(SePlayer.cue(SE_LEARN), goal)
 	add_child(se_loop)
 	if s != null: se_loop.play()
 

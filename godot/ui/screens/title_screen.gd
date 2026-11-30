@@ -21,9 +21,12 @@ const BOX_HOLD := 1.0      # state 14: the job is done and the timer >= 1.0 s (0
 const MUSIC_FADE := 1.0    # stop command 0xd with time 1.0 (0x825ccde0)
 const BLACK_FADE := 0.5    # fade to black (0x825a2398)
 const MUSIC_CUE := "BGM_001"   # sound id 0x1682
+## ours (DECISIONS.md, M6/01 "Remap hint"): players did not find the button / key remap, so the title names where it lives
+const REMAP_HINT := "Change buttons and keys: Help & Options > Settings"
 var pressed := false
 var _sent := false
 var press_sprite: AnimatedSprite2D = null
+var remap_hint: Label = null
 var _t := 0.0
 var _hand := -1.0            # >= 0 while the hand-over runs (box closed, music + screen fading)
 var box := NoticeBox.new()
@@ -48,6 +51,7 @@ func _ready() -> void:
 	_pic(r, LOGO, LOGO_POS, LOGO_SIZE)
 	_pic(r, COPY, COPY_POS, COPY_SIZE)
 	_build_label(r)
+	_build_hint(r)
 	if FileAccess.file_exists(PS_DIR + "/object.json"):
 		press_sprite = AnimatedSprite2D.new()
 		press_sprite.sprite_frames = OpdLoader.load_object(PS_DIR)
@@ -87,6 +91,17 @@ func _build_label(parent: Control) -> void:
 	l.modulate = Color(1, 1, 1, 0.6)
 	parent.add_child(l)
 
+# small line bottom-left, same style as the build label; hidden with the PRESS START picture
+func _build_hint(parent: Control) -> void:
+	remap_hint = Label.new()
+	remap_hint.name = "RemapHint"
+	remap_hint.text = REMAP_HINT
+	remap_hint.position = Vector2(20, 690)
+	remap_hint.size = Vector2(560, 24)
+	remap_hint.add_theme_font_size_override("font_size", 16)
+	remap_hint.modulate = Color(1, 1, 1, 0.75)
+	parent.add_child(remap_hint)
+
 func _pic(parent: Control, path: String, pos: Vector2, sz: Vector2) -> void:
 	if not ResourceLoader.exists(path):
 		return
@@ -118,6 +133,8 @@ func press() -> void:
 	box.open("Loading...")   # 16/411, SE 0xe0
 	if press_sprite:
 		press_sprite.visible = false   # no flash anim in the exe
+	if remap_hint:
+		remap_hint.visible = false
 	_t = 0.0
 
 func _process(dt: float) -> void:

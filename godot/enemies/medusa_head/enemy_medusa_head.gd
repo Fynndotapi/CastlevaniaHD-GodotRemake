@@ -222,8 +222,9 @@ func _se_start() -> void:
 		s.loop = true   # INFERRED: a handle sound stopped by 0x82591ab8 and refreshed every second
 	se_loop = AudioStreamPlayer2D.new()
 	se_loop.stream = s
-	se_loop.max_distance = 4000.0
-	se_loop.volume_db = float(SePlayer._load()["cues"][cue].get("db", 0.0))
+	se_loop.max_distance = SePlayer.DIST_MAX
+	se_loop.attenuation = 0.0   # the level carries the exe distance curves (SePlayer.level_db, AUDIO.md "Distance curves")
+	se_loop.volume_db = SePlayer.level_db(cue, global_position)
 	se_loop.position = Vector2(int(position.x), int(position.y))
 	se_loop.autoplay = true   # plays when it enters the tree (the host may still be being added in the first frame)
 	host.add_child(se_loop)

@@ -92,7 +92,10 @@ static func pad_layout(device: int) -> int:
 		return layout_for_pad_info(int(d.get("vendor", 0)), String(d.get("name", "")))
 	var info := Input.get_joy_info(device)
 	var v := str(info.get("vendor_id", "0"))
-	return layout_for_pad_info(v.hex_to_int() if v.begins_with("0x") else v.to_int(), Input.get_joy_name(device))
+	var vendor := v.hex_to_int() if v.begins_with("0x") else v.to_int()
+	if vendor == 0:   # web pads: the vendor sits in the guid <OS><vendor><product> (WebPadFallback)
+		vendor = WebPadFallback.vendor_from_guid(Input.get_joy_guid(device))
+	return layout_for_pad_info(vendor, Input.get_joy_name(device))
 
 # every input event passes here (the Watcher node): a key press -> KEYBOARD, pad input (stick noise below the dead zone ignored) -> by the pad
 static func note_event(e: InputEvent) -> void:

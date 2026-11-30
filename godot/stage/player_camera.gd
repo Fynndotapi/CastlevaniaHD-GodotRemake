@@ -75,6 +75,7 @@ func setup(atlas_size: Vector2) -> void:
 	start_intro()
 	# 0x82596e80(3) in stage-flow state 3 (puppet.md "Re-read 2026-11-15", PT1): the stage starts in Full Screen, so the intro's start zoom / view = the whole map
 	z = zoom_for(FULL); z_target = z; fit = true
+	SePlayer.set_camera_zoom(z_target)   # SetMode -> sound camera mode (0x82598bb8)
 	off = _fit_off(z)
 	_apply()
 
@@ -115,6 +116,7 @@ func next_zoom() -> void:   # R3, 0x82596f40: next non-Off slot (wraps over all 
 
 func _switch(mode: int, time: float) -> void:   # 0x825983c8
 	z_target = zoom_for(mode)
+	SePlayer.set_camera_zoom(z_target)   # every SetMode picks the sound camera mode from the target zoom (0x82598bb8)
 	fit = mode == FULL
 	var to := _fit_off(z_target) if fit else _clamp_off(_target() * z_target - _scr() * 0.5, z_target)
 	trans_left = 0.0
@@ -164,6 +166,7 @@ func _mode_zoom() -> void:   # 0x82596e80: SetMode(slot) = SetZoom(zoom of the s
 	if m == OFF:
 		return
 	z_target = zoom_for(m); z = z_target; z_rate = 0.0; fit = m == FULL
+	SePlayer.set_camera_zoom(z_target)   # 0x82598bb8
 	off = _fit_off(z) if fit else _clamp_off(off, z)
 
 func _intro_apply(e: float) -> void:   # mode -1 (no fit, no follow), SetZoom, SetOffset
@@ -335,3 +338,5 @@ func _update_look() -> void:   # "Adjust camera": right-stick tilt pans the view
 func _apply() -> void:
 	zoom = Vector2(z, z)
 	global_position = (off + look + shake_off) / z
+	if is_current():   # the sound listener [0x82930b14] = the view centre (0x82596e30)
+		SePlayer.listener = global_position + _scr() * 0.5 / z

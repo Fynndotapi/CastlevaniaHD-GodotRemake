@@ -214,7 +214,9 @@ func _vacuum_se(on: bool) -> void:   # SE 0x49 held as a loop handle (+0x12824)
 		s.loop = true
 	_vac_se = AudioStreamPlayer2D.new()
 	_vac_se.stream = s
-	_vac_se.max_distance = 4000.0
+	_vac_se.max_distance = SePlayer.DIST_MAX
+	_vac_se.attenuation = 0.0   # the level carries the exe distance curves (SePlayer.level_db)
+	_vac_se.volume_db = SePlayer.level_db(SePlayer.cue(SE_CLEANER), global_position)
 	add_child(_vac_se)
 	_vac_se.play()
 
