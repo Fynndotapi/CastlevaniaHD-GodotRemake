@@ -349,7 +349,12 @@ func _beam_row_tiles(x0: float, y: float, dir: int) -> float:
 	return 8192.0
 
 func _movers_cross(a: Vector2, b: Vector2, bits: int) -> bool:
-	for m in movers:
+	_ensure_cands()
+	var seg := Rect2(a, Vector2.ZERO).expand(b)   # M6/01: only movers whose padded cached rect meets the segment's box get the exact test (unchanged)
+	for i in _cand_rects.size():
+		if not _cand_rects[i].intersects(seg, true):
+			continue
+		var m = movers[i]
 		if not is_instance_valid(m) or not m.active():
 			continue
 		var kind := 0x3 if m.solid_kind() else 0x1
@@ -381,13 +386,16 @@ var _cand_count := -1
 func invalidate_movers() -> void:
 	_cand_frame = -1
 
-func mover_solid(px: int, py: int) -> bool:
+func _ensure_cands() -> void:
 	if _cand_frame != Engine.get_physics_frames() or _cand_count != movers.size():
 		_cand_frame = Engine.get_physics_frames()
 		_cand_count = movers.size()
 		_cand_rects.clear()
 		for m in movers:
-			_cand_rects.append(m.rect().grow(MOVER_PAD))
+			_cand_rects.append(m.rect().grow(MOVER_PAD) if is_instance_valid(m) else Rect2())
+
+func mover_solid(px: int, py: int) -> bool:
+	_ensure_cands()
 	var p := Vector2(px, py)
 	for i in _cand_rects.size():
 		if _cand_rects[i].has_point(p):

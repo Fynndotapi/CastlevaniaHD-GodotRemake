@@ -267,7 +267,7 @@ func _physics_process(dt: float) -> void:
 	if state != S_CLOSED:
 		prompt.visible = false
 		return
-	var best := press_target(get_tree()) if not opened else []
+	var best := press_target_cached(get_tree()) if not opened else []
 	prompt.visible = not best.is_empty() and best[0] == self
 	if prompt.visible:
 		prompt.position = to_local(best[1].position) + PROMPT_OFF
@@ -377,6 +377,19 @@ func _anim_len(a: int) -> float:
 # One prompt slot per player (+0xb98, treasureBox.md "Chest choice", fix 12): the chest whose 0x10e created the player's prompt keeps it while the player still reaches
 # its area (the closing state 5 / 6 is INFERRED = the player left the area); otherwise the first chest in object order (the group order) that the player reaches takes it.
 static var _owner := {}   # player -> chest that holds its prompt
+
+# press_target() once per physics frame for all chests (M6/01: every closed chest called it each frame, chests x chests x players; ~1 ms per step
+# with ~20 chests). Only cached inside an engine physics frame, so tests that call _physics_process by hand still get a fresh answer.
+static var _pt_frame := -1
+static var _pt_best := []
+static func press_target_cached(tree: SceneTree) -> Array:
+	if not Engine.is_in_physics_frame():
+		return press_target(tree)
+	var f := Engine.get_physics_frames()
+	if f != _pt_frame or (not _pt_best.is_empty() and not is_instance_valid(_pt_best[0])):
+		_pt_frame = f
+		_pt_best = press_target(tree)
+	return _pt_best
 
 # [chest, player] of the chest that has the prompt of a player reaching its open area (the closest such player when several), or [].
 static func press_target(tree: SceneTree) -> Array:
