@@ -1,5 +1,5 @@
 # Frame-time readout (docs/DEBUG_MODE.md, roadmap M6/01 "web rendering"): fps, wall frame time, game logic time, draw time, GPU time and
-# draw calls. Works on web. F4 toggles it on its own (no box overlay cost); the F3 debug panel shows the same line. `--perf` starts it on.
+# draw calls. Works on web. Shift+F3 toggles it on its own (no box overlay cost; F4 is the debug inventory); the F3 debug panel shows the same line. `--perf` starts it on.
 # logic = first physics_frame / process_frame signal of the iteration -> RenderingServer.frame_pre_draw (all physics steps + _process);
 # draw = frame_pre_draw -> frame_post_draw (canvas submit; on desktop with vsync this also holds the swap wait, use --disable-vsync);
 # gpu = the viewport's measured render time, only with `--perf-gpu`: reading the GPU timer stalls the CPU until the GPU is done
@@ -99,7 +99,7 @@ func _reset() -> void:
 	_win_start = Time.get_ticks_msec()
 
 func _unhandled_key_input(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F4:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F3 and e.shift_pressed:
 		set_on(not on)
 
 # One sample: the logic / draw time and monitors of the frame that just ended, and the wall time since the last _process.

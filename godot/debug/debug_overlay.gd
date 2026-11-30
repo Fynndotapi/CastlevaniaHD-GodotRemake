@@ -25,7 +25,7 @@ var panel: Label
 var legend: Label
 var _boxes: Array = []   # [{rect, kind}] collected this frame
 var _lines: Array = []   # [from, to] enemy -> target
-var perf: PerfReadout   # frame-time readout (F4 alone; its line is shown in this panel too)
+var perf: PerfReadout   # frame-time readout (Shift+F3 alone; its line is shown in this panel too)
 
 static func create(p_hit: StageHit, p_objs: StageObjects, p_player: Node2D) -> DebugOverlay:
 	var d := DebugOverlay.new()
@@ -81,7 +81,7 @@ func toggle() -> void:
 	set_on(not on)
 
 func _unhandled_key_input(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F3:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F3 and not e.shift_pressed:   # Shift+F3 = PerfReadout alone
 		toggle()
 
 func _process(_dt: float) -> void:
