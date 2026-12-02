@@ -3,12 +3,7 @@
 # treats a point in another room as a tile contact: the seed ball bounces (then bursts on the third contact), the Demonseed bursts at once.
 extends SceneTree
 
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	var root := Node2D.new()
@@ -26,13 +21,13 @@ func _init() -> void:
 		if b.hits >= 1:
 			bounced = true
 			break
-	_check("seed ball: crossing into another room is a tile contact (bounce)", bounced and not b.dead, "hits %d x %.1f" % [b.hits, b.position.x])
+	th.check("seed ball: crossing into another room is a tile contact (bounce)", bounced and not b.dead, "hits %d x %.1f" % [b.hits, b.position.x])
 	var b2 := EnemySeedBall.make(Vector2(100, 100), 1, 0.0, 10.0)
 	b2.room_at = room
 	root.add_child(b2)
 	b2.age = 11.0
 	b2._physics_process(1.0 / 60.0)
-	_check("seed ball: no 10 s cull once a room callback is wired", not b2.dead)
+	th.check("seed ball: no 10 s cull once a room callback is wired", not b2.dead)
 	# Demonseed: bursts when it enters another room
 	var s: EnemyDemonseed = CharlotteDemonseed.make_cast(1, 10.0, Vector2(158, 106), 0, EnemyDemonseed)[0]   # cast + (37, -6) = (195, 100)
 	s.room_at = room
@@ -48,6 +43,5 @@ func _init() -> void:
 		if s.dead:
 			burst = true
 			break
-	_check("Demonseed: bursts on entering another room", burst and s.position.x >= 200.0, "x %.1f" % s.position.x)
-	print("FAILS: ", fails)
-	quit(1 if fails else 0)
+	th.check("Demonseed: bursts on entering another room", burst and s.position.x >= 200.0, "x %.1f" % s.position.x)
+	th.finish()

@@ -5,12 +5,8 @@
 # lantern (no hit box: not breakable, rule 9; released on death, falls, breaks on the floor into shards + fire, all free themselves) and
 # that a held lantern goes with its owner.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 const STUB := """extends Node2D
 func target_point() -> Vector2: return position + Vector2(0, -20.5)
@@ -59,23 +55,23 @@ func _init() -> void:
 	# ---- spawn
 	var m := _make(p, 200)
 	await _frames(2)
-	_check("hp 13 from EnemyParam", m.stats.record.o06 == 13, str(m.stats.record.o06))
-	_check("state 0 drift, anim 4 looped", m.state == EnemySpecter.S_DRIFT and m.spr.animation == &"a004", str(m.state, m.spr.animation))
-	_check("speed frand(20, 60) + 30 dt, dir = (facing, 0)", m.speed >= 20.0 and m.speed <= 61.0 and m.dir == Vector2(float(m.facing), 0.0), str(m.speed, m.dir))
-	_check("oscillator rates pi/2, pi/4 (static init 0x827da6f0 / 0x827da708)", is_equal_approx(EnemySpecter.BOB_RATE, PI / 2.0) and is_equal_approx(EnemySpecter.PULSE_RATE, PI / 4.0))
-	_check("body box 0 = 14 x 19 (hurt)", m.hurt_boxes().size() == 1 and m.hurt_boxes()[0].size == Vector2(14, 19), str(m.hurt_boxes()))
-	_check("drawn point = logic + (facing x 11.5, bob)", m.position.is_equal_approx(m._logic() + Vector2(11.5 * m.facing, m.bob)), str(m.position, m._logic()))
+	th.check("hp 13 from EnemyParam", m.stats.record.o06 == 13, str(m.stats.record.o06))
+	th.check("state 0 drift, anim 4 looped", m.state == EnemySpecter.S_DRIFT and m.spr.animation == &"a004", str(m.state, m.spr.animation))
+	th.check("speed frand(20, 60) + 30 dt, dir = (facing, 0)", m.speed >= 20.0 and m.speed <= 61.0 and m.dir == Vector2(float(m.facing), 0.0), str(m.speed, m.dir))
+	th.check("oscillator rates pi/2, pi/4 (static init 0x827da6f0 / 0x827da708)", is_equal_approx(EnemySpecter.BOB_RATE, PI / 2.0) and is_equal_approx(EnemySpecter.PULSE_RATE, PI / 4.0))
+	th.check("body box 0 = 14 x 19 (hurt)", m.hurt_boxes().size() == 1 and m.hurt_boxes()[0].size == Vector2(14, 19), str(m.hurt_boxes()))
+	th.check("drawn point = logic + (facing x 11.5, bob)", m.position.is_equal_approx(m._logic() + Vector2(11.5 * m.facing, m.bob)), str(m.position, m._logic()))
 	await _frames(3)
-	_check("lantern held at the anchor + (0, 9)", m.lantern != null and m.lantern.mode == 0 and m.lantern.held and m.lantern.position.distance_to(m.lantern.anchor + Vector2(0, 9)) < 2.0, str(m.lantern.position, m.lantern.anchor))
-	_check("rule 9: the lantern has no hit / hurt box (not breakable)", not m.lantern.has_method("hurt_rect") and not m.lantern.has_method("take_player_hit") and not ("harmful" in m.lantern))
-	_check("pulse = int(abs(sin) x 255)", m.pulse_mag == int(absf(sin(m.pulse_angle)) * 255.0), str(m.pulse_mag))
+	th.check("lantern held at the anchor + (0, 9)", m.lantern != null and m.lantern.mode == 0 and m.lantern.held and m.lantern.position.distance_to(m.lantern.anchor + Vector2(0, 9)) < 2.0, str(m.lantern.position, m.lantern.anchor))
+	th.check("rule 9: the lantern has no hit / hurt box (not breakable)", not m.lantern.has_method("hurt_rect") and not m.lantern.has_method("take_player_hit") and not ("harmful" in m.lantern))
+	th.check("pulse = int(abs(sin) x 255)", m.pulse_mag == int(absf(sin(m.pulse_angle)) * 255.0), str(m.pulse_mag))
 
 	# ---- drift: accelerates at 30 px/s^2 to 100
 	m.speed = 20.0   # below 60 for all 30 frames: with home range 0 (fresh heap) a start speed > ~50 reaches 60 and brakes (spec00.md)
 	var s0 := m.speed
 	await _frames(30)
-	_check("state 0 accelerates (30 px/s^2)", m.speed > s0 + 10.0 and m.speed <= EnemySpecter.SPEED_CAP, str(s0, " -> ", m.speed))
-	_check("velocity = dir x speed", m.vel.is_equal_approx(m.dir * m.speed), str(m.vel, m.dir * m.speed))
+	th.check("state 0 accelerates (30 px/s^2)", m.speed > s0 + 10.0 and m.speed <= EnemySpecter.SPEED_CAP, str(s0, " -> ", m.speed))
+	th.check("velocity = dir x speed", m.vel.is_equal_approx(m.dir * m.speed), str(m.vel, m.dir * m.speed))
 
 	# ---- home range: drifting away from home brakes; the turn waits for pulse 0, then dir reverses at speed < 0
 	m.home = m._logic() + Vector2(-100, 0)
@@ -86,14 +82,14 @@ func _init() -> void:
 	m.face_off = 11.5
 	m.speed = 100.0
 	await _frames(2)
-	_check("strayed > home range, moving away -> brake (state 1)", m.state == EnemySpecter.S_BRAKE, str(m.state))
+	th.check("strayed > home range, moving away -> brake (state 1)", m.state == EnemySpecter.S_BRAKE, str(m.state))
 	var b0 := m.speed
 	await _frames(10)
-	_check("brake decelerates at 45 px/s^2", m.speed < b0 - 5.0, str(b0, " -> ", m.speed))
+	th.check("brake decelerates at 45 px/s^2", m.speed < b0 - 5.0, str(b0, " -> ", m.speed))
 	var turned := await _until(func(): return m.flipped, 600)
-	_check("the turn happens on a pulse-0 update", turned and m.facing == -1 and is_equal_approx(m.face_off, -11.5), str(m.facing, m.pulse_mag))
+	th.check("the turn happens on a pulse-0 update", turned and m.facing == -1 and is_equal_approx(m.face_off, -11.5), str(m.facing, m.pulse_mag))
 	var rev := await _until(func(): return m.state == EnemySpecter.S_DRIFT and m.dir.x < 0.0, 600)
-	_check("then it reverses direction and drifts again", rev, str(m.dir))
+	th.check("then it reverses direction and drifts again", rev, str(m.dir))
 	m.queue_free()
 	await _frames(1)
 
@@ -101,21 +97,21 @@ func _init() -> void:
 	p.position = Vector2(500, 300)
 	m = _make(p, 200)
 	await _frames(2)
-	_check("player 300 px away: not seen", not m.seen, str(m._logic().distance_to(m._tp())))
+	th.check("player 300 px away: not seen", not m.seen, str(m._logic().distance_to(m._tp())))
 	m.facing = 1
 	p.position = m._logic() + Vector2(150, 20.5)
 	m.player_pt = m._tp()
-	_check("player in front -> 2", m._front(m.player_pt))
+	th.check("player in front -> 2", m._front(m.player_pt))
 	m.next = -1
 	m._pick_player()
-	_check("pick 2 (chase)", m.next == EnemySpecter.S_AIM, str(m.next))
+	th.check("pick 2 (chase)", m.next == EnemySpecter.S_AIM, str(m.next))
 	m.next = -1
 	m.facing = -1
 	m._pick_player()
-	_check("player behind -> 1 (turn)", m.next == EnemySpecter.S_BRAKE, str(m.next))
+	th.check("player behind -> 1 (turn)", m.next == EnemySpecter.S_BRAKE, str(m.next))
 	m.next = -1
 	await _frames(2)
-	_check("player 150 px away: seen", m.seen)
+	th.check("player 150 px away: seen", m.seen)
 	m.queue_free()
 	await _frames(1)
 
@@ -124,7 +120,7 @@ func _init() -> void:
 	for pv in [0, 1, 64, 127, 128, 129, 200, 255]:
 		for t in [1.0, 0.99, 0.5, 0.1, 0.0]:
 			if EnemySpecter.death_alpha(pv, t) != 0: all0 = false
-	_check("death alpha byte is 0 for every pulse / time (single-precision sum)", all0)
+	th.check("death alpha byte is 0 for every pulse / time (single-precision sum)", all0)
 
 	# ---- death: invisible, lantern released (falls, breaks on the floor at y 160), removed after 1 s; everything frees itself
 	p.position = Vector2(2000, 300)
@@ -134,43 +130,42 @@ func _init() -> void:
 	var ln: SpecterLantern = m.lantern
 	m.kill()
 	await _frames(2)
-	_check("OnDeath: state 4, anim 0, alpha 0, lantern released", m.state == EnemySpecter.S_DEATH and m.spr.animation == &"a000" and m.alpha_byte == 0 and ln.released and m.lantern == null, str(m.state, " ", m.alpha_byte))
-	_check("no boxes while dying", m.hurt_boxes().is_empty() and m.contact_boxes().is_empty())
+	th.check("OnDeath: state 4, anim 0, alpha 0, lantern released", m.state == EnemySpecter.S_DEATH and m.spr.animation == &"a000" and m.alpha_byte == 0 and ln.released and m.lantern == null, str(m.state, " ", m.alpha_byte))
+	th.check("no boxes while dying", m.hurt_boxes().is_empty() and m.contact_boxes().is_empty())
 	var fell := await _until(func(): return ln.mode == 1 and ln.vel.y > 50.0, 30)
-	_check("released lantern falls (vx 0, vy += 588 dt)", fell and ln.vel.x == 0.0, str(ln.vel))
+	th.check("released lantern falls (vx 0, vy += 588 dt)", fell and ln.vel.x == 0.0, str(ln.vel))
 	var broke := false
 	for i in 120:
 		await physics_frame
 		if not is_instance_valid(ln) or ln.dead:
 			broke = true
 			break
-	_check("lantern breaks on the floor", broke)
+	th.check("lantern breaks on the floor", broke)
 	var shards := 0
 	var fires := 0
 	for c in root.get_children():
 		if c is SpecterShard: shards += 1
 		if c is SpecterFire: fires += 1
-	_check("break: 5..7 shards + one fire", shards >= 5 and shards <= 7 and fires == 1, str(shards, " ", fires))
+	th.check("break: 5..7 shards + one fire", shards >= 5 and shards <= 7 and fires == 1, str(shards, " ", fires))
 	var gone := await _until(func(): return m.removed, 120)
-	_check("removed after the 1 s death state", gone)
+	th.check("removed after the 1 s death state", gone)
 	m.queue_free()
 	await _frames(150)
 	var left := 0
 	for c in root.get_children():
 		if c is SpecterLantern or c is SpecterGlow or c is SpecterShard or c is SpecterFire: left += 1
-	_check("lantern, glow, shards and fire freed themselves", left == 0, str(left))
+	th.check("lantern, glow, shards and fire freed themselves", left == 0, str(left))
 
 	# ---- owner removed while holding: the lantern goes at once (destructor 0x82487e90), its glow fades out within 1 s
 	m = _make(p, 200)
 	await _frames(10)
 	var ln2: SpecterLantern = m.lantern
-	_check("glow trail emits points", ln2.glow != null and is_instance_valid(ln2.glow) and ln2.glow.alive() > 0, str(ln2.glow.alive() if ln2.glow else -1))
+	th.check("glow trail emits points", ln2.glow != null and is_instance_valid(ln2.glow) and ln2.glow.alive() > 0, str(ln2.glow.alive() if ln2.glow else -1))
 	m.queue_free()
 	await _frames(80)
 	var left2 := 0
 	for c in root.get_children():
 		if c is SpecterLantern or c is SpecterGlow: left2 += 1
-	_check("owner removed: the held lantern and its glow are gone", left2 == 0, str(left2))
+	th.check("owner removed: the held lantern and its glow are gone", left2 == 0, str(left2))
 
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

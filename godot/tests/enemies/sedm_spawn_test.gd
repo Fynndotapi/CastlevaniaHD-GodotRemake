@@ -2,11 +2,7 @@
 # Every set.dat Sea Demon of 00_03, 00_07 and 00_08 spawns through StageObjects: the set.dat point is the exe object position (no first-frame drop: the class registers no floor
 # probes), the facing comes from the set.dat flag, the param is kept (param != 0 = starts submerged) and it waits in F300 / F460.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	SePlayer.enabled = false
@@ -18,7 +14,7 @@ func _init() -> void:
 		var raw := []
 		for en in set_json.get("enemies", []):
 			if en.name == "sedm": raw.append(en)
-		_check(sid + " set.dat holds sedm", raw.size() >= 1, str(raw.size()))
+		th.check(sid + " set.dat holds sedm", raw.size() >= 1, str(raw.size()))
 		var p := Player.new()
 		p.hit = hit
 		root.add_child(p)
@@ -31,16 +27,15 @@ func _init() -> void:
 		var l := []
 		for e in so.static_enemies:
 			if e is EnemySeaDemon: l.append(e)
-		_check(sid + " sedm spawned", l.size() >= 1 and l.size() <= raw.size(), "%d/%d (mode filter)" % [l.size(), raw.size()])
+		th.check(sid + " sedm spawned", l.size() >= 1 and l.size() <= raw.size(), "%d/%d (mode filter)" % [l.size(), raw.size()])
 		for e in l:
 			var at: Vector2 = e.position
 			e._ensure_init()
 			e._physics_process(1.0 / 60.0)
 			e._physics_process(1.0 / 60.0)
-			_check("%s sedm at %s: no first-frame drop" % [sid, at], e.position.is_equal_approx(at) or e.vel != Vector2.ZERO)
-			_check("%s sedm waits (F300 idle, or F460 hidden with param)" % sid, e.state == (EnemySeaDemon.S_HIDDEN if e.param != 0 else EnemySeaDemon.S_IDLE), "state %d param %d" % [e.state, e.param])
-			_check("%s sedm has HP 33 x scale" % sid, e.max_hp >= 33.0)
+			th.check("%s sedm at %s: no first-frame drop" % [sid, at], e.position.is_equal_approx(at) or e.vel != Vector2.ZERO)
+			th.check("%s sedm waits (F300 idle, or F460 hidden with param)" % sid, e.state == (EnemySeaDemon.S_HIDDEN if e.param != 0 else EnemySeaDemon.S_IDLE), "state %d param %d" % [e.state, e.param])
+			th.check("%s sedm has HP 33 x scale" % sid, e.max_hp >= 33.0)
 		so.queue_free()
 		p.queue_free()
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

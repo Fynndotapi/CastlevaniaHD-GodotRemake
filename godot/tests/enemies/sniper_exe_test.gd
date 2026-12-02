@@ -1,11 +1,7 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/sniper_exe_test.gd   (docs/enemies/amala.md, checklist 2026-11-02)
 # Pivot placement (57, 72), turn state 6 (flip at count 10, only on a finished hover pass), drift model, death puffs that free themselves.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _fx_count() -> int:
 	var n := 0
@@ -31,7 +27,7 @@ func _init() -> void:
 	var e := _make(1, target)
 	await physics_frame
 	await physics_frame
-	_check("art hangs from the pivot (57, 72)", e.origin_shift == Vector2(-57, -72))
+	th.check("art hangs from the pivot (57, 72)", e.origin_shift == Vector2(-57, -72))
 	# hand it to the approach with the player on the other side: the next finished hover pass starts the turn (state 6)
 	e._go(EnemySniper.S_APPROACH)
 	e.play(0, true)
@@ -41,7 +37,7 @@ func _init() -> void:
 	while e.state == EnemySniper.S_APPROACH and guard < 200:
 		await physics_frame
 		guard += 1
-	_check("facing the wrong side: state 6 starts on a finished pass", e.state == EnemySniper.S_AIM, "state=%d after %d" % [e.state, guard])
+	th.check("facing the wrong side: state 6 starts on a finished pass", e.state == EnemySniper.S_AIM, "state=%d after %d" % [e.state, guard])
 	var f0 := e.facing
 	var tilt_max := 0.0
 	guard = 0
@@ -49,8 +45,8 @@ func _init() -> void:
 		await physics_frame
 		tilt_max = maxf(tilt_max, absf(e.spr.rotation))
 		guard += 1
-	_check("turn takes ~20 frames, tilts up to 45 deg, flips the sprite", guard >= 18 and guard <= 26 and tilt_max > deg_to_rad(40.0) and e.facing == -f0, "frames %d tilt %.1f facing %d -> %d" % [guard, rad_to_deg(tilt_max), f0, e.facing])
-	_check("turn ends with ~2 deg tilt left (5 x 19 - 93)", absf(rad_to_deg(e.spr.rotation)) < 4.0 and absf(rad_to_deg(e.spr.rotation)) > 0.5, "%.2f" % rad_to_deg(e.spr.rotation))
+	th.check("turn takes ~20 frames, tilts up to 45 deg, flips the sprite", guard >= 18 and guard <= 26 and tilt_max > deg_to_rad(40.0) and e.facing == -f0, "frames %d tilt %.1f facing %d -> %d" % [guard, rad_to_deg(tilt_max), f0, e.facing])
+	th.check("turn ends with ~2 deg tilt left (5 x 19 - 93)", absf(rad_to_deg(e.spr.rotation)) < 4.0 and absf(rad_to_deg(e.spr.rotation)) > 0.5, "%.2f" % rad_to_deg(e.spr.rotation))
 	# drift (param 1) = direction x 25 px/s
 	var d := _make(1, target)
 	d.dat_facing = -1   # set.dat facing left = the unmirrored art: no turn entry from state 4
@@ -59,13 +55,13 @@ func _init() -> void:
 	await physics_frame
 	d._go(EnemySniper.S_DRIFT)
 	for i in 30: await physics_frame
-	_check("drift: |v| = 25 px/s", absf(d.vel.length() - 25.0) < 0.5, str(d.vel.length()))
+	th.check("drift: |v| = 25 px/s", absf(d.vel.length() - 25.0) < 0.5, str(d.vel.length()))
 	# state 4 turn entry (0x822ef4a0): set.dat facing right (+0x78 > 0) against the unmirrored body -> state 6 on a finished pass, once
 	var tq := _make(1, target)
 	tq.position = Vector2(900, 200)
 	tq.spawn_pos = tq.position
 	await physics_frame
-	_check("Init mirrors nothing: body starts facing the art side", tq.facing == tq.art_dir, str(tq.facing))
+	th.check("Init mirrors nothing: body starts facing the art side", tq.facing == tq.art_dir, str(tq.facing))
 	tq.dat_facing = 1
 	tq._go(EnemySniper.S_DRIFT)
 	tq.play(0, true)
@@ -74,12 +70,12 @@ func _init() -> void:
 		await physics_frame
 		if tq.state == EnemySniper.S_AIM: turned = true
 		if turned and tq.state == EnemySniper.S_DRIFT: break
-	_check("drift turns once toward the set.dat facing, then drifts on", turned and tq.state == EnemySniper.S_DRIFT and tq.facing != tq.art_dir, "state=%d facing=%d" % [tq.state, tq.facing])
+	th.check("drift turns once toward the set.dat facing, then drifts on", turned and tq.state == EnemySniper.S_DRIFT and tq.facing != tq.art_dir, "state=%d facing=%d" % [tq.state, tq.facing])
 	var again := false
 	for i in 200:
 		await physics_frame
 		if tq.state == EnemySniper.S_AIM: again = true
-	_check("no second turn once it faces the set.dat side", not again)
+	th.check("no second turn once it faces the set.dat side", not again)
 	tq.queue_free()
 	# cloth 0x822f1128: a still sniper's scarf hangs down, segment = 9 + g_i / 0.8333 at rest (g_i = 3 / (10 - i) + 0.5)
 	var c := _make(0, target)
@@ -97,23 +93,23 @@ func _init() -> void:
 		var want := 9.0 + (3.0 / (10 - i) + 0.5) / 0.8333333
 		info += "%.1f/%.1f " % [seg.length(), want]
 		if absf(seg.length() - want) > 0.8 or seg.y < 8.0: hang_ok = false
-	_check("scarf hangs straight down, rest segments 10 .. 13.2 px", hang_ok, info)
-	_check("node 0 = part 0", c.node_pos[0] == c.position)
-	_check("ribbon drawn behind the body (frame 64, depth -65.536)", c.ribbon.visible and c.ribbon.z_index < 0 and c.ribbon.tex != null)
+	th.check("scarf hangs straight down, rest segments 10 .. 13.2 px", hang_ok, info)
+	th.check("node 0 = part 0", c.node_pos[0] == c.position)
+	th.check("ribbon drawn behind the body (frame 64, depth -65.536)", c.ribbon.visible and c.ribbon.z_index < 0 and c.ribbon.tex != null)
 	# moving: the far branch pulls a node at +0xf808 x 1.2 px per update
 	c.speed = 0.6
 	c.position += Vector2(60, 0)
 	await physics_frame
 	var lag: float = (c.node_pos[5] - c.node_pos[4]).length()
-	_check("a node left behind (> 9.8 px) follows at speed x 1.2 per update", lag > 9.8, "%.1f" % lag)
+	th.check("a node left behind (> 9.8 px) follows at speed x 1.2 per update", lag > 9.8, "%.1f" % lag)
 	# death: the scarf burns from the tail (slot 9 at t >= 1 + 1/15 s) to node 0 (t >= 1 + 10/15 s)
 	c.kill()
 	for i in 58: await physics_frame
-	_check("scarf not burning before 1 s", not c.node_burnt.slice(0, 10).has(true))
+	th.check("scarf not burning before 1 s", not c.node_burnt.slice(0, 10).has(true))
 	for i in 10: await physics_frame
-	_check("tail node burns first", c.node_burnt[9] and not c.node_burnt[0])
+	th.check("tail node burns first", c.node_burnt[9] and not c.node_burnt[0])
 	for i in 50: await physics_frame
-	_check("whole scarf burnt by ~1.67 s", not c.node_burnt.slice(0, 10).has(false))
+	th.check("whole scarf burnt by ~1.67 s", not c.node_burnt.slice(0, 10).has(false))
 	# star burst parts (driver 0x822ed590 state 9): second wings (anim 4) + afterimage in sub 2, glow (anim 6 / frame 56) fades in, pops in sub 3
 	var b := _make(0, target)
 	b.position = Vector2(500, 400)
@@ -121,11 +117,11 @@ func _init() -> void:
 	await physics_frame
 	b._go(EnemySniper.S_SPIN)
 	for i in 30: await physics_frame
-	_check("burst: second wing pair + afterimage + glow shown", b.burst_wings.visible and b.trail.shown and b.glow_front.visible and b.glow_back.visible and b.glow_front.scale.x > 0.5)
+	th.check("burst: second wing pair + afterimage + glow shown", b.burst_wings.visible and b.trail.shown and b.glow_front.visible and b.glow_back.visible and b.glow_front.scale.x > 0.5)
 	while b.state == EnemySniper.S_SPIN and b.sub == 2: await physics_frame
-	_check("burst release: wings and afterimage hidden", not b.burst_wings.visible and not b.trail.shown)
+	th.check("burst release: wings and afterimage hidden", not b.burst_wings.visible and not b.trail.shown)
 	for i in 8: await physics_frame
-	_check("glow pops (scale up, colour 255 - sum 16 n) and hides", not b.glow_front.visible and not b.glow_back.visible)
+	th.check("glow pops (scale up, colour 255 - sum 16 n) and hides", not b.glow_front.visible and not b.glow_back.visible)
 	b.queue_free()
 	# death: puffs every 0.1 s + SE; everything frees itself
 	var before := _fx_count()
@@ -134,9 +130,8 @@ func _init() -> void:
 	for i in 150:
 		await physics_frame
 		seen = maxi(seen, _fx_count() - before)
-	_check("death puffs spawn (0.1 s timer, flame blobs + p_com00 effects)", seen >= 8, str(seen))
+	th.check("death puffs spawn (0.1 s timer, flame blobs + p_com00 effects)", seen >= 8, str(seen))
 	for i in 600: await physics_frame
-	_check("ghost of the death: removed, hidden", e.removed or not e.visible)
-	_check("all effects freed 10 s after the death", _fx_count() == 0, str(_fx_count()))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("ghost of the death: removed, hidden", e.removed or not e.visible)
+	th.check("all effects freed 10 s after the death", _fx_count() == 0, str(_fx_count()))
+	th.finish()
