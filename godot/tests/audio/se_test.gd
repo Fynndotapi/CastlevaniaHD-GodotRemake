@@ -2,26 +2,21 @@
 # Sound effects (docs/AUDIO.md "Sound effects in Godot"): id -> cue table, hit cue by element, streams load,
 # enemy hits / player hits / merman shot queue their cue, playing headless does not crash.
 extends SceneTree
-var fails := 0
-func check(c: bool, msg: String) -> void:
-	print(("ok   " if c else "FAIL ") + msg)
-	if not c:
-		fails += 1
-
+var th := TestHarness.new(self)
 func _init() -> void:
-	check(SePlayer.hit_cue(0) == "SE_HIT_NL", "no element -> SE_HIT_NL")
-	check(SePlayer.hit_cue(0x40000009) == "SE_HIT_NL", "enemy contact flags -> SE_HIT_NL")
-	check(SePlayer.hit_cue(0x20) == "SE_HIT_SLASH", "slash")
-	check(SePlayer.hit_cue(0x1020) == "SE_HIT_DARK", "dark wins over slash (table order)")
-	check(SePlayer.hit_cue(0x100 | 0x40) == "SE_HIT_FLAME", "fire before blunt")
+	th.check("no element -> SE_HIT_NL", SePlayer.hit_cue(0) == "SE_HIT_NL")
+	th.check("enemy contact flags -> SE_HIT_NL", SePlayer.hit_cue(0x40000009) == "SE_HIT_NL")
+	th.check("slash", SePlayer.hit_cue(0x20) == "SE_HIT_SLASH")
+	th.check("dark wins over slash (table order)", SePlayer.hit_cue(0x1020) == "SE_HIT_DARK")
+	th.check("fire before blunt", SePlayer.hit_cue(0x100 | 0x40) == "SE_HIT_FLAME")
 	if not FileAccess.file_exists("res://assets/audio/se.json"):
 		print("skip asset checks (audio not built)")
 	else:
-		check(SePlayer.cue(0x2a) == "SE_HIT_NL", "id 0x2a = SE_HIT_NL")
-		check(SePlayer.cue(0x9b) == "SE_EN_HANGYOJIN_SHOT", "id 0x9b = merman shot")
-		check(SePlayer.cue(0x9f) == "SE_EN_BAT_OUT", "id 0x9f = bat death")
+		th.check("id 0x2a = SE_HIT_NL", SePlayer.cue(0x2a) == "SE_HIT_NL")
+		th.check("id 0x9b = merman shot", SePlayer.cue(0x9b) == "SE_EN_HANGYOJIN_SHOT")
+		th.check("id 0x9f = bat death", SePlayer.cue(0x9f) == "SE_EN_BAT_OUT")
 		for c in ["SE_HIT_NL", "SE_HIT_SLASH", "SE_EN_ZOMBI_COME", "VX_ZONBIE_COME", "SE_EN_HANGYOJIN_SHOT"]:
-			check(SePlayer.stream(c) != null, "stream " + c)
+			th.check("stream " + c, SePlayer.stream(c) != null)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 
 func _run() -> void:
@@ -31,16 +26,16 @@ func _run() -> void:
 	SePlayer.play(0x9b)
 	await process_frame
 	SePlayer.play(0x2a)
-	check(SePlayer.played == ["SE_HIT_NL", "SE_EN_HANGYOJIN_SHOT", "SE_HIT_NL"], "played log " + str(SePlayer.played))
+	th.check("played log " + str(SePlayer.played), SePlayer.played == ["SE_HIT_NL", "SE_EN_HANGYOJIN_SHOT", "SE_HIT_NL"])
 	# stage teardown (main.gd _exit_tree -> SePlayer.stop_loops) cuts a loop whose owner was freed with the stage (correctness audit 2026-11-28)
 	var lp := SePlayer.play_loop(0x17, Vector2.ZERO)   # SE_SW_BIBLE
 	if FileAccess.file_exists("res://assets/audio/se.json"):
-		check(lp != null and lp.playing, "loop handle plays")
+		th.check("loop handle plays", lp != null and lp.playing)
 		if lp != null and lp.stream is AudioStreamOggVorbis and lp.stream.loop:
-			check(lp.playback_type == AudioServer.PLAYBACK_TYPE_STREAM, "looping SE uses stream playback (web loop point)")
+			th.check("looping SE uses stream playback (web loop point)", lp.playback_type == AudioServer.PLAYBACK_TYPE_STREAM)
 	SePlayer.stop_loops()
-	check(lp == null or lp.is_queued_for_deletion(), "stop_loops frees a loop left playing")
-	check(SePlayer._loops.is_empty(), "stop_loops clears the list")
+	th.check("stop_loops frees a loop left playing", lp == null or lp.is_queued_for_deletion())
+	th.check("stop_loops clears the list", SePlayer._loops.is_empty())
 	# an owner freed mid-stage cuts its own loop voice (correctness audit 2026-11-28)
 	var bb := BelmontBible.new()
 	root.add_child(bb)
@@ -48,17 +43,17 @@ func _run() -> void:
 	bb.se = SePlayer.play_loop(0x17, Vector2.ZERO)
 	var bse = bb.se
 	bb.free()
-	check(bse == null or not is_instance_valid(bse) or bse.is_queued_for_deletion(), "Bible freed mid-loop leaves no loop voice")
+	th.check("Bible freed mid-loop leaves no loop voice", bse == null or not is_instance_valid(bse) or bse.is_queued_for_deletion())
 	var gb := EnemyGergothBeam.new()
 	gb._snd = SePlayer.play_loop_cue(EnemyGergothBeam.SE_FIRE, Vector2.ZERO)
 	var gse = gb._snd
 	root.add_child(gb)
 	gb.free()
-	check(gse == null or not is_instance_valid(gse) or gse.is_queued_for_deletion(), "Gergoth beam freed mid-loop leaves no loop voice")
+	th.check("Gergoth beam freed mid-loop leaves no loop voice", gse == null or not is_instance_valid(gse) or gse.is_queued_for_deletion())
 	for i in 40:
 		SePlayer.play(0x2a)
 	var host := root.get_node_or_null("SePlayer")
-	check(host != null and host.get_child_count() <= SePlayer.MAX_VOICES, "voice cap")
+	th.check("voice cap", host != null and host.get_child_count() <= SePlayer.MAX_VOICES)
 	# enemy hit queues the hit cue
 	var z = load("res://enemies/zombie/enemy_zombie.gd").new()
 	z.set_physics_process(false)
@@ -66,15 +61,13 @@ func _run() -> void:
 	z.max_hp = 100.0; z.hp = 100.0
 	SePlayer.played.clear()
 	z.receive_hit(50.0, 0x20)
-	check(SePlayer.played.has("SE_HIT_SLASH"), "enemy hit by slash -> SE_HIT_SLASH " + str(SePlayer.played))
+	th.check("enemy hit by slash -> SE_HIT_SLASH " + str(SePlayer.played), SePlayer.played.has("SE_HIT_SLASH"))
 	await process_frame
 	await _levels()
-	print("DONE fails=%d" % fails)
-	print("FAILS: %d" % fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func near(a: float, b: float, msg: String, eps := 0.02) -> void:
-	check(absf(a - b) <= eps, "%s (%.3f, want %.3f)" % [msg, a, b])
+	th.check("%s (%.3f, want %.3f)" % [msg, a, b], absf(a - b) <= eps)
 
 func _clear_host() -> void:
 	var host := root.get_node_or_null("SePlayer")
@@ -86,17 +79,17 @@ func _clear_host() -> void:
 ## M6/01 volume balance (AUDIO.md "Distance curves", "Instance limits", "Headroom")
 func _levels() -> void:
 	# camera zoom -> XACT CameraMode variable (0x82598bb8)
-	check(SePlayer.mode_for_zoom(3.0, false) == 7 and SePlayer.mode_for_zoom(2.0, false) == 8 and SePlayer.mode_for_zoom(1.0, false) == 9, "zoom 3 / 2 / 1 -> Small / Normal / Big")
-	check(SePlayer.mode_for_zoom(0.6, false) == 10 and SePlayer.mode_for_zoom(0.6, true) == 11, "full screen -> Huge, or All with Play All SFX")
+	th.check("zoom 3 / 2 / 1 -> Small / Normal / Big", SePlayer.mode_for_zoom(3.0, false) == 7 and SePlayer.mode_for_zoom(2.0, false) == 8 and SePlayer.mode_for_zoom(1.0, false) == 9)
+	th.check("full screen -> Huge, or All with Play All SFX", SePlayer.mode_for_zoom(0.6, false) == 10 and SePlayer.mode_for_zoom(0.6, true) == 11)
 	# 2D players: Godot's own falloff is off (levels carry the exe curves)
 	var p2 := SePlayer._player_2d(Vector2.ZERO)
-	check(p2.attenuation == 0.0 and p2.max_distance >= 100000.0, "2D player has no Godot falloff")
+	th.check("2D player has no Godot falloff", p2.attenuation == 0.0 and p2.max_distance >= 100000.0)
 	p2.free()
 	# Master bus: hard limiter for sums over full scale
 	var lim := false
 	for i in AudioServer.get_bus_effect_count(0):
 		lim = lim or AudioServer.get_bus_effect(0, i) is AudioEffectHardLimiter
-	check(lim, "Master bus has the hard limiter (default_bus_layout.tres)")
+	th.check("Master bus has the hard limiter (default_bus_layout.tres)", lim)
 	if not FileAccess.file_exists("res://assets/audio/se.json"):
 		return
 	# curves (XGS RPC, y in dB)
@@ -132,23 +125,23 @@ func _levels() -> void:
 		var v := float(e.db) + (best if e.get("rpc", false) else 0.0)
 		if v > top:
 			top = v; worst = k
-	check(top <= 0.0, "loudest cue <= 0 dB (%s %.2f dB)" % [worst, top])
+	th.check("loudest cue <= 0 dB (%s %.2f dB)" % [worst, top], top <= 0.0)
 	SePlayer.cam_mode = 9
 	# cue instance limit, replace (SE_HIT_NL: 6, behaviour 4)
 	_clear_host()
 	for i in 8:
 		SePlayer.play_cue("SE_HIT_NL", Vector2(1000, 1000))
-	check(SePlayer.active_count("SE_HIT_NL") == 6, "SE_HIT_NL capped at 6 live instances (%d)" % SePlayer.active_count("SE_HIT_NL"))
+	th.check("SE_HIT_NL capped at 6 live instances (%d)" % SePlayer.active_count("SE_HIT_NL"), SePlayer.active_count("SE_HIT_NL") == 6)
 	# cue limit 1 fail-to-play + category Solo Player limit 1 replace (voices)
 	_clear_host()
 	SePlayer.play_cue("VX_SOM_ATK1")
 	var first = SePlayer._active.back().node
 	SePlayer.play_cue("VX_SOM_ATK1")
-	check(SePlayer.active_count("VX_SOM_ATK1") == 1 and SePlayer._live(SePlayer._active[0]) and SePlayer._active[0].node == first, "second VX_SOM_ATK1 fails, the first keeps playing")
+	th.check("second VX_SOM_ATK1 fails, the first keeps playing", SePlayer.active_count("VX_SOM_ATK1") == 1 and SePlayer._live(SePlayer._active[0]) and SePlayer._active[0].node == first)
 	SePlayer.play_cue("VX_SOM_ATK2")
-	check(SePlayer.active_count("VX_SOM_ATK1") == 0 and SePlayer.active_count("VX_SOM_ATK2") == 1, "VX_SOM_ATK2 replaces ATK1 (category Solo Player limit 1)")
+	th.check("VX_SOM_ATK2 replaces ATK1 (category Solo Player limit 1)", SePlayer.active_count("VX_SOM_ATK1") == 0 and SePlayer.active_count("VX_SOM_ATK2") == 1)
 	for i in 4:
 		await process_frame
 	await create_timer(0.1).timeout
-	check(not is_instance_valid(first) or first.is_queued_for_deletion(), "the replaced voice faded out and was freed")
+	th.check("the replaced voice faded out and was freed", not is_instance_valid(first) or first.is_queued_for_deletion())
 	_clear_host()

@@ -3,7 +3,7 @@
 # Prints a table (chest, type, colour, every possible item with name / category / odds) and checks that each item is a real, named item that
 # Soma may get, is given into the save (souls raise the soul level), has a pickup notice text and a pickup icon.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const KIND := 1
 const COLOURS := ["brown", "green", "red-brown", "blue", "gold", "purple", "small brown"]   # palette per type, chest_test.gd comment
 const ROLLS := 20000
@@ -15,10 +15,6 @@ class Stub extends Node2D:
 	var max_mp := 100.0
 	var mp_recovery := 0.0
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
-
 func _init() -> void:
 	GameInput.setup()
 	var data := StageObjects.load_data("00_00")
@@ -26,7 +22,7 @@ func _init() -> void:
 	for o in data.get("objects", []):
 		if o.name == "treasureBox" and int(o.mode) == 0:
 			boxes.append(o)
-	_check("17 treasureBox in 00_00", boxes.size() == 17, str(boxes.size()))
+	th.check("17 treasureBox in 00_00", boxes.size() == 17, str(boxes.size()))
 	var seen := {}   # item id -> first chest label
 	var bad := 0
 	for o in boxes:
@@ -48,10 +44,10 @@ func _init() -> void:
 		var in_pool := true
 		for id in counts:
 			in_pool = in_pool and entries.any(func(e): return e[0] == id)
-		_check("#%d every roll result is in its pool" % int(o.index), in_pool)
-		_check("#%d pool not empty and not only the 2000G fallback" % int(o.index), entries.size() > 0 and not (entries.size() == 1 and entries[0][0] == GimmickChest.FALLBACK_ITEM))
+		th.check("#%d every roll result is in its pool" % int(o.index), in_pool)
+		th.check("#%d pool not empty and not only the 2000G fallback" % int(o.index), entries.size() > 0 and not (entries.size() == 1 and entries[0][0] == GimmickChest.FALLBACK_ITEM))
 		var solo_blue_ok: bool = c.type != GimmickChest.BLUE or weighted == 0   # blue solo = group p2 only (no set.dat pairs)
-		_check("#%d blue chest rolls group p2 only" % int(o.index), solo_blue_ok)
+		th.check("#%d blue chest rolls group p2 only" % int(o.index), solo_blue_ok)
 		var shown := 0
 		for e in entries:
 			var id: int = e[0]
@@ -66,7 +62,7 @@ func _init() -> void:
 				bad += 1
 		if shown > 14:
 			print("    ... %d items in total" % entries.size())
-	_check("every possible chest item is real, named, allowed, given, announced and iconned", bad == 0, "bad=%d of %d distinct" % [bad, seen.size()])
+	th.check("every possible chest item is real, named, allowed, given, announced and iconned", bad == 0, "bad=%d of %d distinct" % [bad, seen.size()])
 
 	# boss chest (#96): pair 0x60001 = soul item 1652
 	var boss: Dictionary = boxes.filter(func(o): return int(o.fields.type) == GimmickChest.BOSS)[0]
@@ -77,10 +73,10 @@ func _init() -> void:
 	bc.pairs = boss.fields.pairs
 	var bp: Array = bc.pool(KIND)[0]
 	var soul_entry: Array = bp.filter(func(e): return e[0] == 1652 and e[1] > 0)
-	_check("boss chest holds soul 1652 (Gergoth) at weight 80 x 10", soul_entry.size() == 1 and soul_entry[0][1] == 800, str(soul_entry))
+	th.check("boss chest holds soul 1652 (Gergoth) at weight 80 x 10", soul_entry.size() == 1 and soul_entry[0][1] == 800, str(soul_entry))
 	var d := ItemDef.of(1652)
 	print("boss chest pair 0x60001 -> item 1652 = ", d.item_name if d else "?", " kind ", d.kind if d else -1)
-	_check("1652 is the soul Gergoth", d != null and d.kind == ItemDef.KIND_SOUL and d.item_name == "Gergoth")
+	th.check("1652 is the soul Gergoth", d != null and d.kind == ItemDef.KIND_SOUL and d.item_name == "Gergoth")
 
 	# souls: a soul item raises the soul level like a kill drop (SomaSouls.absorb)
 	var souls_seen := 0
@@ -92,10 +88,10 @@ func _init() -> void:
 		var ss := SomaSouls.new()
 		ss.save = st.save
 		var sid := int(ItemCatalog.row(id).id)
-		_check("soul %d (%s) item_id round trip" % [id, ItemDef.of(id).item_name], SomaSouls.item_id(sid) == id)
+		th.check("soul %d (%s) item_id round trip" % [id, ItemDef.of(id).item_name], SomaSouls.item_id(sid) == id)
 		var l0 := ss.level_of(sid)
 		GimmickChest.new()._give(st, id)
-		_check("soul %d chest gift raises level 0 -> 1" % id, l0 == 0 and ss.level_of(sid) == 1, str(ss.level_of(sid)))
+		th.check("soul %d chest gift raises level 0 -> 1" % id, l0 == 0 and ss.level_of(sid) == 1, str(ss.level_of(sid)))
 		st.free()
 	print("souls in chests: ", souls_seen)
 
@@ -113,19 +109,19 @@ func _init() -> void:
 	for m in so.movers:
 		if m is GimmickSearchSwitch:
 			sw = m
-	_check("searchSwitch found", sw != null)
+	th.check("searchSwitch found", sw != null)
 	if sw != null:
-		_check("searchSwitch gives special 7323 at (384, 1256)", sw.item == 7323 and sw.item_pos == Vector2(384, 1256), "%d %s" % [sw.item, sw.item_pos])
+		th.check("searchSwitch gives special 7323 at (384, 1256)", sw.item == 7323 and sw.item_pos == Vector2(384, 1256), "%d %s" % [sw.item, sw.item_pos])
 		var sd := ItemDef.of(sw.item)
 		print("searchSwitch item ", sw.item, " = ", sd.item_name if sd else "?", " (kind ", sd.kind if sd else -1, ", ", sd.kind_name() if sd else "", ")")
-		_check("special 7323 is Lerajie", sd != null and sd.item_name == "Lerajie")
-		_check("special 7323 passes the item checks", _item_ok(7323, false))
+		th.check("special 7323 is Lerajie", sd != null and sd.item_name == "Lerajie")
+		th.check("special 7323 passes the item checks", _item_ok(7323, false))
 		var before := so.pickups.size()
 		p.position = sw.position
 		sw.update(0.016, [p])
-		_check("stepping on the spot spawns one persistent pickup", sw.done and so.pickups.size() == before + 1)
+		th.check("stepping on the spot spawns one persistent pickup", sw.done and so.pickups.size() == before + 1)
 		var pk: Pickup = so.pickups[so.pickups.size() - 1]
-		_check("pickup is 7323 at the spot, never expires", pk.id == 7323 and pk.persistent and pk.position == Vector2(384, 1256))
+		th.check("pickup is 7323 at the spot, never expires", pk.id == 7323 and pk.persistent and pk.position == Vector2(384, 1256))
 		var st2 := Stub.new()
 		p.set("save", st2.save)
 		pk.players = [p]
@@ -136,7 +132,7 @@ func _init() -> void:
 			pk._physics_process(0.016)
 			if not pk.done and pk._state == 4:
 				p.position = pk.position
-		_check("Soma can collect it (save count 1)", p.save.count(7323) == 1, str(p.save.count(7323)))
+		th.check("Soma can collect it (save count 1)", p.save.count(7323) == 1, str(p.save.count(7323)))
 		st2.free()
 	var set_items := 0
 	var set_bad := 0
@@ -148,11 +144,10 @@ func _init() -> void:
 			print("setItem #%d at (%d, %d): %s" % [int(o.index), e[0], e[1], _describe(e[2])])
 			if e[2] == 0 or not _item_ok(e[2], false):
 				set_bad += 1
-	_check("5 setItem pickups, all real items Soma can take", set_items == 5 and set_bad == 0, "%d bad %d" % [set_items, set_bad])
+	th.check("5 setItem pickups, all real items Soma can take", set_items == 5 and set_bad == 0, "%d bad %d" % [set_items, set_bad])
 	var placed := so.pickups.filter(func(x): return x.persistent and x.id >= 2321 and x.id < 7321)
-	_check("setItem pickups are placed in the stage", placed.size() >= 4, str(placed.size()))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("setItem pickups are placed in the stage", placed.size() >= 4, str(placed.size()))
+	th.finish()
 
 
 func _describe(id: int) -> String:

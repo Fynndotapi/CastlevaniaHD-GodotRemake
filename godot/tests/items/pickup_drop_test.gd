@@ -1,11 +1,7 @@
 # Headless test: godot --headless --path godot --script res://tests/items/pickup_drop_test.gd   (roadmap M1/23, M1/24)
 # Pickup motion / lifetime / sound ids (0x82374718, 0x82374440, 0x82374ed0), ring-driven candle roll, chest roll from the opener's stats.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 class Floor extends StageHit:   # solid below y >= 200
 	func solid(_px: int, py: int) -> bool:
@@ -44,39 +40,39 @@ func _init() -> void:
 	# fall: lands on the floor row above y 200, no pop-out velocity (starts at vy 0)
 	var pk := _make(3)
 	pk._physics_process(1.0 / 60.0)
-	_check("money starts to fall slowly (gravity 500 from vy 0)", pk.position.y > 50.0 and pk.position.y < 52.0, str(pk.position.y))
+	th.check("money starts to fall slowly (gravity 500 from vy 0)", pk.position.y > 50.0 and pk.position.y < 52.0, str(pk.position.y))
 	_run(pk, 3.0)
-	_check("money lands on the floor", absf(pk.position.y - 199.0) < 1.5 and pk._state == 4, str(pk.position.y))
+	th.check("money lands on the floor", absf(pk.position.y - 199.0) < 1.5 and pk._state == 4, str(pk.position.y))
 	# lifetime 5 s then 0.5 s fade then removed
 	pk._t = 0.0
 	_run(pk, 4.8)
-	_check("still there before 5 s", is_instance_valid(pk) and pk._state == 4)
+	th.check("still there before 5 s", is_instance_valid(pk) and pk._state == 4)
 	_run(pk, 0.4)
-	_check("fading after 5 s", pk._state == 5)
+	th.check("fading after 5 s", pk._state == 5)
 	_run(pk, 0.3)
-	_check("alpha falls during the fade", pk.modulate.a < 1.0 and pk.modulate.a > 0.0, str(pk.modulate.a))
+	th.check("alpha falls during the fade", pk.modulate.a < 1.0 and pk.modulate.a > 0.0, str(pk.modulate.a))
 	_run(pk, 0.3)
-	_check("removed after the fade", pk.done)
+	th.check("removed after the fade", pk.done)
 	# flags: 4 = 30 s, 1 = never expires
 	var p30 := _make(3, 4)
 	_run(p30, 30.0)
-	_check("flag 4: still alive at 28 s", p30._state == 4)
+	th.check("flag 4: still alive at 28 s", p30._state == 4)
 	_run(p30, 3.0)
-	_check("flag 4: fading after ~31 s", p30._state == 5 or p30.done)
+	th.check("flag 4: fading after ~31 s", p30._state == 5 or p30.done)
 	var pf := _make(3, 1)
 	_run(pf, 40.0)
-	_check("flag 1: never expires", pf._state == 4 and not pf.done)
+	th.check("flag 1: never expires", pf._state == 4 and not pf.done)
 	# small heart: sways +-16 around the start x, sinks 16 px/s
 	var h := _make(0x29)
 	_run(h, 0.5)
-	_check("small heart sways", absf(h.position.x - 100.0) > 8.0 and absf(h.position.x - 100.0) <= 16.01, str(h.position.x))
-	_check("small heart sinks 16 px/s", absf(h.position.y - (50.0 + 8.0)) < 1.0, str(h.position.y))
+	th.check("small heart sways", absf(h.position.x - 100.0) > 8.0 and absf(h.position.x - 100.0) <= 16.01, str(h.position.x))
+	th.check("small heart sinks 16 px/s", absf(h.position.y - (50.0 + 8.0)) < 1.0, str(h.position.y))
 	# large heart falls like money
 	var hl := _make(0x2a)
 	_run(hl, 0.5)
-	_check("large heart falls with gravity", absf(hl.position.x - 100.0) < 0.01 and hl.position.y > 55.0, str(hl.position.y))
+	th.check("large heart falls with gravity", absf(hl.position.x - 100.0) < 0.01 and hl.position.y > 55.0, str(hl.position.y))
 	# collect sound ids by category (0x82374ed0)
-	_check("sound ids", Pickup.collect_se(3) == 0x124 and Pickup.collect_se(0x29) == 0x23 and Pickup.collect_se(51) == 0x27 and Pickup.collect_se(551) == 0x27
+	th.check("sound ids", Pickup.collect_se(3) == 0x124 and Pickup.collect_se(0x29) == 0x23 and Pickup.collect_se(51) == 0x27 and Pickup.collect_se(551) == 0x27
 		and Pickup.collect_se(1651) == 0x29 and Pickup.collect_se(2342) == 0x28 and Pickup.collect_se(7321) == 0x25)
 	# candle roll with rings: heart mode brooches and money rings
 	var rng := RandomNumberGenerator.new()
@@ -85,25 +81,25 @@ func _init() -> void:
 	for i in 400:
 		if Pickup.roll(0, true, 0, 4, rng) == 0x2a:
 			hearts_big += 1
-	_check("4 Heart Brooches: always the large heart", hearts_big == 400)
+	th.check("4 Heart Brooches: always the large heart", hearts_big == 400)
 	var lo := 9
 	for i in 200:
 		lo = mini(lo, Pickup.roll(0, false, 2, 0, rng))
-	_check("2 Gold Rings: money tier >= 3", lo >= 3, str(lo))
+	th.check("2 Gold Rings: money tier >= 3", lo >= 3, str(lo))
 	# looks: coin anim 39 palette 2 for id 1, bag anim 38 for id 5, heart anims, item icon, popup text
 	var k1 := _make(1)
 	var k5 := _make(5)
 	var k29 := _make(0x29)
 	var k2342 := _make(2342)
-	_check("coin sprite", k1._spr != null and k1._spr.animation == "a039" and k1._spr.material.get_shader_parameter("palette_offset") == 2)
-	_check("bag sprite", k5._spr != null and k5._spr.animation == "a038" and k5.pick_rect().size.x == 20.0)
-	_check("small heart sprite", k29._spr != null and k29._spr.animation == "a042")
-	_check("item icon tile", k2342._icon != null and (k2342._icon.texture as AtlasTexture).region.size == Vector2(16, 16))
-	_check("popup text", ItemPopup.text_for(7) == "2000G" and ItemPopup.text_for(0x29) == "" and ItemPopup.text_for(2342) != "", ItemPopup.text_for(2342))
+	th.check("coin sprite", k1._spr != null and k1._spr.animation == "a039" and k1._spr.material.get_shader_parameter("palette_offset") == 2)
+	th.check("bag sprite", k5._spr != null and k5._spr.animation == "a038" and k5.pick_rect().size.x == 20.0)
+	th.check("small heart sprite", k29._spr != null and k29._spr.animation == "a042")
+	th.check("item icon tile", k2342._icon != null and (k2342._icon.texture as AtlasTexture).region.size == Vector2(16, 16))
+	th.check("popup text", ItemPopup.text_for(7) == "2000G" and ItemPopup.text_for(0x29) == "" and ItemPopup.text_for(2342) != "", ItemPopup.text_for(2342))
 	var near := Stub.new()
 	root.add_child(near)
 	var pop := ItemPopup.show_for(near, 2342)
-	_check("popup created above the collector", pop != null and pop.get_parent() == root)
+	th.check("popup created above the collector", pop != null and pop.get_parent() == root)
 	# chest roll reads the opener's stats
 	var c := GimmickChest.new()
 	c.type = 0
@@ -119,5 +115,5 @@ func _init() -> void:
 	c.pairs = [[7, 250]]
 	c.p2 = 34
 	c.p3 = 10
-	_check("chest try_open reads stats", c.try_open(pl) and c.item > 0)
-	quit(1 if fails > 0 else 0)
+	th.check("chest try_open reads stats", c.try_open(pl) and c.item > 0)
+	th.finish()

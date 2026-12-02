@@ -5,7 +5,7 @@ extends SceneTree
 const FLOOR := 480
 var p: Player
 var dmg: PlayerDamage
-var fails := 0
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	var h := StageHit.new()
@@ -25,25 +25,23 @@ func _init() -> void:
 	p.facing = 1
 	var x0 := p.position.x
 	dmg.take_hit(10.0, x0 + 20.0)
-	_check("ground contact type", dmg.hit_type, 1, 0)
-	_check("ground contact no hop", 1.0 if p.knock else 0.0, 0.0, 0.0)
-	_check("ground contact flinch", p.hurt_t, PlayerDamage.FLINCH, 0.001)
-	_check("ignored while flinching", 1.0 if dmg.take_hit(10.0, x0) else 0.0, 0.0, 0.0)
+	th.check_near("ground contact type", dmg.hit_type, 1, 0)
+	th.check_near("ground contact no hop", 1.0 if p.knock else 0.0, 0.0, 0.0)
+	th.check_near("ground contact flinch", p.hurt_t, PlayerDamage.FLINCH, 0.001)
+	th.check_near("ignored while flinching", 1.0 if dmg.take_hit(10.0, x0) else 0.0, 0.0, 0.0)
 	for i in 2:
 		p.hurt_t = 0.0
 		dmg.take_hit(10.0, x0 + 20.0)
-		_check("hit %d flinch" % (i + 2), dmg.hit_type, 1, 0)
+		th.check_near("hit %d flinch" % (i + 2), dmg.hit_type, 1, 0)
 	p.hurt_t = 0.0
 	dmg.take_hit(10.0, x0 + 20.0)
-	_check("4th hit type (strong ground, attacker in front)", dmg.hit_type, 5, 0)
-	_check("4th hit hop", 1.0 if p.knock else 0.0, 1.0, 0.0)
-	_check("counter stays 3 (0x8244c8b4 skipped when strong)", dmg.hit_count, 3, 0)
-	var n := 0
-	while p.knock and n < 120:
-		await physics_frame; n += 1
+	th.check_near("4th hit type (strong ground, attacker in front)", dmg.hit_type, 5, 0)
+	th.check_near("4th hit hop", 1.0 if p.knock else 0.0, 1.0, 0.0)
+	th.check_near("counter stays 3 (0x8244c8b4 skipped when strong)", dmg.hit_count, 3, 0)
+	await th.wait_for(func(): return not p.knock, 120)
 	var moved := p.position.x - x0
-	_check("hop moves away from attacker", moved, -128.0 * 2.0 * 128.0 / Player.GRAVITY, 6.0)
-	_check("hop clears a 40 px contact box", 1.0 if absf(moved) > 20.0 else 0.0, 1.0, 0.0)
+	th.check_near("hop moves away from attacker", moved, -128.0 * 2.0 * 128.0 / Player.GRAVITY, 6.0)
+	th.check_near("hop clears a 40 px contact box", 1.0 if absf(moved) > 20.0 else 0.0, 1.0, 0.0)
 	await physics_frame
 	root.add_child(dmg)   # window timer runs in _physics_process (0x82447650)
 	dmg.stage = null
@@ -53,36 +51,28 @@ func _init() -> void:
 	await physics_frame
 	await physics_frame
 	await physics_frame
-	_check("window 1.6 s resets the counter", dmg.hit_count, 0, 0)
+	th.check_near("window 1.6 s resets the counter", dmg.hit_count, 0, 0)
 	root.remove_child(dmg)
 	p.hurt_t = 0.0
 	dmg.hit_count = 0
 	p.on_ground = false
 	dmg.take_hit(10.0, p.position.x - 20.0)
-	_check("air contact type (attacker behind)", dmg.hit_type, 8, 0)
-	_check("air contact hop", 1.0 if p.knock else 0.0, 1.0, 0.0)
-	n = 0
-	while p.knock and n < 200:
-		await physics_frame; n += 1
+	th.check_near("air contact type (attacker behind)", dmg.hit_type, 8, 0)
+	th.check_near("air contact hop", 1.0 if p.knock else 0.0, 1.0, 0.0)
+	await th.wait_for(func(): return not p.knock, 200)
 	p.on_ground = true
 	dmg.hit_count = 0
 	dmg.take_hit(10.0, p.position.x + 30.0, true)
-	_check("projectile type", dmg.hit_type, 5, 0)
-	_check("projectile hop", 1.0 if p.knock else 0.0, 1.0, 0.0)
+	th.check_near("projectile type", dmg.hit_type, 5, 0)
+	th.check_near("projectile hop", 1.0 if p.knock else 0.0, 1.0, 0.0)
 	# V-OBSERVED: ground contact never knocks back, even as the 4th hit; 1.5 s post-contact invincibility (INFERRED value)
 	p.knock = false; p.knock_vx = 0.0; p.hurt_t = 0.0; p.on_ground = true
 	p.land = 0; p.land_t = 0.0   # the projectile hop above ended in a hard landing (low posture = type 3); this check is a standing player
 	dmg.hit_count = 3; dmg.hit_win = 0.0
 	dmg.take_hit(10.0, p.position.x + 20.0, false, 0x40000009, true)
-	_check("4th contact hit stays a flinch", dmg.hit_type, 1, 0)
-	_check("contact no hop", 1.0 if p.knock else 0.0, 0.0, 0.0)
+	th.check_near("4th contact hit stays a flinch", dmg.hit_type, 1, 0)
+	th.check_near("contact no hop", 1.0 if p.knock else 0.0, 0.0, 0.0)
 	p.hurt_t = 0.0
-	_check("post-contact invincible after flinch", 1.0 if dmg.invincible() else 0.0, 1.0, 0.0)
+	th.check_near("post-contact invincible after flinch", 1.0 if dmg.invincible() else 0.0, 1.0, 0.0)
 	dmg.post_inv = 0.0
-	print("ALL PASS" if fails == 0 else "%d FAIL" % fails)
-	quit(fails)
-
-func _check(name: String, got: float, want: float, tol: float) -> void:
-	var ok: bool = abs(got - want) <= tol
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, ": got ", snapped(got, 0.01), " want ", snapped(want, 0.01), " +-", tol)
+	th.finish()

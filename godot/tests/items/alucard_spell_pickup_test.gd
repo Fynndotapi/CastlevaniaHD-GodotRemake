@@ -5,7 +5,7 @@
 # 7326 / 7328) stay plain collectibles: no exe code turns them into a spell, and the equip rules refuse kind 14 (CHARACTERS.md "How Alucard gets spells").
 extends SceneTree
 const FLOOR := 480
-var fails := 0
+var th := TestHarness.new(self)
 
 class Dummy extends Node2D:
 	var hp := 1000.0
@@ -14,10 +14,6 @@ class Dummy extends Node2D:
 		return [Rect2(position + Vector2(-8, -40), Vector2(16, 40))]
 	func receive_hit(power: float, _flags := 0) -> float:
 		return power
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	GameInput.setup()
@@ -43,14 +39,14 @@ func _init() -> void:
 	# 1. pickups: a dropped Hellfire (1853) and the hidden-spot special Hellfire (7328) go through the generic collect (Pickup.apply = acquire +1)
 	Pickup.apply(p, 1853)
 	Pickup.apply(p, 7328)
-	_check("Hellfire pickup stored (1 copy)", save.count(1853) == 1, str(save.count(1853)))
-	_check("special 7328 stored as an item", save.count(7328) == 1)
+	th.check("Hellfire pickup stored (1 copy)", save.count(1853) == 1, str(save.count(1853)))
+	th.check("special 7328 stored as an item", save.count(7328) == 1)
 	# 2. Grimoire equip rules (same model the Grimoire uses): the dark magic goes on Up+B (word 9), the special is refused
 	var m := DebugInventoryModel.for_save(save, 2)
-	_check("Hellfire can be equipped on Up+B", m.equip_slot(1853, 9), m.refusal)
+	th.check("Hellfire can be equipped on Up+B", m.equip_slot(1853, 9), m.refusal)
 	var refused := not m.equip_slot(7328, 10)
-	_check("special 7328 cannot be equipped", refused, m.refusal)
-	_check("save word 9 holds Hellfire", save.equip(2, 9) == 1853, str(save.equip(2, 9)))
+	th.check("special 7328 cannot be equipped", refused, m.refusal)
+	th.check("save word 9 holds Hellfire", save.equip(2, 9) == 1853, str(save.equip(2, 9)))
 	# 3. cast from that slot
 	var atk := AlucardAttack.new()
 	p.add_child(atk)
@@ -65,24 +61,20 @@ func _init() -> void:
 	sp.enemies = [d]
 	p.soul = sp
 	await physics_frame
-	_check("AlucardSpells sees Hellfire on Up+B", sp.spells[1] == 1853, str(sp.spells))
-	_check("Hellfire level 1 (one copy)", sp.level_of(1853) == 1)
+	th.check("AlucardSpells sees Hellfire on Up+B", sp.spells[1] == 1853, str(sp.spells))
+	th.check("Hellfire level 1 (one copy)", sp.level_of(1853) == 1)
 	p.mp = 100.0
 	p.facing = 1
 	sp.script_b = 0
-	_check("Up+B cast accepted", sp.request(SomaSouls.SLOT_UP))
-	var t0 := 0
-	while sp.shots.is_empty() and t0 < 60:
-		await physics_frame
-		t0 += 1
-	_check("three flames cast", sp.shots.size() == 3, str(sp.shots.size()))
+	th.check("Up+B cast accepted", sp.request(SomaSouls.SLOT_UP))
+	await th.wait_for(func(): return not sp.shots.is_empty(), 60)
+	th.check("three flames cast", sp.shots.size() == 3, str(sp.shots.size()))
 	# 4. level and mastery: a second Hellfire copy = level 2; mastery = (start Summon Spirit 1 + Hellfire 2) / 45
 	Pickup.apply(p, 1853)
-	_check("second copy = level 2", sp.level_of(1853) == 2)
+	th.check("second copy = level 2", sp.level_of(1853) == 2)
 	var mast := (save.count(1852) + 2) / 45.0
-	_check("mastery = levels / 45", absf(sp.mastery() - mast) < 0.0001, "%.4f vs %.4f" % [sp.mastery(), mast])
+	th.check("mastery = levels / 45", absf(sp.mastery() - mast) < 0.0001, "%.4f vs %.4f" % [sp.mastery(), mast])
 	var dmg := 8.0 + (48.0 - 8.0) * 0.125 * 1.0 * mast
 	dmg += (dmg / 64.0 + 0.25) * sp.intel()
-	_check("Hellfire damage at level 2", absf(sp.spell_damage(1853) - dmg) < 0.001, "%.3f vs %.3f" % [sp.spell_damage(1853), dmg])
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("Hellfire damage at level 2", absf(sp.spell_damage(1853) - dmg) < 0.001, "%.3f vs %.3f" % [sp.spell_damage(1853), dmg])
+	th.finish()

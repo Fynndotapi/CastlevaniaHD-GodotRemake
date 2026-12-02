@@ -1,12 +1,7 @@
 # Headless: tools_ext/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/items/dlc_items_test.gd
 # DLC item rows (docs/DLC_IDS.md, DLC_TABLES.md): ids, names, kinds, no collision with base rows, not sold in the shop (roadmap M1/73 "DLC rows").
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	if not FileAccess.file_exists(ProjectSettings.globalize_path("res://").path_join("../assets/json/useset_named.json")):
@@ -23,37 +18,37 @@ func _init() -> void:
 	}
 	for id in known:
 		var d := ItemDef.of(id)
-		_check("id %d = %s" % [id, known[id][0]], d != null and d.item_name == known[id][0] and d.kind == known[id][1] and ItemCatalog.is_dlc(id), str(d.item_name if d else null))
+		th.check("id %d = %s" % [id, known[id][0]], d != null and d.item_name == known[id][0] and d.kind == known[id][1] and ItemCatalog.is_dlc(id), str(d.item_name if d else null))
 	# Counts per kind (DLC_IDS.md): weapons 186-195, armour 782-800, subweapons 1563-1570, souls 1704-1740
 	var counts := {3: [135, 10], 4: [231, 19], 5: [12, 8], 6: [53, 37], 8: [23, 3], 9: [5, 3], 13: [62, 2], 14: [9, 3]}
 	for k in counts:
 		var t := ItemCatalog.table(k)
-		_check("kind %d: %d base + %d DLC rows, all named" % [k, counts[k][0], counts[k][1]], ItemCatalog.base_count(k) == counts[k][0] and t.size() == counts[k][0] + counts[k][1] and _all_named(t, counts[k][0]))
+		th.check("kind %d: %d base + %d DLC rows, all named" % [k, counts[k][0], counts[k][1]], ItemCatalog.base_count(k) == counts[k][0] and t.size() == counts[k][0] + counts[k][1] and _all_named(t, counts[k][0]))
 	# Base ids unchanged and not DLC
-	_check("base rows unchanged: 56 Axe, 753 Tailcoat, 1674 Skeleton", ItemDef.of(56).item_name == "Axe" and not ItemCatalog.is_dlc(56) and not ItemCatalog.is_dlc(753) and not ItemCatalog.is_dlc(1674))
+	th.check("base rows unchanged: 56 Axe, 753 Tailcoat, 1674 Skeleton", ItemDef.of(56).item_name == "Axe" and not ItemCatalog.is_dlc(56) and not ItemCatalog.is_dlc(753) and not ItemCatalog.is_dlc(1674))
 	# Typed fields on DLC rows
 	var sw := ItemDef.of(186)
-	_check("Alucard Sword +1: attack 60, Alucard yes, Soma no", sw.weapon_attack() == 60 and sw.can_equip(2) and not sw.can_equip(1))
+	th.check("Alucard Sword +1: attack 60, Alucard yes, Soma no", sw.weapon_attack() == 60 and sw.can_equip(2) and not sw.can_equip(1))
 	var imp := ItemDef.of(783)
-	_check("Impervious Helm: head (class 1), effect type 28 value 80", imp.guard_class() == 1 and imp.guard_effect_type() == 28 and imp.guard_effect_value() == 80)
+	th.check("Impervious Helm: head (class 1), effect type 28 value 80", imp.guard_class() == 1 and imp.guard_effect_type() == 28 and imp.guard_effect_value() == 80)
 	var fish := ItemDef.of(1704)
-	_check("Fish Head: bullet soul", fish.is_bullet_soul())
-	_check("Gaibon (1708): guardian soul", ItemDef.of(1708).soul_type() == ItemDef.SOUL_GUARDIAN)
+	th.check("Fish Head: bullet soul", fish.is_bullet_soul())
+	th.check("Gaibon (1708): guardian soul", ItemDef.of(1708).soul_type() == ItemDef.SOUL_GUARDIAN)
 	# Not in the shop: price 0 and shop field 0 in the data, so the buy lists hold no DLC id
 	var leak := 0
 	for t in 7:
 		for id in Shop.tab_ids(t):
 			if ItemCatalog.is_dlc(id) and Shop.shop_field(id) != 0:
 				leak += 1
-	_check("no DLC row has a shop field", leak == 0)
+	th.check("no DLC row has a shop field", leak == 0)
 	var s := SaveData.new()
 	for c in range(1, SaveData.CHARS + 1):
 		for t in 7:
 			for id in Shop.buy_ids(s, c, t):
 				if ItemCatalog.is_dlc(id):
 					leak += 1
-	_check("no DLC id in any buy list", leak == 0)
-	quit(fails)
+	th.check("no DLC id in any buy list", leak == 0)
+	th.finish()
 
 func _all_named(t: Array, from: int) -> bool:
 	for i in range(from, t.size()):
