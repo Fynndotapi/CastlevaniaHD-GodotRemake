@@ -2,17 +2,9 @@
 # Spamming `attack` (ground, crouch, air, Axe and a sword): every frame the weapon sprite must be in sync with the body swing
 # (same stance anim, weapon step = tick, position = player origin + offset) and no stray weapon node may exist.
 extends SceneTree
-var fails := 0
-var checks := 0
+var th := TestHarness.new(self)
 var p: Player
 var a: SomaAttack
-
-func _check(name: String, ok: bool, info := "") -> void:
-	checks += 1
-	if not ok:
-		fails += 1
-		if fails < 25:
-			print("FAIL " + name + " " + info)
 
 func _frame(tag: String) -> void:
 	await physics_frame
@@ -21,31 +13,31 @@ func _frame(tag: String) -> void:
 	for c in a.get_children():
 		if c is AnimatedSprite2D:
 			kids += 1
-	_check(tag + " one weapon sprite", kids == 1, str(kids))
+	th.check(tag + " one weapon sprite", kids == 1, str(kids))
 	if not a.attacking:
-		_check(tag + " hidden when idle", not a.spr.visible)
+		th.check(tag + " hidden when idle", not a.spr.visible)
 		return
-	_check(tag + " body anim", p.cur_anim == a.body_anim() or p.cur_anim == "" or a.seek_body, "%s vs %s" % [p.cur_anim, a.body_anim()])   # seek_body: the frame an air swing landed, Player switches next frame
+	th.check(tag + " body anim", p.cur_anim == a.body_anim() or p.cur_anim == "" or a.seek_body, "%s vs %s" % [p.cur_anim, a.body_anim()])   # seek_body: the frame an air swing landed, Player switches next frame
 	var t1 := a.tick
 	a.tick = maxf(a.tick - 1.0, 0.0)   # _physics_process shows the frame, then advances the tick by one
 	var st := a._step()
 	a.tick = t1
 	if st < 0:
-		_check(tag + " weapon hidden past its anim", not a.spr.visible, "tick %s" % a.tick)
+		th.check(tag + " weapon hidden past its anim", not a.spr.visible, "tick %s" % a.tick)
 		return
-	_check(tag + " weapon visible", a.spr.visible)
-	_check(tag + " frame = step", a.spr.frame == st and a.spr.animation == a.anim, "%s vs %s tick %s" % [a.spr.frame, st, a.tick])
+	th.check(tag + " weapon visible", a.spr.visible)
+	th.check(tag + " frame = step", a.spr.frame == st and a.spr.animation == a.anim, "%s vs %s tick %s" % [a.spr.frame, st, a.tick])
 	var o: Vector2 = a.sf.get_meta("offsets")[a.anim][st] + Vector2(0.0, a.weapon_offset_y())
 	var want := Vector2(SpriteFlip.mirror_x(o.x, (a.spr.sprite_frames.get_frame_texture(a.anim, st).get_width() if a.spr.sprite_frames.get_frame_texture(a.anim, st) else 0), (p.facing < 0), 0.0), o.y)
-	_check(tag + " position", a.spr.position.is_equal_approx(want), "%s vs %s" % [a.spr.position, want])
-	_check(tag + " flip", a.spr.flip_h == (p.facing < 0))
+	th.check(tag + " position", a.spr.position.is_equal_approx(want), "%s vs %s" % [a.spr.position, want])
+	th.check(tag + " flip", a.spr.flip_h == (p.facing < 0))
 	var bf: SpriteFrames = p.spr.sprite_frames
 	if p.cur_anim == a.body_anim() and p.spr.animation == p.cur_anim:
 		var el := 0.0
 		for i in p.spr.frame:
 			el += bf.get_frame_duration(p.cur_anim, i)
 		el += p.spr.frame_progress * bf.get_frame_duration(p.cur_anim, p.spr.frame)
-		_check(tag + " body frame in sync with weapon", absf(el - a.tick) <= 3.0 or (el == 0.0 and a.tick <= 4.0), "body %s weapon tick %s" % [el, a.tick])
+		th.check(tag + " body frame in sync with weapon", absf(el - a.tick) <= 3.0 or (el == 0.0 and a.tick <= 4.0), "body %s weapon tick %s" % [el, a.tick])
 
 func _spam(tag: String, period: int, frames: int, down := false, air := false) -> void:
 	for i in frames:
@@ -104,7 +96,7 @@ func _init() -> void:
 		if not a.attacking:
 			break
 		await physics_frame
-	_check("soul B accepted", sa.request(SomaSouls.SLOT_B))
+	th.check("soul B accepted", sa.request(SomaSouls.SLOT_B))
 	var swung := false
 	var busy_frames := 0
 	for i in 200:
@@ -116,8 +108,7 @@ func _init() -> void:
 			swung = swung or a.request() or a.attacking
 		else:
 			break
-	_check("soul cast ran", busy_frames > 1, str(busy_frames))
-	_check("no swing while the soul cast runs", not swung)
-	_check("swing accepted after the cast", not sa.cast_busy() and a.request())
-	print("DONE checks=%d fails=%d" % [checks, fails])
-	quit(1 if fails > 0 else 0)
+	th.check("soul cast ran", busy_frames > 1, str(busy_frames))
+	th.check("no swing while the soul cast runs", not swung)
+	th.check("swing accepted after the cast", not sa.cast_busy() and a.request())
+	th.finish()

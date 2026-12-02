@@ -4,13 +4,8 @@
 # mid-flight nothing is left in the world (shots, birds, afterimage trails, notes, flames, chain segments, sparks free themselves).
 # suite-timeout: 600
 extends SceneTree
+var th := TestHarness.new(self)
 const Rig := preload("res://tests/tools/char_attack_rig.gd")
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _init() -> void:
 	GameInput.setup()
@@ -30,8 +25,7 @@ func _init() -> void:
 			await _one(cid, e, 9, -1, false)
 			if e[1] == "b" and e[0] != "hymn":   # the Hymn cannot be cast in the air (maria_test)
 				await _one(cid, e, 5, 1, true)
-	print("maria_yoko_attacks_free_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()
 
 func _one(cid: int, e: Array, lvl: int, facing: int, air: bool) -> void:
 	var rig: Dictionary = Rig.make(root, cid, facing, false)
@@ -48,15 +42,15 @@ func _one(cid: int, e: Array, lvl: int, facing: int, air: bool) -> void:
 		p.position.y = p.fy
 	var n0 := world.get_child_count()
 	var tag := "%s L%d f%d%s" % [e[0], lvl, facing, " air" if air else ""]
-	_eq(tag + " cast accepted", Rig.cast(rig, e[1], e[2], lvl), true)
+	th.check_eq(tag + " cast accepted", Rig.cast(rig, e[1], e[2], lvl), true)
 	var made := 0
 	for i in 40:
 		await physics_frame
 		made = maxi(made, world.get_child_count() - n0)
 		if i == 4 and e[1] == "rb":
-			_eq(tag + " Xuan Wu active (no object, a state)", p.skill.active, true)
+			th.check_eq(tag + " Xuan Wu active (no object, a state)", p.skill.active, true)
 	if e[1] == "b":
-		_eq(tag + " made nodes", made > 0, true)
+		th.check_eq(tag + " made nodes", made > 0, true)
 	p.queue_free()   # the caster goes away mid-flight
 	var left := -1
 	for i in 4200:
@@ -65,7 +59,6 @@ func _one(cid: int, e: Array, lvl: int, facing: int, air: bool) -> void:
 			left = i
 			break
 	if left < 0:
-		fails += 1
-		print("FAIL ", tag, ": leftovers after 70 s: ", world.get_children().map(func(c): return c.get_class() + ":" + str(c.get_script().resource_path.get_file() if c.get_script() else "")))
+		th.fail(str(tag), str(": leftovers after 70 s: ") + str(world.get_children().map(func(c): return c.get_class() + ":" + str(c.get_script().resource_path.get_file() if c.get_script() else ""))))
 	world.queue_free()
 	await process_frame

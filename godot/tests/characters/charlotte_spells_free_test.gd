@@ -3,13 +3,8 @@
 # caster (player + spell host) is removed mid-flight: nothing is left in the world after 70 s, and the cast made at least one node (Heal makes its zone).
 # suite-timeout: 900   (about 9 min alone: the Demonseed / Dark Inferno cases wait for the 60 s shot age)
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 ## IN-T2: Ice Needle frost crystals have no life (the exe never culls them: they stay until the stage is freed), so they are not leftovers.
 func _left(world: Node) -> Array:
@@ -32,8 +27,7 @@ func _init() -> void:
 		print("spell ", id)
 		await _one(id, 1, 1)    # level 1 facing right, level 9 facing left (real-time cost: the 60 s shot age cases dominate)
 		await _one(id, 9, -1)
-	print("charlotte_spells_free_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()
 
 func _one(id: int, lvl: int, facing: int) -> void:
 	var world := Node2D.new()
@@ -63,12 +57,12 @@ func _one(id: int, lvl: int, facing: int) -> void:
 	var n0 := world.get_child_count()
 	var ok := spells.request(CharacterSpells.SLOT_B)
 	var tag := "%d L%d f%d" % [id, lvl, facing]
-	_eq(tag + " cast accepted", ok, true)
+	th.check_eq(tag + " cast accepted", ok, true)
 	var made := 0
 	for i in 40:
 		await physics_frame
 		made = maxi(made, world.get_child_count() - n0)   # a short-lived shot (Raging Fire) can be gone again at frame 40
-	_eq(tag + " made nodes", made > 0 or id == CharlotteShot.HEAL, true)
+	th.check_eq(tag + " made nodes", made > 0 or id == CharlotteShot.HEAL, true)
 	p.queue_free()   # the caster goes away mid-flight
 	var left := -1
 	for i in 4200:
@@ -77,7 +71,6 @@ func _one(id: int, lvl: int, facing: int) -> void:
 			left = i
 			break
 	if left < 0:
-		fails += 1
-		print("FAIL ", tag, ": leftovers after 70 s: ", _left(world).map(func(c): return c.get_class() + ":" + str(c.get_script().resource_path.get_file() if c.get_script() else "")))
+		th.fail(str(tag), str(": leftovers after 70 s: ") + str(_left(world).map(func(c): return c.get_class() + ":" + str(c.get_script().resource_path.get_file() if c.get_script() else ""))))
 	world.queue_free()
 	await process_frame

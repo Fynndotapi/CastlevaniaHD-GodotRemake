@@ -1,19 +1,10 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/alucard_fix_p4_test.gd
 # Alucard fix list pass 4 (2026-11-22): AL-P4-1 Tulkas tile end + end flame, AL-P4-2 Tulkas heat lens, AL-P4-3 Shotel contact slots, AL-P4-4 cast voices, AL-P4-5 Dark Metamorphosis host slot 2.
 extends SceneTree
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	var ok: bool = a == b
-	print(("PASS " if ok else "FAIL ") + n + ("" if ok else "  got %s want %s" % [str(a), str(b)]))
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _near(n: String, a: float, b: float, eps := 0.01) -> void:
-	var ok := absf(a - b) <= eps
-	print(("PASS " if ok else "FAIL ") + n + ("" if ok else "  got %s want %s" % [str(a), str(b)]))
-	if not ok:
-		fails += 1
+	th.check_near(n, a, b, eps)
 
 const DT := 1.0 / 60.0
 
@@ -57,12 +48,12 @@ func _tulkas_tests() -> void:
 	var h := _grid()
 	_column(h, 25, 3)   # wall x 400..415
 	var o := await _tulkas(world, h, 1, Vector2(300, 300))
-	_eq("AL-P4-2 lens exists while flying", o.lens != null, true)
+	th.check_eq("AL-P4-2 lens exists while flying", o.lens != null, true)
 	if o.lens != null:
 		_near("AL-P4-2 lens scale 1.7", o.lens.scale.x, 1.7)
 		_near("AL-P4-2 lens power 0.2", float(o.lens_mat.get_shader_parameter("power")), 0.2)
-		_eq("AL-P4-2 lens in layer 3", o.lens.z_index, TulkasFireballArt.LENS_Z)
-	_eq("AL-P4-2 no trail", o.part.trail == null, true)
+		th.check_eq("AL-P4-2 lens in layer 3", o.lens.z_index, TulkasFireballArt.LENS_Z)
+	th.check_eq("AL-P4-2 no trail", o.part.trail == null, true)
 	var se0 := _count(SePlayer.cue(0x37))
 	var guard := 0
 	var prev_x := o.position.x
@@ -70,43 +61,43 @@ func _tulkas_tests() -> void:
 		prev_x = o.position.x
 		o.step(DT)
 		guard += 1
-	_eq("AL-P4-1 ended on the tile", o.ending, true)
-	_eq("AL-P4-1 end at x + 7 >= wall, not before", o.position.x + 7.0 >= 400.0 and prev_x + 7.0 < 400.0, true)
-	_eq("AL-P4-1 SE 0x37 once", _count(SePlayer.cue(0x37)) - se0, 1)
-	_eq("AL-P4-1 box off at once", o.hit_rects().is_empty(), true)
-	_eq("AL-P4-1 no flame yet", _flames(world).size(), 0)
-	_eq("AL-P4-2 lens gone after the end", o.lens == null, true)
+	th.check_eq("AL-P4-1 ended on the tile", o.ending, true)
+	th.check_eq("AL-P4-1 end at x + 7 >= wall, not before", o.position.x + 7.0 >= 400.0 and prev_x + 7.0 < 400.0, true)
+	th.check_eq("AL-P4-1 SE 0x37 once", _count(SePlayer.cue(0x37)) - se0, 1)
+	th.check_eq("AL-P4-1 box off at once", o.hit_rects().is_empty(), true)
+	th.check_eq("AL-P4-1 no flame yet", _flames(world).size(), 0)
+	th.check_eq("AL-P4-2 lens gone after the end", o.lens == null, true)
 	var x_end := o.position.x
 	o.step(DT)
 	_near("AL-P4-1 velocity 0", o.position.x, x_end)
-	_eq("AL-P4-1 the fireball is freed one frame later", o.dead, true)
+	th.check_eq("AL-P4-1 the fireball is freed one frame later", o.dead, true)
 	var fl := _flames(world)
-	_eq("AL-P4-1 one end flame", fl.size(), 1)
+	th.check_eq("AL-P4-1 one end flame", fl.size(), 1)
 	if fl.size() == 1:
 		var f: FxSprite = fl[0]
-		_eq("AL-P4-1 flame anim 0", String(f.animation), "a000")
-		_eq("AL-P4-1 flame palette row 0xc", int((f.material as ShaderMaterial).get_shader_parameter("palette_offset")), 0xc)
+		th.check_eq("AL-P4-1 flame anim 0", String(f.animation), "a000")
+		th.check_eq("AL-P4-1 flame palette row 0xc", int((f.material as ShaderMaterial).get_shader_parameter("palette_offset")), 0xc)
 		_near("AL-P4-1 flame rotation facing right (angle +pi/2 = Godot -pi/2)", f.rotation, -PI / 2.0)
 	# facing left
 	var hl := _grid()
 	_column(hl, 10, 3)   # x 160..175
 	var l := await _tulkas(world, hl, -1, Vector2(300, 300))
-	_eq("AL-P4-2 lens when facing left (flip kept)", l.lens != null and l.lens.flip_h == l.part.sprite.flip_h, true)
+	th.check_eq("AL-P4-2 lens when facing left (flip kept)", l.lens != null and l.lens.flip_h == l.part.sprite.flip_h, true)
 	guard = 0
 	while not l.ending and guard < 800:
 		l.step(DT)
 		guard += 1
-	_eq("AL-P4-1 left: ended at the wall", l.ending and l.position.x - 7.0 < 176.0, true)
+	th.check_eq("AL-P4-1 left: ended at the wall", l.ending and l.position.x - 7.0 < 176.0, true)
 	l.step(DT)
 	var fl2 := _flames(world).filter(func(n): return n.rotation > 0.0)
-	_eq("AL-P4-1 left flame rotation +pi/2", fl2.size() == 1 and absf(fl2[0].rotation - PI / 2.0) < 0.001, true)
+	th.check_eq("AL-P4-1 left flame rotation +pi/2", fl2.size() == 1 and absf(fl2[0].rotation - PI / 2.0) < 0.001, true)
 	# a one-way / half cell does not end it
 	var hw := _grid()
 	_column(hw, 25, 0x21)
 	var w := await _tulkas(world, hw, 1, Vector2(300, 300))
 	for i in 120:
 		w.step(DT)
-	_eq("AL-P4-1 a half-cell ledge does not end it", w.ending, false)
+	th.check_eq("AL-P4-1 a half-cell ledge does not end it", w.ending, false)
 	w.finish()
 	# enemy / guard contact: same end + flame
 	var hc := _grid()
@@ -114,23 +105,23 @@ func _tulkas_tests() -> void:
 	c.step(DT)
 	var n0 := _flames(world).size()
 	c.struck()
-	_eq("AL-P4-1 struck: ending, lens off", c.ending and c.lens == null, true)
+	th.check_eq("AL-P4-1 struck: ending, lens off", c.ending and c.lens == null, true)
 	c.step(DT)
-	_eq("AL-P4-1 struck: flame + freed", c.dead and _flames(world).size() == n0 + 1, true)
+	th.check_eq("AL-P4-1 struck: flame + freed", c.dead and _flames(world).size() == n0 + 1, true)
 	# 60 s life: flame, no SE
 	var s := await _tulkas(world, null, 1, Vector2(300, 300))
 	s.age = 59.99
 	var se1 := _count(SePlayer.cue(0x37))
 	var n1 := _flames(world).size()
 	s.step(0.02)
-	_eq("AL-P4-1 60 s life: flame on that frame", s.dead and _flames(world).size() == n1 + 1, true)
-	_eq("AL-P4-1 60 s life: no SE 0x37", _count(SePlayer.cue(0x37)), se1)
+	th.check_eq("AL-P4-1 60 s life: flame on that frame", s.dead and _flames(world).size() == n1 + 1, true)
+	th.check_eq("AL-P4-1 60 s life: no SE 0x37", _count(SePlayer.cue(0x37)), se1)
 	# no lens when cast inside a solid cell
 	var hs := _grid()
 	_column(hs, 18, 3)   # x 288..303: the cast point 305 - 16... spawn x = 305
 	_column(hs, 19, 3)
 	var inside := await _tulkas(world, hs, 1, Vector2(300, 300))
-	_eq("AL-P4-2 no lens when the spawn tile has t & 3 != 0", inside.lens == null, true)
+	th.check_eq("AL-P4-2 no lens when the spawn tile has t & 3 != 0", inside.lens == null, true)
 	world.queue_free()
 
 
@@ -174,25 +165,25 @@ func _shotel_tests() -> void:
 		vb = s.vel
 		s.step(DT)
 		guard += 1
-	_eq("AL-P4-3 the wall starts phase 3", s.phase, 3)
+	th.check_eq("AL-P4-3 the wall starts phase 3", s.phase, 3)
 	_near("AL-P4-3 wall bounce: vx = -0.5 vx (mirrored on the wall normal)", s.vel.x, -0.5 * vb.x, 0.5)
 	_near("AL-P4-3 wall bounce: vy = +100 (+ one frame of fall)", s.vel.y, 100.0 + 1000.0 * DT, 0.5)
 	_near("AL-P4-3 spin x -0.5", s.spin, -0.5 * ShotelArt.SPIN)
-	_eq("AL-P4-3 box off after the bounce", s.hit_rects().is_empty(), true)
-	_eq("AL-P4-3 SE 0x30 once", _count(SePlayer.cue(0x30)) - se0, 1)
-	_eq("AL-P4-3 trail off", s.part.trail == null or not s.part.trail.shown, true)
+	th.check_eq("AL-P4-3 box off after the bounce", s.hit_rects().is_empty(), true)
+	th.check_eq("AL-P4-3 SE 0x30 once", _count(SePlayer.cue(0x30)) - se0, 1)
+	th.check_eq("AL-P4-3 trail off", s.part.trail == null or not s.part.trail.shown, true)
 	var t := 0.0
 	while not s.dead and t < 1.0:
 		s.step(DT)
 		t += DT
-	_eq("AL-P4-3 gone 0.3 s after the contact (falling)", s.dead and absf(t - 0.3) < 0.04, true)
+	th.check_eq("AL-P4-3 gone 0.3 s after the contact (falling)", s.dead and absf(t - 0.3) < 0.04, true)
 	# floor slope normal
 	var hs := _grid()
 	hs.data[(20 * hs.w + 5) * 2 + 1] = 0x41
 	var n := hs.tile_normal(5 * 16 + 4, 20 * 16 + 8)
 	_near("AL-P4-3 1:1 slope normal |nx|", absf(n.x), 1.0 / sqrt(2.0), 0.001)
 	_near("AL-P4-3 1:1 slope normal ny = -1 / sqrt 2 (floor, y down)", n.y, -1.0 / sqrt(2.0), 0.001)
-	_eq("AL-P4-3 water / empty tile gives no normal", hs.tile_normal(100, 100), Vector2.ZERO)
+	th.check_eq("AL-P4-3 water / empty tile gives no normal", hs.tile_normal(100, 100), Vector2.ZERO)
 	# no normal -> -unit(v)
 	var s0 := await _shotel(world, _grid(), 1, Vector2(300, 300))
 	s0.vel = Vector2(200, 0)
@@ -206,7 +197,7 @@ func _shotel_tests() -> void:
 	var w := await _shotel(world, hw, 1, Vector2(300, 300))
 	for i in 20:
 		w.step(DT)
-	_eq("AL-P4-3 a one-way / half cell is passed", w.phase < 3, true)
+	th.check_eq("AL-P4-3 a one-way / half cell is passed", w.phase < 3, true)
 	w.finish()
 	# guard contact: v x -0.5, spin x 0.5, SE 0x30, box off
 	var g := await _shotel(world, null, 1, Vector2(300, 300))
@@ -219,10 +210,10 @@ func _shotel_tests() -> void:
 	var gv := g.vel
 	var gse := _count(SePlayer.cue(0x30))
 	g.contacts(atk)
-	_eq("AL-P4-3 guard contact: phase 3, box off", g.phase == 3 and g.hit_rects().is_empty(), true)
+	th.check_eq("AL-P4-3 guard contact: phase 3, box off", g.phase == 3 and g.hit_rects().is_empty(), true)
 	_near("AL-P4-3 guard: v x -0.5", g.vel.x, -0.5 * gv.x)
 	_near("AL-P4-3 guard: spin x 0.5, direction kept", g.spin, 0.5 * ShotelArt.SPIN)
-	_eq("AL-P4-3 guard: SE 0x30", _count(SePlayer.cue(0x30)) - gse, 1)
+	th.check_eq("AL-P4-3 guard: SE 0x30", _count(SePlayer.cue(0x30)) - gse, 1)
 	g.finish()
 	# 60 s life: only the phase changes (box, spin, trail, clock stay)
 	var l := await _shotel(world, null, 1, Vector2(300, 300))
@@ -232,7 +223,7 @@ func _shotel_tests() -> void:
 	var spin0 := l.spin
 	l.age = 59.99
 	l.step(0.02)
-	_eq("AL-P4-3 60 s entry: phase 3, box and spin and clock kept", l.phase == 3 and l.box_on and is_equal_approx(l.spin, spin0) and l.hit_rects().size() > 0 and l.phase_t >= pt, true)
+	th.check_eq("AL-P4-3 60 s entry: phase 3, box and spin and clock kept", l.phase == 3 and l.box_on and is_equal_approx(l.spin, spin0) and l.hit_rects().size() > 0 and l.phase_t >= pt, true)
 	world.queue_free()
 
 
@@ -275,8 +266,8 @@ func _voice_tests() -> void:
 		var sp: AlucardSpells = r[1]
 		sp.spells[0] = id
 		SePlayer.played.clear()
-		_eq("AL-P4-4 cast accepted %d" % id, sp.request(SomaSouls.SLOT_B), true)
-		_eq("AL-P4-4 spell %d plays %s" % [id, want[id]], SePlayer.played.has(want[id]), true)
+		th.check_eq("AL-P4-4 cast accepted %d" % id, sp.request(SomaSouls.SLOT_B), true)
+		th.check_eq("AL-P4-4 spell %d plays %s" % [id, want[id]], SePlayer.played.has(want[id]), true)
 		r[0].queue_free()
 	# Hellfire: nothing at the Enter, WAZA14 at the push on a tap, WAZA15 on a hold
 	for tap in [true, false]:
@@ -286,13 +277,13 @@ func _voice_tests() -> void:
 		sp2.script_b = 0 if tap else 1
 		SePlayer.played.clear()
 		sp2.request(SomaSouls.SLOT_B)
-		_eq("AL-P4-4 Hellfire: no voice at the Enter", SePlayer.played.any(func(c): return String(c).begins_with("VX_ALC_")), false)
+		th.check_eq("AL-P4-4 Hellfire: no voice at the Enter", SePlayer.played.any(func(c): return String(c).begins_with("VX_ALC_")), false)
 		var n := 0
 		while sp2.shots.is_empty() and n < 60:
 			await physics_frame
 			n += 1
-		_eq("AL-P4-4 Hellfire %s plays %s at the push" % ["tap" if tap else "hold", "WAZA14" if tap else "WAZA15"], SePlayer.played.has("VX_ALC_WAZA14" if tap else "VX_ALC_WAZA15"), true)
-		_eq("AL-P4-4 Hellfire plays only one voice", SePlayer.played.filter(func(c): return String(c).begins_with("VX_ALC_")).size(), 1)
+		th.check_eq("AL-P4-4 Hellfire %s plays %s at the push" % ["tap" if tap else "hold", "WAZA14" if tap else "WAZA15"], SePlayer.played.has("VX_ALC_WAZA14" if tap else "VX_ALC_WAZA15"), true)
+		th.check_eq("AL-P4-4 Hellfire plays only one voice", SePlayer.played.filter(func(c): return String(c).begins_with("VX_ALC_")).size(), 1)
 		r2[0].queue_free()
 	world.queue_free()
 
@@ -339,9 +330,9 @@ func _dm_tests() -> void:
 	var p: Player = r[0]
 	var sp: AlucardSpells = r[1]
 	var arts: WeaponArts = r[2]
-	_eq("AL-P4-5 the kit's skill is the WeaponArts host", arts != null, true)
+	th.check_eq("AL-P4-5 the kit's skill is the WeaponArts host", arts != null, true)
 	var a := _dm_cast(sp)
-	_eq("AL-P4-5 aura in slot 2", arts.slots.has(2) and arts.slots[2].obj == a, true)
+	th.check_eq("AL-P4-5 aura in slot 2", arts.slots.has(2) and arts.slots[2].obj == a, true)
 	_near("AL-P4-5 slot 2 time 30", float(arts.slots[2].time), 30.0)
 	for i in 12:
 		await physics_frame
@@ -352,9 +343,9 @@ func _dm_tests() -> void:
 	arts.slots[2].t = 29.99
 	await physics_frame
 	await physics_frame
-	_eq("AL-P4-5 30 s: state 3 at once", a.state, 3)
-	_eq("AL-P4-5 state 3 draws no ring", a.rings.all(func(g): return g.done), true)
-	_eq("AL-P4-5 slot 2 emptied", arts.slots.has(2), false)
+	th.check_eq("AL-P4-5 30 s: state 3 at once", a.state, 3)
+	th.check_eq("AL-P4-5 state 3 draws no ring", a.rings.all(func(g): return g.done), true)
+	th.check_eq("AL-P4-5 slot 2 emptied", arts.slots.has(2), false)
 	var n := 0
 	while is_instance_valid(a) and not a.dead and n < 400:
 		await physics_frame
@@ -365,14 +356,14 @@ func _dm_tests() -> void:
 	b.state = 2
 	b.phase = 0.5
 	var c := _dm_cast(sp)
-	_eq("AL-P4-5 recast: old aura state 3 the same call", b.state, 3)
-	_eq("AL-P4-5 recast: slot 2 holds the new aura", arts.slots[2].obj == c, true)
+	th.check_eq("AL-P4-5 recast: old aura state 3 the same call", b.state, 3)
+	th.check_eq("AL-P4-5 recast: slot 2 holds the new aura", arts.slots[2].obj == c, true)
 	# recast from state 1: state 3 at once too (intensity 0 -> gone on the next frames)
 	var d := _dm_cast(sp)
-	_eq("AL-P4-5 recast during state 1 -> state 3 at once", c.state, 3)
+	th.check_eq("AL-P4-5 recast during state 1 -> state 3 at once", c.state, 3)
 	for i in 4:
 		await physics_frame
-	_eq("AL-P4-5 a state 3 aura from state 1 is removed within frames", not is_instance_valid(c) or c.dead, true)
+	th.check_eq("AL-P4-5 a state 3 aura from state 1 is removed within frames", not is_instance_valid(c) or c.dead, true)
 	# (c) shared slot 2 / 3 timer: a Rapier art (slot 3, 1.0 s) at t = 5 s ends the aura at t = 6 s
 	d.state = 2
 	arts.slots[2].t = 5.0
@@ -382,28 +373,28 @@ func _dm_tests() -> void:
 	_near("AL-P4-5 slot 2 timer restarts with the Rapier push", float(arts.slots[2].t), 0.0)
 	_near("AL-P4-5 slot 2 takes the Rapier's time", float(arts.slots[2].time), 1.0)
 	arts.tick_aura_slot(0.9)
-	_eq("AL-P4-5 aura alive 0.9 s after the Rapier push", d.state, 2)
+	th.check_eq("AL-P4-5 aura alive 0.9 s after the Rapier push", d.state, 2)
 	arts.tick_aura_slot(0.2)
-	_eq("AL-P4-5 aura ended 1.0 s after the Rapier push", d.state, 3)
+	th.check_eq("AL-P4-5 aura ended 1.0 s after the Rapier push", d.state, 3)
 	# (b) body hidden (Alucard Sword art) ends it
 	var e := _dm_cast(sp)
 	e.state = 2
 	p.body_hidden = true
 	arts.tick_aura_slot(DT)
 	p.body_hidden = false
-	_eq("AL-P4-5 body hidden ends the aura", e.state, 3)
+	th.check_eq("AL-P4-5 body hidden ends the aura", e.state, 3)
 	# (b) dead / down / skeleton -> host_blocked (gone, no fade)
 	var f := _dm_cast(sp)
 	f.state = 2
 	p.down = true
 	arts.tick_aura_slot(DT)
 	p.down = false
-	_eq("AL-P4-5 down -> gone at once", f.dead, true)
+	th.check_eq("AL-P4-5 down -> gone at once", f.dead, true)
 	# slot 2 survives the end of an art (state end removes slots 1 / 3 only)
 	var g := _dm_cast(sp)
 	g.state = 2
 	arts._stop_objects()
-	_eq("AL-P4-5 an art's state end leaves slot 2", arts.slots.has(2) and g.state == 2, true)
+	th.check_eq("AL-P4-5 an art's state end leaves slot 2", arts.slots.has(2) and g.state == 2, true)
 	world.queue_free()
 
 func _init() -> void:
@@ -417,5 +408,4 @@ func _run() -> void:
 	await _shotel_tests()
 	await _voice_tests()
 	await _dm_tests()
-	print("---- fails: %d" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

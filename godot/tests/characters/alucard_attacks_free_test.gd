@@ -5,8 +5,8 @@
 #  B) every attack (dark magic 1851..1855, Hellfire tap + hold, Mist, the weapon rows above): the player is removed mid-flight, nothing is left in the world after 70 s.
 # suite-timeout: 1500
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 const SPELLS := {"dark_meta": 1851, "summon_spirit": 1852, "hellfire_tap": 1853, "hellfire_hold": -1853, "tetra_spirit": 1854, "soul_steal": 1855, "mist": 0}
 const ROWS := {"laevatain": 0x19, "rahab": 0x20, "katana6": 6, "katana7": 7, "katana10": 10, "katana8d": 0x8d, "katana8e": 0x8e, "indra": 0x1d, "holbein": 0x6e,
 	"heaven": 0x78, "sparkle10": 0x10, "sparkle87": 0x87, "blue_knuckles": 0x39, "vorpal0": 0x22, "vorpal1": 0x122, "vorpal2": 0x222, "vorpal3": 0x322,
@@ -21,11 +21,6 @@ class Dummy extends Node2D:
 		return [Rect2(position + Vector2(-10, -50), Vector2(20, 50))]
 	func receive_hit(power: float, _flags := 0) -> float:
 		return power
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _count(n: Node) -> int:
 	var c := 1
@@ -52,8 +47,7 @@ func _init() -> void:
 			print("attack ", k)
 			await _one(k, ROWS[k], false, 1)   # A: ends by itself
 			await _one(k, ROWS[k], true, -1)   # B: the player is removed mid-flight
-	print("alucard_attacks_free_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()
 
 func _one(name: String, code: int, remove_owner: bool, facing: int) -> void:
 	var world := Node2D.new()
@@ -106,7 +100,7 @@ func _one(name: String, code: int, remove_owner: bool, facing: int) -> void:
 		atk.accepted = code >> 8
 		atk.cooldowns = [0.0, 0.0]
 		ok = atk.request(0)
-	_eq(tag + " accepted", ok, true)
+	th.check_eq(tag + " accepted", ok, true)
 	var made := 0
 	var drawn := false   # the sword shaped objects show a frame (P_ARSW01 has no anim table: AlucardArPart holds frame n for anim n)
 	for i in 90:
@@ -115,9 +109,9 @@ func _one(name: String, code: int, remove_owner: bool, facing: int) -> void:
 		for c in world.get_children():
 			if (c is AlucardVorpalBlade or c is AlucardHeavensSword) and c.part.sprite != null and c.part.sprite.texture != null:
 				drawn = true
-	_eq(tag + " made nodes", made > 0 or name in ["bare_knuckles", "alucart_sword", "mist"], true)
+	th.check_eq(tag + " made nodes", made > 0 or name in ["bare_knuckles", "alucart_sword", "mist"], true)
 	if name == "heaven" or name.begins_with("vorpal"):
-		_eq(tag + " sprite drawn", drawn, true)
+		th.check_eq(tag + " sprite drawn", drawn, true)
 	sp.script_b = -1
 	if remove_owner:
 		p.queue_free()
@@ -130,10 +124,9 @@ func _one(name: String, code: int, remove_owner: bool, facing: int) -> void:
 			left = i
 			break
 	if left < 0:
-		fails += 1
 		var ls := []
 		_list(world, ls)
-		print("FAIL ", tag, ": leftovers: ", ls)
+		th.fail(tag, "leftovers: " + str(ls))
 	world.queue_free()
 	await process_frame
 

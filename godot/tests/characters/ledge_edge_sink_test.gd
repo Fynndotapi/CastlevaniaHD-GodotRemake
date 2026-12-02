@@ -4,11 +4,11 @@
 # exactly on the ledge's last column fell past it, then that column read as a ceiling. Checks: falling with an edge column over the ledge lands on it,
 # and from any column next to the ledge the player can still jump.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480          # lower floor top
 const LEDGE_TOP := 448      # ledge rows 28..29, columns 0..19 (last solid px column 319)
 const LEDGE_END := 319
 var p: Player
-var fails := 0
 
 func _init() -> void:
 	var h := StageHit.new()
@@ -41,8 +41,7 @@ func _init() -> void:
 		for i in 120:
 			await physics_frame
 			if p.on_ground and p.land == 0: break
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func _drop_at(x: float, y: float) -> void:
 	p.script_in = Vector3.ZERO
@@ -57,6 +56,4 @@ func _drop_at(x: float, y: float) -> void:
 		if p.land == 0: break
 
 func _check(name: String, got: float, want: float) -> void:
-	var ok: bool = got == want
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name)
+	th.check_eq(name, got, want)

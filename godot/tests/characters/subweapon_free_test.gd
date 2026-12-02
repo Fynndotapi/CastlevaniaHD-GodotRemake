@@ -3,15 +3,10 @@
 # (player + host) is removed mid-flight, at levels 1 and 9; and EnemyAxe A-K1 (knock x unit(region vector)).
 # suite-timeout: 300   (68 real-time cases, about 170 s alone; more under --jobs 3)
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 var CHAR := "jonathan"   # optional last user arg "simon": the same objects through Simon's kit
 const DT := 1.0 / 60.0
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _init() -> void:
 	if not FileAccess.file_exists(ProjectSettings.globalize_path("res://").path_join("../assets/json/soulset_named.json")):
@@ -28,8 +23,7 @@ func _init() -> void:
 		for lvl in [1, 9]:
 			for facing in [1, -1]:
 				await _one(id, lvl, facing)
-	print("subweapon_free_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()
 
 func _axe_knock() -> void:
 	var a := EnemyAxe.new()
@@ -39,14 +33,14 @@ func _axe_knock() -> void:
 	a.position = Vector2(100, 100)
 	HitCheck.mark_attack(a, Vector2(50, 100), 300.0, Vector2(600, 0))   # BS-I-2: the region vector decides the direction, not the contact point
 	a.take_player_hit(10.0, 0, Vector2.ZERO)
-	_eq("A-K1: velocity = knock x unit(region vector)", a.vel.is_equal_approx(Vector2(300, 0)), true)
+	th.check_eq("A-K1: velocity = knock x unit(region vector)", a.vel.is_equal_approx(Vector2(300, 0)), true)
 	var b := EnemyAxe.new()
 	root.add_child(b)
 	b.set_physics_process(false)
 	b.launch(1, 1)
 	var v0 := b.vel
 	b.take_player_hit(10.0, 0, Vector2.ZERO)
-	_eq("A-K1: no knock value -> reversed", b.vel, -v0)
+	th.check_eq("A-K1: no knock value -> reversed", b.vel, -v0)
 	a.queue_free()
 	b.queue_free()
 
@@ -111,8 +105,7 @@ func _one(id: int, lvl: int, facing: int) -> void:
 			break
 	var tag := "%d L%d f%d" % [id, lvl, facing]
 	if left < 0:
-		fails += 1
-		print("FAIL ", tag, ": leftovers after 15 s: ", world.get_children().map(func(c): return c.get_class() + ":" + str(c.get_script().resource_path.get_file() if c.get_script() else "")))
-	_eq(tag + " made shots", made > 0 or id == BelmontSubweapons.WRECKING_BALL, true)
+		th.fail(str(tag), str(": leftovers after 15 s: ") + str(world.get_children().map(func(c): return c.get_class() + ":" + str(c.get_script().resource_path.get_file() if c.get_script() else ""))))
+	th.check_eq(tag + " made shots", made > 0 or id == BelmontSubweapons.WRECKING_BALL, true)
 	world.queue_free()
 	await process_frame

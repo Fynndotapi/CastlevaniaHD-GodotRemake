@@ -2,8 +2,8 @@
 # Walk start / stop and crouch in / out anims (roadmap M2/23, PLAYER_PHYSICS.md "Anim end -> state change"): states 2 (anim 9) -> 3 (0xc), walk stop 4 (0xd) -> idle,
 # crouch down 7 (0x14) -> 8 (0x15), stand up 9 (0x16) -> idle; through each character's own anim table. Also: exe_state keeps 2 / 3 / 1 / 8 for diffusionFloor.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 var world: Node2D
 
 func _init() -> void:
@@ -13,8 +13,7 @@ func _init() -> void:
 	root.add_child(world)
 	for cid in [CharacterRegistry.SOMA, CharacterRegistry.JONATHAN, CharacterRegistry.FUMA]:
 		await _run(cid)
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 func _make(cid: int) -> Player:
 	var kit := CharacterRegistry.kit(cid)
@@ -79,6 +78,5 @@ func _run(cid: int) -> void:
 		print("  anim ", aid, " ", an, " loop=", sf.get_animation_loop(an), " ", ds)
 	print(d.key, " worst hold=", worst, " ticks, frame changes=", changes, " states=", states, " walk frame secs=", frames)
 	if worst > 12:
-		fails += 1
-		print("FAIL ", d.key, " walk frame held ", worst, " ticks")
+		th.fail(str(d.key), str(" walk frame held ") + str(worst) + str(" ticks"))
 	p.queue_free()

@@ -1,13 +1,10 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/mp_test.gd
 # MP regeneration 1.0/s + equipment (0.2*v, 1/3*v while walking), clamps, Astral Ring, dt clamp 2/59.94 (roadmap M1/14, M1/08).
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 func _check(name: String, got: float, want: float, tol := 0.02) -> void:
-	var ok := absf(got - want) <= tol
-	print(("PASS " if ok else "FAIL ") + name + " got=" + str(got) + " want=" + str(want))
-	if not ok:
-		fails += 1
+	th.check_near(name, got, want, tol)
 
 func _mk() -> Player:
 	var h := StageHit.new()
@@ -57,5 +54,4 @@ func _init() -> void:
 	p.mp = 10.0
 	p._physics_process(0.2)
 	_check("dt clamped to 2/59.94", p.mp - 10.0, 2.0 / 59.94, 0.0005)
-	print("FAILS=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

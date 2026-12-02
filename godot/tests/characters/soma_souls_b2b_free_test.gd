@@ -3,7 +3,7 @@
 # (player + soul host) is removed mid-flight: cast at level 1 facing right and level 9 facing left, the caster leaves after 0.5 s, and nothing may be left in the world after 310 s (the R. Skeleton bone has a 300 s cap).
 # suite-timeout: 600
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 class Stub extends Node2D:
 	var mp := 1.0e9
@@ -45,8 +45,7 @@ func _init() -> void:
 			atk.souls.absorbed[id] = 1 if k == 0 else 9
 			atk.souls.bullet = [id, 0, 0, 0]
 			if not atk.request(0):
-				print("FAIL local ", li, " not accepted")
-				fails += 1
+				th.fail("local", str(li) + str(" not accepted"))
 			casters.append([st, atk])
 	# RB familiars: Gaibon, R. Vampire Bat, R. Raven, R. Ghost (the guardian lives under the player, as in the game)
 	for li in [0x39, 0x3e, 0x40, 0x42]:
@@ -84,7 +83,5 @@ func _init() -> void:
 	# IN-T2: Ice Needle frost crystals have no life in the exe (they stay until the stage is freed), so they are not leftovers
 	var left := world.get_children().filter(func(n): return is_instance_valid(n) and not n.is_queued_for_deletion() and not (n is CharlotteIceNeedle.FrostCrystal))
 	for n in left:
-		fails += 1
-		print("FAIL left in the world after ", snappedf(t, 0.1), " s: ", n, " ", n.get_script().resource_path if n.get_script() != null else "")
-	print("soma_souls_b2b_free_test: ", "OK" if fails == 0 else "%d FAILED" % fails, " (ended after ", snappedf(t, 0.1), " s game time)")
-	quit(fails)
+		th.fail("left in the world after", str(snappedf(t, 0.1)) + str(" s: ") + str(n) + str(" ") + str(n.get_script().resource_path if n.get_script() != null else ""))
+	th.finish()
