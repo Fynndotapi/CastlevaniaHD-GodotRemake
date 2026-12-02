@@ -29,7 +29,7 @@ func setup_copy(i: int, facing: int, point: Callable, at: Vector2, crouching: bo
 	life = BOX_TIME if i == 0 else 0.0
 
 func _ready() -> void:
-	SePlayer.play(0xb4, position)
+	Player.attack_se(self, 0xb4, position)
 	spr = AlucardCastObject.com00_sprite(FRAME, dir, ROWS[index], true)
 	if spr != null:
 		spr.scale = Vector2.ONE * float(SCALES[index])

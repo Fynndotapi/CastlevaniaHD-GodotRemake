@@ -82,7 +82,7 @@ func _physics_process(dt: float) -> void:
 		return
 	if not _cued:
 		_cued = true
-		SePlayer.play_cue(CUE, position)
+		Player.attack_cue(self, CUE, position)
 	if state == 1:
 		age += dt
 		position.x += SPEED * dt * dir

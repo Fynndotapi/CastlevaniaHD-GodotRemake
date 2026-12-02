@@ -29,7 +29,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 
 func _ready() -> void:
 	z_index = DrawOrder.layer_depth(3, 10000.001)   # AL-P5-1: layer 3 depth 10000.001 (0x8292f07c) = DrawOrder.ENEMY, behind the players
-	SePlayer.play(0x70, position)
+	Player.attack_se(self, 0x70, position)
 	part.blend = OpdLoader.BLEND_ADD   # additive (0x8256af58)
 	part.play(self, WeaponArtPart.UB, "ub11", 1, dir, true)
 	part.set_row(0xff)                 # c_ub11 row 255 (cyan -> white ramp; shift_all: row 0 + 255)
@@ -101,7 +101,7 @@ func on_candle(_c: Node2D) -> void:
 func struck() -> void:
 	if dead or ending:
 		return
-	SePlayer.play(END_SE, position)
+	Player.attack_se(self, END_SE, position)
 	ending = true
 	vel_x = 0.0
 	if lens != null:

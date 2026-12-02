@@ -56,7 +56,7 @@ func step(dt: float) -> void:
 	se_t += dt
 	if se_t >= SE_EVERY:
 		se_t = 0.0
-		SePlayer.play(0x6c, position)
+		Player.attack_se(self, 0x6c, position)
 	_track()             # vt+0x14 0x82546768
 	emit_t += dt
 	if emit_t >= EMIT:

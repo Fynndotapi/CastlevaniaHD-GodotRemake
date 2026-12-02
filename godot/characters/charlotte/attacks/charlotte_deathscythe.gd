@@ -75,7 +75,7 @@ func _ready() -> void:
 	_show(part_spin, APPEAR_T)
 	part_spin.spr.flip_h = flipped
 	part_spin.spr.visible = false
-	SePlayer.play(SE_APPEAR, position)
+	Player.attack_se(self, SE_APPEAR, position)
 
 func _make_scythe() -> void:
 	var a := randf_range(-SPREAD, SPREAD)
@@ -95,7 +95,7 @@ func on_hit(_e: Node2D) -> void:
 		return
 	state = 4
 	harmful = false
-	SePlayer.play(SE_BREAK, position)
+	Player.attack_se(self, SE_BREAK, position)
 	if get_parent() != null:
 		HitSpark.spawn(get_parent(), position, 0x100)
 
@@ -172,7 +172,7 @@ func struck_by_player(striker: Node) -> bool:
 		return false
 	state = 4
 	harmful = false
-	SePlayer.play(SE_BREAK, position)
+	Player.attack_se(self, SE_BREAK, position)
 	if get_parent() != null:
 		HitSpark.spawn(get_parent(), position, 0x100)
 	return true

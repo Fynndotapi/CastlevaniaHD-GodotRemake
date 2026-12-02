@@ -24,7 +24,7 @@ func _ready() -> void:
 	super._ready()
 	if not _se_done:
 		_se_done = true
-		SePlayer.play(SE_FIRE, position)
+		Player.attack_se(self, SE_FIRE, position)
 
 func _end() -> void:
 	if state == 0:

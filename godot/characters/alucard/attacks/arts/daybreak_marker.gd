@@ -19,7 +19,7 @@ func setup_marker(at: Vector2, side: int, point: Callable) -> void:
 	z_index = DrawOrder.EFFECT
 
 func _ready() -> void:
-	SePlayer.play(0x7d, position)
+	Player.attack_se(self, 0x7d, position)
 
 func _update(dt: float) -> void:
 	if _made < 3 and age >= _next:

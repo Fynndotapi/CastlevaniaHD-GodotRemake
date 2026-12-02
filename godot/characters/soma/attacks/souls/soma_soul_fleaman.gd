@@ -75,7 +75,7 @@ func step(dt: float) -> void:
 		burn_frames += 1
 		alpha -= 4.0
 		if burn_frames % 5 == 0:
-			SePlayer.play(0xab, position)   # SE_EN_FIRE_OUT
+			Player.attack_se(self, 0xab, position)   # SE_EN_FIRE_OUT
 		if spr:
 			spr.modulate.a = maxf(alpha, 0.0) / 255.0
 		if alpha <= 0.0:
@@ -86,7 +86,7 @@ func step(dt: float) -> void:
 	if airborne and vel.x != 0.0 and ShellMover.wall(stage_hit, is_solid, position + Vector2(signf(vel.x) * 5.0, 0)):   # right-wall probe at (x + 5 unit(v).x, y) while airborne
 		vel.x = -vel.x
 	elif not airborne and vel.y >= 0.0:
-		SePlayer.play(0x9a, position)
+		Player.attack_se(self, 0x9a, position)
 		hop_t = 0.0
 		if rng.randi_range(0, 0x150) < 0xc0:
 			vel.y = rng.randf_range(-5.0, 5.0) - 70.0

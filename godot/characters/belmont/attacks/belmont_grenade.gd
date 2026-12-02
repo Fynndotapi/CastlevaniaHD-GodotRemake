@@ -49,7 +49,7 @@ func _explode() -> void:
 	vel = Vector2.ZERO
 	rotation = 0.0
 	blasts = 0
-	SePlayer.play(0x1a, position)   # SE_SW_GRENADE
+	Player.attack_se(self, 0x1a, position)   # SE_SW_GRENADE
 	spr.visible = false
 	_blast_fx()
 

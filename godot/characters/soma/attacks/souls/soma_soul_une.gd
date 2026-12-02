@@ -80,7 +80,7 @@ func step(dt: float) -> void:
 				vel = Vector2.ZERO
 				state = 1
 				anim_t = 0.0
-				SePlayer.play(0x99, position)
+				Player.attack_se(self, 0x99, position)
 		1:
 			anim_t += dt * 60.0
 			_show(0, anim_t)
@@ -114,7 +114,7 @@ func _on_solid() -> void:
 # End (state 3, 0x82552240): hit off, SE 0x38, one p_com00 object anim 0 at (x, y - 6), removed.
 func _end() -> void:
 	harmful = false
-	SePlayer.play(0x38, position)
+	Player.attack_se(self, 0x38, position)
 	var par := get_parent()
 	if par != null:
 		FxSprite.spawn(par, 0, position + Vector2(0, -6))

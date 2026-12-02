@@ -29,7 +29,7 @@ func _ready() -> void:
 	super._ready()
 	if not _se_done:
 		_se_done = true
-		SePlayer.play(SE, position)
+		Player.attack_se(self, SE, position)
 
 func _orient() -> void:
 	var n := vel.normalized() if vel.length_squared() > 0.0 else Vector2(dir, 0)

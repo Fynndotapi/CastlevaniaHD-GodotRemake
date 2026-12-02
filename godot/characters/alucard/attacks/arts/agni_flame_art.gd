@@ -20,7 +20,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 		angles.append(float(i) * TAU / 6.0)
 
 func _ready() -> void:
-	SePlayer.play(0x36, position)
+	Player.attack_se(self, 0x36, position)
 	z_index = DrawOrder.layer_depth(5, 25000.001)   # AL-P5-2: layer 5 depth 25000.001 (0x8292e448) = DrawOrder.FRONT
 	for i in 6:
 		var pt := WeaponArtPart.new()

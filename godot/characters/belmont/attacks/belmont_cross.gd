@@ -72,7 +72,7 @@ func _update(dt: float) -> void:
 		sound_t += dt
 		if sound_t > 0.2:
 			sound_t = 0.0
-			SePlayer.play(0x13, position)   # SE_SW_CROSS
+			Player.attack_se(self, 0x13, position)   # SE_SW_CROSS
 	ghost_t += dt
 	if state < FADING and ghost_t > GHOST_EVERY:   # CR-G1: an afterimage every 0.04 s while out / turning / back
 		ghost_t = 0.0
@@ -104,7 +104,7 @@ func _on_solid() -> void:
 	vel = Vector2(-80.0 if vel.x > 0.0 else 80.0, -120.0)
 	state = FADING
 	state_t = 0.0
-	SePlayer.play(0x32, position)
+	Player.attack_se(self, 0x32, position)
 
 ## Does the segment a -> b touch rect r (CR-C1: centre segment against the thrower's body box)?
 static func _segment_hits(a: Vector2, b_: Vector2, r: Rect2) -> bool:

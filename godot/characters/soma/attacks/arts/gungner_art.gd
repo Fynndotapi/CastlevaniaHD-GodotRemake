@@ -74,12 +74,12 @@ func _update(dt: float) -> void:
 	part.advance(dt)
 	if not _se1 and age >= LAST_SE_1:
 		_se1 = true
-		SePlayer.play(0x1e, position)
+		Player.attack_se(self, 0x1e, position)
 	if age >= THRUST:
 		part.set_visible(false)
 		if not _se2:
 			_se2 = true
-			SePlayer.play(0xcf, position)
+			Player.attack_se(self, 0xcf, position)
 		beam_on = true
 		_cache_tex()
 		var o := _beam_origin()

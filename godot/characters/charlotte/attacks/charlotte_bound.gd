@@ -160,7 +160,7 @@ func absorbs(shot: Node) -> bool:
 	if key in recent:
 		return true
 	if save != null and save.count(id) >= SaveData.cap(id):   # 0x823ca1e8 (item cap by kind; Godot SaveData.cap)
-		SePlayer.play(SE_FULL, player.position)
+		Player.attack_se(self, SE_FULL, player.position)
 		return true
 	learn(id)
 	absorbed.append(id)
@@ -172,7 +172,7 @@ func absorbs(shot: Node) -> bool:
 	recent.push_front(key)
 	if recent.size() > RECENT_MAX:
 		recent.pop_back()
-	SePlayer.play(SE_LEARN, player.position)
+	Player.attack_se(self, SE_LEARN, player.position)
 	return true
 
 ## 0x823c70a8 (BS-E2, read 2026-11-21): contact = c1 + (c2 - c1) x s1 / (s1 + s2), c = box centre, s = half diagonal of each region (symmetric in the pair).

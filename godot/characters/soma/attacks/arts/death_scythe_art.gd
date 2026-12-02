@@ -25,7 +25,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 	rot0 = dir * PI / 4.0
 
 func _ready() -> void:
-	SePlayer.play(0x144, position)
+	Player.attack_se(self, 0x144, position)
 	a.play(self, WeaponArtPart.WP, "wp67", 0, dir)
 	b.play(self, WeaponArtPart.WP, "wp67", 1, dir)
 	var tint := Color8(0x99, 0x99, 0xff, 0xff)

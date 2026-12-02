@@ -15,7 +15,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2, p_item := 0) -
 	_acc = EVERY   # the first child on the first update
 
 func _ready() -> void:
-	SePlayer.play(0x3b, position)
+	Player.attack_se(self, 0x3b, position)
 
 func _update(dt: float) -> void:
 	_follow()

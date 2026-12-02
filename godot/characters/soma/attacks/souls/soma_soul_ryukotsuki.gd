@@ -32,7 +32,7 @@ func _init_soul() -> void:
 		parts.append(Vector2(-10.0 * dir, 0))
 
 func _placed() -> void:
-	SePlayer.play(SE_ARM, position)
+	Player.attack_se(self, SE_ARM, position)
 
 func _ready() -> void:
 	super._ready()

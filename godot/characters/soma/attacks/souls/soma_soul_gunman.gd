@@ -96,7 +96,7 @@ func step(dt: float) -> void:
 			state = 1
 			if pre_hit != null:
 				launch_room = pre_hit.room_px(position)   # shell first update 0x82482128
-			SePlayer.play(SE_SHOT, position)
+			Player.attack_se(self, SE_SHOT, position)
 		1:
 			clock += dt
 			if clock >= WAIT:

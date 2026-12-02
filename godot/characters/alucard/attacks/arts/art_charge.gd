@@ -41,7 +41,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2, p_kind: int, s
 
 func _ready() -> void:
 	if kind == INDRA:
-		SePlayer.play(0x81, position)
+		Player.attack_se(self, 0x81, position)
 
 func _update(dt: float) -> void:
 	_follow()

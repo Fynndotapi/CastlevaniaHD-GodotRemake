@@ -154,7 +154,7 @@ func _attack(dt: float) -> void:
 			cooldown_t = 0.0
 			box_on = true
 			trail_make(0.3, 1.5, 0.02)   # SO-G6: anim trail made with anim 0, scale0 1.5 (the oldest ghosts draw at 1.5 x)
-			SePlayer.play(SE, position)
+			Player.attack_se(self, SE, position)
 			sub = 1
 			sub_t = 0.0
 		1:

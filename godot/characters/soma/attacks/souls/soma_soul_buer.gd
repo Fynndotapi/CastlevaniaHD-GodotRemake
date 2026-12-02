@@ -54,7 +54,7 @@ func _ready() -> void:
 		if s != null:
 			add_child(s)
 		sprites.append(s)
-	SePlayer.play(SE_START, position)
+	Player.attack_se(self, SE_START, position)
 
 func release() -> void:
 	released = true

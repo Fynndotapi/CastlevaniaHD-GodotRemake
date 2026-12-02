@@ -104,7 +104,7 @@ var _splash_pending := false
 
 ## Helper 0x8252a3e0(0): SE 0x12, 5..7 splash particles (HW-P1) and one flame at the bottle.
 func _splash(at: Vector2) -> void:
-	SePlayer.play(0x12, at)   # SE_SW_HOLYWATER
+	Player.attack_se(self, 0x12, at)   # SE_SW_HOLYWATER
 	for i in randi_range(3, 5) + 2:
 		BelmontHolyWaterSplash.spawn(get_parent(), at)
 	_light(at)

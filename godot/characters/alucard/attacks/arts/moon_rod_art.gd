@@ -82,7 +82,7 @@ func _step_moon(m: Dictionary, dt: float) -> void:
 		1:
 			if m.first:
 				m.first = false
-				SePlayer.play(0x1e, m.pos)
+				Player.attack_se(self, 0x1e, m.pos)
 			m.vel += m.acc * dt
 			m.pos += m.vel * dt
 			m.scale = m.t
@@ -96,7 +96,7 @@ func _step_moon(m: Dictionary, dt: float) -> void:
 			var k := clampf(m.t * 2.0, 0.0, 1.0)
 			m.ang += f * ((1.0 - k) * TAU + k * SPIN_HI) * dt
 			if m.t >= 0.5:
-				SePlayer.play(7, m.pos)
+				Player.attack_se(self, 7, m.pos)
 				m.acc = (launch - m.pos).normalized() * 500.0
 				m.state = 3
 				m.t = 0.0
@@ -166,7 +166,7 @@ func _end_moon(m: Dictionary) -> void:
 		var a := randf_range(0.0, PI / 2.0) + float(i / 3) * PI / 2.0
 		var sp := randf_range(100.0, 200.0)
 		_sparkle(m.pos, 0x23 + randi() % 3, Vector2(cos(a + PI / 2.0) * sp, cos(a) * sp))
-	SePlayer.play(0x31, m.pos)
+	Player.attack_se(self, 0x31, m.pos)
 
 ## +0x90 / +0x94 (`0x8256e9d8` / `0x8256e9f8`): a guard region or an enemy body touched by a crescent's box ends that crescent (states 1..3, hit on).
 func contacts(atk: Object) -> void:

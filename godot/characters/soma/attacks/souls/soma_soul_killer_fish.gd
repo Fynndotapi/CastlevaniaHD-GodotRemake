@@ -88,7 +88,7 @@ func _update(dt: float) -> void:
 					box_on = false
 					end_t = 0.0
 				else:
-					SePlayer.play(SE_RUN, position)
+					Player.attack_se(self, SE_RUN, position)
 					state = 2
 					if rank > 7:
 						trail_make(0.3, 1.0, 0.02)   # SO-G6: anim trail of part 0
@@ -122,7 +122,7 @@ func _update(dt: float) -> void:
 					var jit := Vector2(randf_range(-4, 4), randf_range(-4, 4))
 					if get_parent() != null:
 						SomaDllShot.puff(get_parent(), position + jit, 1)
-					SePlayer.play(SE_PUFF, position)
+					Player.attack_se(self, SE_PUFF, position)
 			trail_move()
 			if end_t >= END_T:
 				remove()

@@ -74,7 +74,7 @@ func _add_mat(spr: Sprite2D, shift := false) -> ShaderMaterial:
 func _ready() -> void:
 	shot = make_part(SPR, 1)
 	_add_mat(shot.spr)
-	SePlayer.play(SE_LAUNCH, position)
+	Player.attack_se(self, SE_LAUNCH, position)
 
 func hit_rects() -> Array:
 	if dead or not harmful:
@@ -156,7 +156,7 @@ func _make_spikes() -> void:
 		gs.z_index = count + 1
 		spikes.append({"th": th, "d": d, "s": 0.1, "shown": 0.1, "r": 1.2 if randi_range(0, 1) == 0 else 1.4, "frame": fr, "spr": spr,
 			"mat": m, "glint": gl, "fade": 0.0, "v": 16.0, "vdir": 0.5, "first": true})
-		SePlayer.play(SE_SPIKE, position)
+		Player.attack_se(self, SE_SPIKE, position)
 
 func _dust(at: Vector2, vel_: Vector2) -> void:
 	if get_parent() == null:
@@ -233,7 +233,7 @@ func step(dt: float) -> void:
 func _shatter() -> void:
 	state = 3
 	harmful = false
-	SePlayer.play(SE_BREAK, position)
+	Player.attack_se(self, SE_BREAK, position)
 	for sp in spikes:
 		sp.spr.visible = false
 		sp.glint.spr.visible = false

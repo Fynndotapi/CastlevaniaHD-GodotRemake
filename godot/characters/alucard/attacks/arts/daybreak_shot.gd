@@ -80,7 +80,7 @@ func _arrow(dt: float) -> void:
 	match state:
 		0:
 			if st <= dt:
-				SePlayer.play(0x57, position)
+				Player.attack_se(self, 0x57, position)
 			vel.y += 100.0 * dt
 			ang = -dir * atan2(vel.y, absf(vel.x))
 			probe = vel.normalized() * 0.1
@@ -109,7 +109,7 @@ func _fade_in_place() -> void:
 
 ## Tile / guard end of the arrow and the spell (0x8255cde0 / 0x8255f200): SE 0xa9, bounce back at -0.2 v, hit off, fall + spin + fade.
 func _bounce() -> void:
-	SePlayer.play(0xa9, position)
+	Player.attack_se(self, 0xa9, position)
 	vel = -vel * 0.2
 	hit_on = false
 	state = 1 if kind == ARROW else 2
@@ -136,7 +136,7 @@ func _spell(dt: float) -> void:
 	match state:
 		0:
 			if st <= dt:
-				SePlayer.play(0xcc, position)
+				Player.attack_se(self, 0xcc, position)
 			_find_target()
 			ang -= 4.0 * PI * dir * dt
 			if st >= 1.0:
@@ -178,7 +178,7 @@ func _fire(dt: float) -> void:
 	match state:
 		0:
 			if st <= dt:
-				SePlayer.play(0x161, position)
+				Player.attack_se(self, 0x161, position)
 			part.advance(dt)
 			if st >= 0.59:
 				part.play(self, X1DR, "boss_x1dr00", 7, -dir, true)
@@ -216,7 +216,7 @@ func launch() -> void:
 func _fire_end() -> void:
 	if state == 3:
 		return
-	SePlayer.play(0xa9, position)
+	Player.attack_se(self, 0xa9, position)
 	vel = Vector2.ZERO
 	hit_on = false
 	state = 3

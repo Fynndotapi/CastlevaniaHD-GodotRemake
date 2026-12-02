@@ -14,7 +14,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 	life = PHASE0
 
 func _ready() -> void:
-	SePlayer.play(0x7b, position)
+	Player.attack_se(self, 0x7b, position)
 	for i in 3:
 		var pt := WeaponArtPart.new()
 		pt.blend = OpdLoader.BLEND_ADD   # additive on all three parts (WA-AL20b)

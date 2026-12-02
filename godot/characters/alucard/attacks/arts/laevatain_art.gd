@@ -15,7 +15,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2, spawner: Calla
 	life = 1.0
 
 func _ready() -> void:
-	SePlayer.play(0x35, position)
+	Player.attack_se(self, 0x35, position)
 
 func _update(dt: float) -> void:
 	_follow()

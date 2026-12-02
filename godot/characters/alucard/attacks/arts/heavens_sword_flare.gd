@@ -59,7 +59,7 @@ func _scan() -> void:
 			xp += 16.0
 
 func _ready() -> void:
-	SePlayer.play(7, position)
+	Player.attack_se(self, 7, position)
 
 func _update(_dt: float) -> void:
 	k = clampf(2.5 * age, 0.0, 1.0)

@@ -68,7 +68,7 @@ func live_count() -> int:
 
 func _stroke(c: Vector2) -> void:
 	strokes += 1
-	SePlayer.play(SE_STROKE, c)
+	Player.attack_se(self, SE_STROKE, c)
 	var dir := (last - c).normalized()
 	for i in rng.randi_range(1, 2):
 		_droplet(dir)
@@ -144,7 +144,7 @@ func _contact(r: Rect2) -> bool:
 
 func _shrink_start(b: Dictionary) -> void:
 	b.state = 1
-	SePlayer.play(SE_POP, last)
+	Player.attack_se(self, SE_POP, last)
 
 ## BR-B3 (route 2, enemy shots query mask 3): a breakable enemy shot (take_player_hit + hurt_rect) over a live blob is struck by the blob power (its own re-hit gate)
 ## and the blob pops; at most one blob pops per frame (the pop of step() counts).

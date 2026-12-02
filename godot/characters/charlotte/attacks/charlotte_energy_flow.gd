@@ -57,7 +57,7 @@ func _ready() -> void:
 		_show(p, 0.0)
 		p.spr.rotation = randf_range(0.0, TAU)
 		parts.append(p)
-	SePlayer.play(SE, position)
+	Player.attack_se(self, SE, position)
 
 func hit_rects() -> Array:
 	if dead or state == 2:

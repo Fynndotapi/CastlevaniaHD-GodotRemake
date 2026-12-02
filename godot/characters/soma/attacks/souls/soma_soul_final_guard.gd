@@ -77,7 +77,7 @@ func step(dt: float) -> void:
 		ripples += 1
 		ripple_t = 0.0
 		cooldown = COOLDOWN
-		SePlayer.play(SE_RIPPLE, position)
+		Player.attack_se(self, SE_RIPPLE, position)
 	if ring_index() != _drawn_bright or dir != _drawn_dir:   # the strips only change with the lit ring / the facing
 		queue_redraw()
 

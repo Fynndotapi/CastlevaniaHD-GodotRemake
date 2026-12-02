@@ -217,7 +217,7 @@ static func voice(variant, pos = null, who = null) -> void:
 	var c: String = variant if variant is String else voice_cue(int(variant), who)
 	play_cue(c, pos)
 	if c != "" and who is Node and who.has_signal("sound_made"):   # a Player (the class name would make player.gd and this file depend on each other)
-		who.emit_signal("sound_made", c)
+		who.emit_signal("sound_made", c, Vector2.ZERO)
 
 ## CharacterDef.key of a def (test stubs may pass a Dictionary).
 static func _key(d) -> String:

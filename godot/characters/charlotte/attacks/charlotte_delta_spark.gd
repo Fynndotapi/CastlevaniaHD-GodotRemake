@@ -87,14 +87,14 @@ func step(dt: float) -> void:
 				vel = heading * SPEED
 				for p in parts:
 					p.spr.visible = true
-				SePlayer.play(SE_LAUNCH, position)
+				Player.attack_se(self, SE_LAUNCH, position)
 		1:
 			if t >= FLY:
 				scale_v = SCALE
 				vel = Vector2.ZERO
 				state = 2
 				t = 0.0
-				SePlayer.play(SE_STOP, position)
+				Player.attack_se(self, SE_STOP, position)
 			else:
 				t += dt
 				vel += heading * -DECEL * dt

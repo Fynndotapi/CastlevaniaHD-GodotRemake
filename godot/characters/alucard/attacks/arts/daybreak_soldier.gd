@@ -145,7 +145,7 @@ func _archer() -> void:
 		_spawn(o)
 	elif not _armed and c < _last_clock:
 		if shots < 2:
-			SePlayer.play(0x5a, position)
+			Player.attack_se(self, 0x5a, position)
 			_armed = true
 		else:
 			_end()

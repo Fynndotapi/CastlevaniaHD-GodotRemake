@@ -29,7 +29,7 @@ func _start() -> void:
 	set_frame("uy02", 7 if b == 8 else 6)
 	var a := angle_of(index)
 	vel = Vector2(cos(a) * dir, sin(a)) * SPEED
-	SePlayer.play(0xb4, position)   # SE_PL_ATK_KNIFE
+	Player.attack_se(self, 0xb4, position)   # SE_PL_ATK_KNIFE
 	if index == 0:
 		for i in range(1, count_for(level)):
 			var s := BelmontShuriken.new()
@@ -59,7 +59,7 @@ func _on_tile(_t: int) -> void:
 	if not stuck:
 		stuck = true
 		vel = Vector2.ZERO
-		SePlayer.play(0x32, position)
+		Player.attack_se(self, 0x32, position)
 
 ## +0x90 = +0x94 (0x8253cb48): sticks without further hits.
 func _on_solid() -> void:

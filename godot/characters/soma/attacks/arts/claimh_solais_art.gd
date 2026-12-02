@@ -24,7 +24,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 	ang = dir * PI / 2.0
 
 func _ready() -> void:
-	SePlayer.play(0x79, position)
+	Player.attack_se(self, 0x79, position)
 	if part.play_frame(self, WeaponArtPart.WP, "wp02", 0, dir):
 		part.trail_on(self, 0.2, 1.0, 0.05)
 	_apply()

@@ -29,7 +29,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 	free_with_owner = true
 
 func _ready() -> void:
-	SePlayer.play(3, position)
+	Player.attack_se(self, 3, position)
 	body.use_pivot = true
 	sword.use_pivot = true
 	if body.play(self, WeaponArtPart.PL, "aru_00", 0x12, dir, true):
@@ -60,7 +60,7 @@ func _update(dt: float) -> void:
 		1:
 			if _se_hits < 2 and phase_t >= (0.07 if _se_hits == 0 else 0.215):
 				_se_hits += 1
-				SePlayer.play(0x1d, position)
+				Player.attack_se(self, 0x1d, position)
 			sword.advance(dt)
 			if phase_t >= PHASE1:
 				phase = 2

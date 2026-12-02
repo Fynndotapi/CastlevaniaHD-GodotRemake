@@ -251,7 +251,7 @@ func step(dt: float) -> void:
 			width = 0.0
 			charge_t = 0.0
 			state = 1
-			SePlayer.play_cue("SE_BS_GEGOS_VACUUM", position)
+			Player.attack_cue(self, "SE_BS_GEGOS_VACUUM", position)
 		1:
 			width = minf(width + dt, width_max)
 			charge_t += dt
@@ -260,7 +260,7 @@ func step(dt: float) -> void:
 		2:
 			state = 3
 			fired_at = age
-			SePlayer.play_cue("SE_BS_GEGOS_NORMALBEAM", position)
+			Player.attack_cue(self, "SE_BS_GEGOS_NORMALBEAM", position)
 		3:
 			width += dt
 			if width > width_max:

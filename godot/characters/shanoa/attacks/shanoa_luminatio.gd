@@ -64,7 +64,7 @@ func _physics_process(delta: float) -> void:
 	var dt := minf(delta, Player.DT_MAX)
 	match state:
 		0:
-			SePlayer.play(7, position)
+			Player.attack_se(self, 7, position)
 			centre = position
 			state = 1
 			t = 0.0
@@ -75,14 +75,14 @@ func _physics_process(delta: float) -> void:
 				disc_r = DISC
 				set_anim(part, 1, true)
 				state = 2
-				SePlayer.play(0xac, position)
+				Player.attack_se(self, 0xac, position)
 		2:
 			a += SPIN * dt
 			radius = clampf(a / PI, 0.0, 1.0) * ORBIT_R
 			if a >= PI:
 				radius = ORBIT_R
 				state = 3
-				SePlayer.play(0xac, position)
+				Player.attack_se(self, 0xac, position)
 		3:
 			a += SPIN * dt
 			if a > TAU:

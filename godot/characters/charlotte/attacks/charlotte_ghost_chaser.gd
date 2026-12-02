@@ -66,7 +66,7 @@ func _init_path() -> void:
 	if started:
 		return
 	started = true
-	SePlayer.play(SE_START, position)
+	Player.attack_se(self, SE_START, position)
 	var k2 := Vector2(start.x + 60.0 * dir, start.y - 120.0)
 	var hy := _ceiling_y(k2.x, start.y)
 	if hy != INF and hy > start.y - 120.0:

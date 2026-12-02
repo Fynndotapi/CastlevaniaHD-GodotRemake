@@ -44,7 +44,7 @@ func _update(dt: float) -> void:
 		sound_t += dt
 		if sound_t > 0.2:
 			sound_t = 0.0
-			SePlayer.play(0x18, position)   # SE_SW_BOOMERANG
+			Player.attack_se(self, 0x18, position)   # SE_SW_BOOMERANG
 	match state:
 		FIRST:
 			if speed * cos(a) < 0.0:
@@ -85,7 +85,7 @@ func _on_solid() -> void:
 	vel = Vector2(-80.0 if vel.x > 0.0 else 80.0, vel.y * -0.7)
 	state = FALLING
 	harmful = false
-	SePlayer.play(0x32, position)
+	Player.attack_se(self, 0x32, position)
 
 var spin_sign := 1.0
 var ribbon: EdgeRibbon = null

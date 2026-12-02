@@ -307,7 +307,7 @@ func _flight(dt: float) -> bool:
 			p.air_jump_used = true
 			vy = LAUNCH_VY
 			grav = Player.GRAVITY
-			SePlayer.play(1, p.position)
+			Player.attack_se(self, 1, p.position)
 		elif _held(&"down", script_down):
 			phase = Phase.NONE
 			p.vel = Vector2.ZERO

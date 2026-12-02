@@ -274,7 +274,7 @@ func _flame_step(dt: float) -> void:
 	_place_flames()
 	if ticks >= FLAME_SOUND_AT and not _flame_sound:
 		_flame_sound = true
-		SePlayer.play(0x70, position + Vector2(0.0, -35.0))
+		Player.attack_se(self, 0x70, position + Vector2(0.0, -35.0))
 	if ticks >= FLAME_FADE_AT:
 		fade_t += dt
 		for k in 2:
@@ -325,7 +325,7 @@ func _ice_step(dt: float) -> void:
 				t = 0.0
 				visible = true
 				position = _ring_pos()
-				SePlayer.play(0x45, position)
+				Player.attack_se(self, 0x45, position)
 		2:
 			t += dt
 			scl = minf(scl + ICE_GROW * dt, 1.0)
@@ -341,7 +341,7 @@ func _ice_step(dt: float) -> void:
 				t = 0.0
 				speed = 0.0
 				if index == 0:
-					SePlayer.play(0x3e, position)
+					Player.attack_se(self, 0x3e, position)
 		4:
 			speed = minf(speed + ICE_ACCEL * dt, ICE_SPEED_MAX)
 			vel = _ice_dir() * speed
@@ -426,7 +426,7 @@ func _bolt_step(dt: float) -> void:
 		if room_of.is_valid():
 			room0 = room_of.call(position)   # +0x38c
 		if index == 0:
-			SePlayer.play(0x7f, position)
+			Player.attack_se(self, 0x7f, position)
 		_spawn_chain()   # HL-C1: once, on the launch frame
 		state = 2
 		t = 0.0

@@ -64,7 +64,7 @@ func _update(dt: float) -> void:
 	sound_t += dt
 	if sound_t > SOUND_EVERY:
 		sound_t = 0.0
-		SePlayer.play(0x19, position)   # SE_SW_MORNINGSTAR
+		Player.attack_se(self, 0x19, position)   # SE_SW_MORNINGSTAR
 	_place_links()
 
 func _place_links() -> void:

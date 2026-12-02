@@ -24,7 +24,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2) -> void:
 	spin = dir * SPIN
 
 func _ready() -> void:
-	SePlayer.play(0x13, position)
+	Player.attack_se(self, 0x13, position)
 	part.play_frame(self, WeaponArtPart.AR, "arsw0c", 0x39, dir)   # WA-AL15b: static frame 0x39, no anim steps
 	part.trail_on(self, 0.2, 0.9, 0.05)
 
@@ -43,7 +43,7 @@ func _drop() -> void:
 func _contact_end() -> void:
 	box_on = false
 	part.trail_stop()
-	SePlayer.play(0x30, position)
+	Player.attack_se(self, 0x30, position)
 	phase_t = 0.0
 	phase = 3
 

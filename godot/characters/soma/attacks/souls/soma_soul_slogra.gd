@@ -35,7 +35,7 @@ func _ready() -> void:
 		trail_make(0.3, 1.0, 0.02)   # SO-G6: frame trail of the fixed p_ub05 frame 0x1d
 	if not _se_done:
 		_se_done = true
-		SePlayer.play(SE, position)
+		Player.attack_se(self, SE, position)
 
 func _orient() -> void:   # 0x84c11fa8
 	var n := vel.normalized() if vel.length_squared() > 0.0 else Vector2(dir, 0)

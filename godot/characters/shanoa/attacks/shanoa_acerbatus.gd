@@ -80,7 +80,7 @@ func _physics_process(delta: float) -> void:
 	var dt := minf(delta, Player.DT_MAX)
 	if not _se:
 		_se = true
-		SePlayer.play(0x162, position)
+		Player.attack_se(self, 0x162, position)
 	if state < 3:
 		life += dt
 		if life > LIFE_CAP and not ended:

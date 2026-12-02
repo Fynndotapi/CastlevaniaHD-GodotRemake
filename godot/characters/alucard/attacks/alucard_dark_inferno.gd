@@ -67,7 +67,7 @@ func _ready() -> void:
 		_place()
 	for i in SLOTS:
 		slot_t.append(randf_range(0.1, 1.0))
-	SePlayer.play(0x161, position)
+	Player.attack_se(self, 0x161, position)
 
 func _place() -> void:
 	if spr.sprite_frames == null or not spr.sprite_frames.has_animation(spr.animation):

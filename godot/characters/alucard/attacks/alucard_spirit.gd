@@ -47,7 +47,7 @@ func _ready() -> void:
 	z_index = DrawOrder.PLAYER + 1
 	call_deferred("_start_ripple")   # AL-R1: the start ripple at the cast point (stays there while the spirit flies off)
 	if not silent:
-		SePlayer.play(0x183, position)   # Start 0x82547a70: SE_PL_SOUL
+		Player.attack_se(self, 0x183, position)   # Start 0x82547a70: SE_PL_SOUL
 	if ResourceLoader.exists(SPRITE + "/object.json") or FileAccess.file_exists(SPRITE + "/object.json"):
 		spr.sprite_frames = OpdLoader.load_object(SPRITE)
 		spr.material = OpdLoader.make_material(SPRITE)

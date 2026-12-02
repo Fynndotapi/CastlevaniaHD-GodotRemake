@@ -23,7 +23,7 @@ var fade := false
 
 func _ready() -> void:
 	if se >= 0:
-		SePlayer.play(se, position)
+		Player.attack_se(self, se, position)
 	if additive:
 		part.blend = OpdLoader.BLEND_ADD
 	part.use_pivot = pivoted

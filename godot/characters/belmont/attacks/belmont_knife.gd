@@ -79,7 +79,7 @@ func _start() -> void:
 		rotation = angle * float(dir)   # KU-R1: the blade points along its flight (sign INFERRED)
 	else:
 		set_frame("uy00", FRAME)
-	SePlayer.play(0xb4, position)   # M-K1: SE_PL_ATK_KNIFE for every knife / kunai (init 0x8252b578)
+	Player.attack_se(self, 0xb4, position)   # M-K1: SE_PL_ATK_KNIFE for every knife / kunai (init 0x8252b578)
 	if not kunai:   # K-T1: the Knife only (the Kunai doc lists no trail)
 		add_trail(0.5, 0.2, Color8(0x80, 0, 0, 0xB0), Color8(0x80, 0, 0, 0), DrawOrder.WEAPON - 1)
 	var d := Vector2(cos(angle) * dir, sin(angle))
@@ -107,7 +107,7 @@ func _update(dt: float) -> void:
 func _on_tile(_t: int) -> void:
 	if not bouncing:
 		_bounce(tile_kick)
-		SePlayer.play(0x32, position)   # SE_HIT_T_AVOID
+		Player.attack_se(self, 0x32, position)   # SE_HIT_T_AVOID
 
 ## Slot +0x90: a solid object bounces it back slower.
 func _on_solid() -> void:

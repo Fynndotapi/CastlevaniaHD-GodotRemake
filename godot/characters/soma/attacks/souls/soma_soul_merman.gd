@@ -51,7 +51,7 @@ func step(dt: float) -> void:
 	if timer < 0.0:
 		timer = interval
 		if shot_cue >= 0:
-			SePlayer.play(shot_cue, position)
+			Player.attack_se(self, shot_cue, position)
 		_droplet()
 		var s := SoulWater.new()
 		s.stage_hit = stage_hit

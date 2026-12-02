@@ -63,7 +63,7 @@ func _ready() -> void:
 	_build_lens()
 	if get_parent() != null:
 		StartRing.spawn(get_parent(), position, z_index + 1)
-	SePlayer.play(SE_LAUNCH, position)
+	Player.attack_se(self, SE_LAUNCH, position)
 
 ## FS-G1: the 0x4c-byte glow object 0x821eb500 around part 0's sprite: optcam, amount 1, power 0.2 at the launch, normal blend, anim 0, scale 0 at the start.
 func _build_lens() -> void:
@@ -117,7 +117,7 @@ func _end() -> void:
 	if lens != null:
 		lens.queue_free()
 		lens = null
-	SePlayer.play(SE_END, position)
+	Player.attack_se(self, SE_END, position)
 	end_bursts(get_parent(), position)
 
 ## FS-E1: two burst emitters 0x824cbed8 (5 grey smoke puffs in a disc of radius 15) and 0x824cc010 (5 additive fire sparks, radius 10), 0.3 s each, layer 5.

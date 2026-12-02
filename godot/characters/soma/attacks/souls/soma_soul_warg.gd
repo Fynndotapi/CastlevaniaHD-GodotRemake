@@ -29,7 +29,7 @@ func _ready() -> void:
 	super._ready()
 	if not _se_done:
 		_se_done = true
-		SePlayer.play(SE, position)
+		Player.attack_se(self, SE, position)
 
 func _on_solid() -> void:   # guard region: state 0 -> hit off, state 1
 	if state == 0:

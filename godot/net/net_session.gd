@@ -202,10 +202,10 @@ func _water_msg(from: int, m: Array) -> void:
 
 # ---- Player sounds (M5/34, INFERRED: the exe's online sound rule is unread): the owner's console plays its cues itself (Player.se / SePlayer.voice) and sends
 # SOUND [slot, cue name] (reliable, event rate only; a client's goes through the host, which relays it); every other console plays the cue at that player's
-# copy through SePlayer (same distance / camera curve). The owner never plays a received cue, so nothing is heard twice. Per-attack shot cues are not covered.
-func _sound_send(cue: String) -> void:
+# copy through SePlayer (same distance / camera curve). The owner never plays a received cue, so nothing is heard twice. Attack objects use Player.attack_se (offset from the player in the message); looping cues stay owner-only.
+func _sound_send(cue: String, off: Vector2) -> void:
 	if net != null and local_slot >= 0:
-		net.send(0 if is_host() else 1, [SOUND, local_slot, cue])
+		net.send(0 if is_host() else 1, [SOUND, local_slot, cue, off.x, off.y])
 
 func _sound_msg(from: int, m: Array) -> void:
 	if is_host():
@@ -216,7 +216,7 @@ func _sound_msg(from: int, m: Array) -> void:
 	if slot == local_slot or slot < 0 or slot >= players.size():
 		return
 	var cp: Player = players[slot]
-	SePlayer.play_cue(str(m[2]), cp.position)
+	SePlayer.play_cue(str(m[2]), cp.position + (Vector2(float(m[3]), float(m[4])) if m.size() > 4 else Vector2.ZERO))
 
 # ---- Survival PvP (stage/pvp_target.gd, stage/pvp.gd; SURVIVAL.md "Player vs player damage"). The attacker's console finds its attack on a remote copy and sends
 # PVP_HIT [attacker slot, victim slot, power, flags, attacker x] (a client's goes through the host); the victim's console judges it (Pvp.victim_hit) and answers with

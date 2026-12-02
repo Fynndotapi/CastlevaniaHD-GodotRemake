@@ -51,7 +51,7 @@ func setup_art(facing: int, point: Callable, cast_point: Vector2, p_variant: int
 		spots.append({"spot": Vector2.ZERO, "a": 0, "b": 0, "stable": 0})
 
 func _ready() -> void:
-	SePlayer.play(0x31, position)
+	Player.attack_se(self, 0x31, position)
 	part.play_frame(self, WeaponArtPart.AR, "arsw08", 101, dir)
 	if part.pivot != null:
 		part.pivot.position = Vector2(PART_OFS.x * dir, PART_OFS.y)

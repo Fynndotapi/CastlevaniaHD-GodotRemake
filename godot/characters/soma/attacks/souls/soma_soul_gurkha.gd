@@ -92,7 +92,7 @@ func step(dt: float) -> void:
 			se_t += dt
 			if se_t >= SE_EVERY:
 				se_t -= SE_EVERY
-				SePlayer.play(SE, position)
+				Player.attack_se(self, SE, position)
 			if vel != Vector2.ZERO and _blocked(position + vel.normalized() * PROBE):
 				_stop(position + vel.normalized() * PROBE)
 			elif state == 0:

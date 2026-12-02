@@ -37,7 +37,7 @@ func _ready() -> void:
 	super._ready()
 	if not _se_done:
 		_se_done = true
-		SePlayer.play(SE_SPAWN, position)
+		Player.attack_se(self, SE_SPAWN, position)
 
 func _end() -> void:   # 0x83b91f58
 	if state != 0:
@@ -62,9 +62,9 @@ func _update(dt: float) -> void:
 				state = 2
 			elif ce or le or ri:
 				_end()
-				SePlayer.play(SE_BOUNCE, position)
+				Player.attack_se(self, SE_BOUNCE, position)
 			elif fl and vel.y > 0.0:
-				SePlayer.play(SE_BOUNCE, position)
+				Player.attack_se(self, SE_BOUNCE, position)
 				if not bounced:
 					bounced = true
 					vel = Vector2(V_BOUNCE.x * dir, V_BOUNCE.y)

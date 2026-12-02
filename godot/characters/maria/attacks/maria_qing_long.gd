@@ -35,7 +35,7 @@ func _update(dt: float) -> void:
 		snd_t += dt
 		if snd_t > 0.2:
 			snd_t = 0.0
-			SePlayer.play(SOUND, position)
+			Player.attack_se(self, SOUND, position)
 	life += dt
 	if life > LIFETIME and state < 2:
 		state = 2

@@ -7,7 +7,7 @@ const LIFE := 5.0
 
 func _start() -> void:
 	set_anim("uy01", 0)
-	SePlayer.play(0xab, position)   # SE_EN_FIRE_OUT
+	Player.attack_se(self, 0xab, position)   # SE_EN_FIRE_OUT
 
 func _update(dt: float) -> void:
 	_anim_step(dt, false)

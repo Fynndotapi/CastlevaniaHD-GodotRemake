@@ -171,7 +171,7 @@ func _skill_update(dt: float) -> bool:
 		if not (pressed and can_start()):
 			return false
 		player.spend_mp(cost)
-		SePlayer.play(SE_CHANGE, player.position)
+		Player.attack_se(self, SE_CHANGE, player.position)
 		phase = Phase.IN
 		t = 0.0
 		vel = Vector2.ZERO

@@ -138,7 +138,7 @@ func _physics_process(delta: float) -> void:
 	if not started:   # state 0
 		started = true
 		if variant == 1:
-			SePlayer.play(0x162, position)   # SE_BS_DRA_FIRE
+			Player.attack_se(self, 0x162, position)   # SE_BS_DRA_FIRE
 		if room_of.is_valid():
 			room0 = room_of.call(position)
 		return

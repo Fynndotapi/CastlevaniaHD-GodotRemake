@@ -136,7 +136,7 @@ func step(dt: float) -> void:
 				rot = base_angle
 				scale_v = scale_max
 				alpha = 255.0
-				SePlayer.play(CUE_LAUNCH, position)
+				Player.attack_se(self, CUE_LAUNCH, position)
 				state = 2
 				_start_trail()
 			else:
@@ -148,13 +148,13 @@ func step(dt: float) -> void:
 				cue_t += dt
 				if cue_t > CUE_SPIN_EVERY:
 					cue_t = 0.0
-					SePlayer.play(CUE_SPIN, position)
+					Player.attack_se(self, CUE_SPIN, position)
 			if follow.is_valid():
 				position = follow.call() + Vector2(OFFSET.x * dir, OFFSET.y)
 		3:
 			if ended_sub == 0:
 				t = 0.0
-				SePlayer.play(CUE_END, position)
+				Player.attack_se(self, CUE_END, position)
 				ended_sub = 1
 				_stop_trail()   # 0x822329c8: the trail object is deleted
 			else:

@@ -66,7 +66,7 @@ func _update(dt: float) -> void:
 	snd_t += dt
 	if snd_t > 0.2 and state < 3:
 		snd_t = 0.0
-		SePlayer.play(SOUND, position)
+		Player.attack_se(self, SOUND, position)
 	_anim_step(dt, true)
 	if after != null and is_instance_valid(after) and state < 3:
 		after.set_frame_source(spr.texture, spr.position, spr.flip_h, false)

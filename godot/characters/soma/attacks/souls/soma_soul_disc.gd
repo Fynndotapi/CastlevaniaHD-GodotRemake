@@ -100,7 +100,7 @@ func _update(dt: float) -> void:
 	se_timer -= dt
 	if se_timer <= 0.0:
 		se_timer += 0.2
-		SePlayer.play(SE_SPIN, position)
+		Player.attack_se(self, SE_SPIN, position)
 	if phase <= OUT_END:
 		phase += OUT_RATE * dt
 		vel.x = speed * cos(phase) * float(dir)

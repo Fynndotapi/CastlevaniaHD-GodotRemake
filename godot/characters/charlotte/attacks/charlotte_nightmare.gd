@@ -90,7 +90,7 @@ func step(dt: float) -> void:
 		cue_t -= dt
 		if cue_t < 0.0:
 			cue_t = CUE_EVERY
-			SePlayer.play(CUE, position)
+			Player.attack_se(self, CUE, position)
 	match state:
 		0:
 			scale_v += GROW * dt

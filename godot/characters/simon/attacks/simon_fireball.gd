@@ -28,7 +28,7 @@ func setup_fireball(facing: int, dmg: float, at: Vector2, lvl: int) -> void:
 	set_anim(SET, ANIM_FLY)
 
 func _start() -> void:
-	SePlayer.play(0x70, position)   # SI-S1: SE_EN_HONEBASHIRA_KAENDAN at the spawn
+	Player.attack_se(self, 0x70, position)   # SI-S1: SE_EN_HONEBASHIRA_KAENDAN at the spawn
 
 ## SI-D1: placement with the exe's flip instead of the facing (BelmontShot mirrors with the facing).
 func set_frame(name: String, n: int) -> void:
@@ -59,7 +59,7 @@ func _burn() -> void:
 	harmful = false
 	mirror = randi_range(0, 999) < 500
 	set_anim(SET, ANIM_END)
-	SePlayer.play(0x37, position)
+	Player.attack_se(self, 0x37, position)
 
 func _on_enemy(_e: Node2D) -> void:
 	_burn()

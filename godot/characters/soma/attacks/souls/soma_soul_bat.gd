@@ -92,7 +92,7 @@ func _ready() -> void:
 	spr.play(nm)
 	spr.frame_changed.connect(_place_spr)
 	_place_spr()
-	spr.animation_looped.connect(func(): SePlayer.play(SE_ATTACK if state == 3 else SE_FLAP, position))   # 0x82250ad8(0x9e / 0x9f), trigger = the anim object's +0x4a flag (loop end: INFERRED as the enemy bat's flap, FACTS)
+	spr.animation_looped.connect(func(): Player.attack_se(self, SE_ATTACK if state == 3 else SE_FLAP, position))   # 0x82250ad8(0x9e / 0x9f), trigger = the anim object's +0x4a flag (loop end: INFERRED as the enemy bat's flap, FACTS)
 	add_child(spr)
 	dtrail = AfterimageTrail.new()
 	dtrail.setup(spr.sprite_frames, ANIM, spr.material)

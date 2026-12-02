@@ -76,7 +76,7 @@ func _ready() -> void:
 	spr = p.spr
 	spr.rotation = 0.0 if dir > 0 else PI
 	spr.modulate.a = 0.0
-	SePlayer.play(SE_START, position)
+	Player.attack_se(self, SE_START, position)
 
 func _centre() -> Vector2:
 	var c: Vector2 = follow.call() if follow.is_valid() else centre
@@ -120,7 +120,7 @@ func _shatter() -> void:
 	state = 3
 	harmful = false
 	vx = -BOUNCE * dir
-	SePlayer.play(SE_HIT, position)
+	Player.attack_se(self, SE_HIT, position)
 
 func step(dt: float) -> void:
 	if spawner:
@@ -169,7 +169,7 @@ func step(dt: float) -> void:
 				alpha = 255.0
 				spr.modulate = Color(1, 1, 1, 1)
 				spr.scale = Vector2.ONE
-				SePlayer.play(SE_SHOOT, position)
+				Player.attack_se(self, SE_SHOOT, position)
 		2:
 			position.x += vx * dt
 			_trail()

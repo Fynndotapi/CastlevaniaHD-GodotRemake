@@ -57,7 +57,7 @@ func _blade(sub: int, at: Vector2, ang: float) -> Dictionary:
 		"shown": true, "hit": true, "wall": true, "passed": false, "stopped": false, "done": false}
 
 func _ready() -> void:
-	SePlayer.play(0x1d, start)
+	Player.attack_se(self, 0x1d, start)
 	_make_part(blades[0])
 
 func _make_part(b: Dictionary) -> void:
@@ -159,7 +159,7 @@ func _step(b: Dictionary, dt: float) -> void:
 				var pt: WeaponArtPart = b.part
 				if b.shown and pt != null and pt.pivot != null:
 					pt.trail_on(self, 0.2, 1.0, 0.05)
-				SePlayer.play(0x41, b.pos)
+				Player.attack_se(self, 0x41, b.pos)
 				b.state = 6
 				b.t = 0.0
 		6:

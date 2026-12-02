@@ -22,7 +22,7 @@ func setup_light(facing: int, point: Callable, cast_point: Vector2, crouching: b
 	life = LIFE
 
 func _ready() -> void:
-	SePlayer.play(0x81, position)
+	Player.attack_se(self, 0x81, position)
 
 func hit_rects() -> Array:
 	if dead or not _begun:

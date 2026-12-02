@@ -35,7 +35,7 @@ func setup_spark(deg: float) -> void:
 func _start() -> void:
 	if angle < 0.0:
 		set_anim(SET, ANIM_BOMB)
-		SePlayer.play(0xb4, position)
+		Player.attack_se(self, 0xb4, position)
 	else:
 		set_anim(SET, ANIM_SPARK)
 
@@ -81,7 +81,7 @@ func _burst() -> void:
 			add_shot.call(s)
 		elif get_parent() != null:
 			get_parent().add_child.call_deferred(s)
-	SePlayer.play(0x37, position)
+	Player.attack_se(self, 0x37, position)
 	remove()
 
 ## V-OBSERVED (Xenia 2026-10-28), CONFIRMED (+0x44 / +0x48 for the bomb only): the bomb explodes on hitting an enemy or a breakable shot (the sparks pierce).

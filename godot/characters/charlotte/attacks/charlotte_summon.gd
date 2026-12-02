@@ -137,10 +137,10 @@ func _fire() -> void:
 	fired = true
 	var s: CharlotteSummonShot
 	if skeleton:
-		SePlayer.play(SE_SKEL, position)
+		Player.attack_se(self, SE_SKEL, position)
 		s = CharlotteSummonShot.make_bone(dir, power, position + Vector2(0.0, -22.0))
 	else:
-		SePlayer.play(SE_GUN, position)
+		Player.attack_se(self, SE_GUN, position)
 		s = CharlotteSummonShot.make_bullet(dir, power, position + Vector2(10.0 * dir, 0.0))
 	if on_shot.is_valid():
 		on_shot.call(s)

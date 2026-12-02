@@ -1,7 +1,7 @@
 # Soma (and any character through `def`, roadmap M2/05): walk / jump / crouch with pixel-exact collision against StageHit.
 # Units: px and px/s, dt = 1/60. Movement values from dllSoma.dll, see docs/PLAYER_PHYSICS.md.
 class_name Player extends Node2D
-signal sound_made(cue: String)   # a sound this player's console made (NetSession relays it so the other consoles' copies play it, M5/34)
+signal sound_made(cue: String, offset: Vector2)   # offset = where the sound was made relative to the player (shots, spells); a sound this player's console made (NetSession relays it so the other consoles' copies play it, M5/34)
 const DT := 1.0 / 60.0   # nominal physics step
 const DT_MAX := 2.0 / 59.94   # exe main loop 0x82222c08 clamps the measured frame time to this (roadmap M1/08)
 const WALK := 90.0       # px/s
@@ -456,7 +456,33 @@ func se_cue(cue_name: String, pos: Variant = null) -> void:
 	if cue_name == "":
 		return
 	SePlayer.play_cue(cue_name, position if pos == null else pos)
-	sound_made.emit(cue_name)
+	sound_made.emit(cue_name, (pos - position) if pos is Vector2 else Vector2.ZERO)
+
+## Sound of an attack object (shot, spell, effect) of the player this console runs: plays it and announces it like Player.se (M5/34). The object has no owner
+## reference, so the owner is the Player in its own ancestry or else the one under its level that runs here (copies have physics off; their console runs the attacks).
+static func attack_se(n: Node, id: int, pos: Variant = null) -> void:
+	attack_cue(n, SePlayer.cue(id), pos)
+
+static func attack_cue(n: Node, cue_name: String, pos: Variant = null) -> void:
+	var p := _sound_owner(n)
+	if p != null:
+		p.se_cue(cue_name, pos)
+	else:
+		SePlayer.play_cue(cue_name, pos)
+
+static func _sound_owner(n: Node) -> Player:
+	var a := n
+	while a != null:
+		if a is Player:
+			return a
+		a = a.get_parent()
+	a = n.get_parent()
+	while a != null:
+		for c in a.get_children():
+			if c is Player and c.is_physics_processing():
+				return c
+		a = a.get_parent()
+	return null
 
 func _land(vy: float) -> void:   # touch-down: state 0xf Update 0x830ad220 picks the landing state, FUN_830aba10
 	se(0xe)   # SE_PL_LANDING: INFERRED (the DLL only queues landing effect type 1, 0x830ad068; host consumer not found)

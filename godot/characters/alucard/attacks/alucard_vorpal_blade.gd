@@ -22,7 +22,7 @@ func setup_blade(facing: int, point: Callable, cast_point: Vector2, p_variant: i
 	life = LIFE
 
 func _ready() -> void:
-	SePlayer.play(0x1d, position)
+	Player.attack_se(self, 0x1d, position)
 	part.play(self, "arsw01", 0, dir, flip_v)
 	if part.sprite != null:
 		part.sprite.scale = Vector2(1.0, y_start)

@@ -53,7 +53,7 @@ func _physics_process(dt: float) -> void:
 			_emit()
 		if not _sound:
 			_sound = true
-			SePlayer.play(SOUND, position)
+			Player.attack_se(self, SOUND, position)
 		age += dt
 		frames += dt * 60.0
 		if age > LIFETIME:

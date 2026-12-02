@@ -39,7 +39,7 @@ func _update(dt: float) -> void:
 			snd_t += dt
 			if snd_t >= 0.2:
 				snd_t = 0.0
-				SePlayer.play(SOUND, position)
+				Player.attack_se(self, SOUND, position)
 			if stage_hit != null:   # BH-G2: ground probe at the object point itself: 0 -> pounce again, -16 < d -> snap, else the run ends (16 px step / wall)
 				var d := stage_hit.floor_ofs(int(floor(position.x)), int(floor(position.y)))
 				if d == 0:

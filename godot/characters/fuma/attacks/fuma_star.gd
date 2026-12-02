@@ -26,7 +26,7 @@ func setup_fuma(r: int, lvl: int, facing: int, dmg: float, at: Vector2, i: int) 
 func _start() -> void:
 	set_anim(SET, ANIM)
 	if index == 0:
-		SePlayer.play(0xb4, position)   # SE_PL_ATK_KNIFE
+		Player.attack_se(self, 0xb4, position)   # SE_PL_ATK_KNIFE
 
 func _update(dt: float) -> void:
 	_anim_step(dt, true)

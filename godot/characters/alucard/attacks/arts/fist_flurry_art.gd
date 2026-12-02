@@ -35,7 +35,7 @@ func _make_rec() -> void:
 		pt.use_pivot = true   # frame offsets are image-space: the frame pivot (px, py) is the part origin (step 12 render: without it the blade hung 29 px below the feet)
 		pt.play_frame(self, WeaponArtPart.AR, "arsw10", 0x14, dir)   # static frame part (WA-AL23b)
 		r.part = pt
-		SePlayer.play(0x1e, position + Vector2(r.x, r.y))
+		Player.attack_se(self, 0x1e, position + Vector2(r.x, r.y))
 	else:
 		if shared == null:
 			shared = WeaponArtPart.new()
@@ -47,7 +47,7 @@ func _make_rec() -> void:
 		sp.z_index = DrawOrder.WEAPON
 		add_child(sp)
 		r.spr = sp
-		SePlayer.play(0x1d, position)
+		Player.attack_se(self, 0x1d, position)
 	recs.append(r)
 
 func _update(dt: float) -> void:

@@ -109,7 +109,7 @@ func _pop() -> void:
 		return
 	state = 2
 	vel = Vector2.ZERO
-	SePlayer.play(SE_POP, position)
+	Player.attack_se(self, SE_POP, position)
 	part0.spr.queue_free()
 	part0 = make_part(SPR, 2, false)
 	part0.spr.scale = Vector2(scale_v, scale_v)

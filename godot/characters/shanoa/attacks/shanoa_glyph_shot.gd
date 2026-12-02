@@ -286,7 +286,7 @@ func _burst() -> void:   # state 3: hit disabled, speed 0, fade
 	t = 0.0
 	vel = Vector2.ZERO
 	if kind == 1:
-		SePlayer.play(0x43, position)
+		Player.attack_se(self, 0x43, position)
 		for s: Sprite2D in fx:
 			s.visible = false
 		shatter_speed = speed   # GR-S2: frame 1 is drawn only as its six chunks (one per shard), the whole-frame draw is skipped
@@ -340,7 +340,7 @@ func _ignis_step(dt: float) -> void:
 	match state:
 		0:
 			if index == 1:
-				SePlayer.play(0x162, position)   # [0x194] == 1: the middle fireball
+				Player.attack_se(self, 0x162, position)   # [0x194] == 1: the middle fireball
 			state = 1
 			t = 0.0
 		1:
@@ -390,7 +390,7 @@ func _grando_step(dt: float) -> void:
 	_glow_step(dt)
 	match state:
 		0:
-			SePlayer.play(0x45, position)
+			Player.attack_se(self, 0x45, position)
 			state = 1
 			t = 0.0
 		1:
@@ -403,7 +403,7 @@ func _grando_step(dt: float) -> void:
 				spr.visible = false
 				(fx[0] as Sprite2D).visible = true
 				_spawn_tip()
-				SePlayer.play(0x50, position)
+				Player.attack_se(self, 0x50, position)
 		2:
 			t += dt
 			speed = minf(speed + GRANDO_ACCEL * dt * 60.0, GRANDO_V_MAX)
@@ -713,7 +713,7 @@ func _fulgur_step(dt: float) -> void:
 		1:
 			t += dt
 			if t >= FULGUR_WAIT:
-				SePlayer.play(0x81, position)
+				Player.attack_se(self, 0x81, position)
 				_show_anim(orb, "a000")   # FU-O1: the orb at the cast point
 				state = 2
 				t = 0.0
@@ -807,7 +807,7 @@ func _nitesco_step(dt: float) -> void:
 				position.y = base.y
 	match state:
 		0:
-			SePlayer.play(0xcf, position)
+			Player.attack_se(self, 0xcf, position)
 			alpha = 255.0
 			state = 1
 			t = 0.0

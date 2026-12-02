@@ -233,7 +233,7 @@ func heal_blood(amount: float) -> void:   # message 0x112 (0x82460b38): x (1 + B
 		a = ceilf((st * 0.01 + 1.0) * amount)
 	player.hp = minf(player.hp + a, player.max_hp)
 	healed += a
-	SePlayer.play(0x17e, player.position)
+	Player.attack_se(self, 0x17e, player.position)
 
 func _exit_tree() -> void:
 	if BloodEffect.healer == self:

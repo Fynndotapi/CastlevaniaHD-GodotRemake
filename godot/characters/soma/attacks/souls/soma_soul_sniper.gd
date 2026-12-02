@@ -94,7 +94,7 @@ func step(dt: float) -> void:
 			tick += dt * 60.0
 			if tick > TICK_SE and not se_done:
 				se_done = true
-				SePlayer.play(0x5a, position)   # SE_EN_AMALA_BOW
+				Player.attack_se(self, 0x5a, position)   # SE_EN_AMALA_BOW
 			if tick > TICK_FIRE and not fired:
 				fired = true
 				_fire()

@@ -133,7 +133,7 @@ func step(dt: float) -> void:
 	match state:
 		0:
 			# frames 1 and 2: the setup block twice (anim 0 restarted, SE 0x81 each frame)
-			SePlayer.play(SE_START, position)
+			Player.attack_se(self, SE_START, position)
 			se_count += 1
 			for p in parts:
 				p.t = 0.0
@@ -151,7 +151,7 @@ func step(dt: float) -> void:
 			position.x += vx * dt
 			speed = maxf(speed - SPEED / (2.0 * dur) * dt, 0.0)
 			if frames % 10 == 0:
-				SePlayer.play(SE_LOOP, position)
+				Player.attack_se(self, SE_LOOP, position)
 			counter += 1
 			for i in ECHOES:
 				var e: Dictionary = echoes[i]

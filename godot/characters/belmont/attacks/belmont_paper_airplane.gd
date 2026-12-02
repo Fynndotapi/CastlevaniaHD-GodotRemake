@@ -27,7 +27,7 @@ func _start() -> void:
 	else:
 		set_anim("uy04", 3 if b == 8 else (2 if randi_range(-10, 9) >= 1 else 1))
 		animated = true
-	SePlayer.play(0xb4, position)   # SE_PL_ATK_KNIFE
+	Player.attack_se(self, 0xb4, position)   # SE_PL_ATK_KNIFE
 	_steer()
 
 func _steer() -> void:

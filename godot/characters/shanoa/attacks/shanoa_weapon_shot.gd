@@ -193,7 +193,7 @@ func _lapiste(dt: float) -> void:
 		position = (follow.call() as Vector2) + lapiste_offset()   # 0x8253abc0 tracks the owner every tick
 	match state:
 		0:
-			SePlayer.play(LAPISTE_SE, position)
+			Player.attack_se(self, LAPISTE_SE, position)
 			state = 1
 			t = 0.0
 			spr.visible = true
@@ -212,7 +212,7 @@ func _lapiste(dt: float) -> void:
 func _pneuma(dt: float) -> void:
 	match state:
 		0:   # 0x8253852c
-			SePlayer.play(PNEUMA_SE, position)
+			Player.attack_se(self, PNEUMA_SE, position)
 			scale_f = 1.0
 			base_bright = 1.0
 			angle = -0.2 * PI * float(dir)   # PN-A1

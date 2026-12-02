@@ -49,7 +49,7 @@ func setup_art_values(p_hold: float, p_vel: Vector2) -> void:
 func _ready() -> void:
 	if row == 0x20:
 		if se_on:
-			SePlayer.play(0xbf, position)
+			Player.attack_se(self, 0xbf, position)
 		if FileAccess.file_exists(SP06 + "/object.json"):
 			var sf := OpdLoader.load_object(SP06)
 			spr = AnimatedSprite2D.new()
@@ -61,7 +61,7 @@ func _ready() -> void:
 			_play(anim_id)
 	else:
 		if se_on:
-			SePlayer.play(0x38, position)
+			Player.attack_se(self, 0x38, position)
 		_spawn_fx.call_deferred()
 
 func _play(id: int) -> void:

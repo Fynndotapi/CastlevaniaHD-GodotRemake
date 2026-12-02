@@ -86,7 +86,7 @@ func _on_tile(t: int) -> void:
 			vel = -vel
 	vel = vel.normalized() * SPEED
 	probe = vel.normalized() * PROBE
-	SePlayer.play(0x16, position)   # SE_SW_JEWEL
+	Player.attack_se(self, 0x16, position)   # SE_SW_JEWEL
 
 ## Slot +0x90 (0x8253a318): halved, reversed, harmless, gone.
 func _on_solid() -> void:

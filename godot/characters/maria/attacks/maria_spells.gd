@@ -175,7 +175,7 @@ func _push() -> Array:
 		d.setup_doves(facing, doves_damage(), player.position + MariaDoves.ANCHOR)
 		_hooks(d, KEY_DOVES, DOVES_REHIT * TargetRehit.FRAME_S)
 		_add_shot(d, KEY_DOVES, DOVES_REHIT * TargetRehit.FRAME_S)
-		SePlayer.play(attack.weapon_se if attack != null else 66, d.position)
+		Player.attack_se(self, attack.weapon_se if attack != null else 66, d.position)
 		out.append(d)
 		return out
 	var id: int = c.id

@@ -406,7 +406,7 @@ func _enter(k: int) -> void:
 			p.on_ground = false
 	p.vel = Vector2(vx, vy)
 	if int(row["se"]) >= 0:
-		SePlayer.play(int(row["se"]), p.position)
+		Player.attack_se(self, int(row["se"]), p.position)
 	if bool(row.get("trail", true)):
 		_trail_on()
 	elif trail != null:
@@ -461,7 +461,7 @@ func _run(dt: float) -> bool:
 					vx *= LAND_KEEP
 				grav = 0.0
 				_dust(0, 2, 0.03, 0.7)   # touch-down dust {0, 2, 0.03, 0.7, 1}
-				SePlayer.play(p.art_landing_se(), p.position)   # landing SE 0x8337ce10(0): LAND_4 in water, else LAND_1 (floor kind obj+0x2d8)
+				Player.attack_se(self, p.art_landing_se(), p.position)   # landing SE 0x8337ce10(0): LAND_4 in water, else LAND_1 (floor kind obj+0x2d8)
 			elif touched and not p.on_ground:
 				_finish(true)   # floor lost after the touch-down (0x8337bb50): the fall, air jump not spent
 				return false
@@ -514,7 +514,7 @@ func _run(dt: float) -> bool:
 			vx = move_toward(vx, 0.0, decel * dt)
 			done = landed or (t >= anim_s and not p.on_ground and room)
 			if landed:
-				SePlayer.play(p.art_landing_se(), p.position)
+				Player.attack_se(self, p.art_landing_se(), p.position)
 				land_dust = int(row.get("land_dust", 0))
 		"strike":
 			if phase == 0 and t >= float(row["windup"]):   # wind-up over (anim end, INFERRED): the dash
@@ -523,7 +523,7 @@ func _run(dt: float) -> bool:
 				vx = float(row["speed"]) * p.facing
 				p.body_hidden = true   # SS-H1: DLL obj+0x2c = 1 from the dash start (0x831336fc): no draw, no damage
 				if int(row.get("dash_se", -1)) >= 0:
-					SePlayer.play(int(row["dash_se"]), p.position)   # SE 0x20 at the first started update (the dash start)
+					Player.attack_se(self, int(row["dash_se"]), p.position)   # SE 0x20 at the first started update (the dash start)
 			elif phase == 1 and phase_t >= float(row["dash_time"]):
 				phase = 2
 				p.body_hidden = false   # 0x83133548: obj+0x2c = 0 with anim 0xe2

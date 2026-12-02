@@ -277,7 +277,7 @@ func _se(id: int, p: Vector2) -> void:
 	if on_se.is_valid():
 		on_se.call(id, p)
 	else:
-		SePlayer.play(id, p)
+		Player.attack_se(self, id, p)
 
 # SO-B2-9 (a): the swap draw. During the 0.5 s a copy of the puppet sprite travels puppet -> owner (point A) and a copy of Soma's current frame owner -> puppet (point B),
 # both modulate (0xa4, 0xa4, 0xff, 0x80) / 255, scaled along the travel axis so each side grows by w = 32 (0.5 - t) px (|dx| > 2|dy|: width + 2w; |dy| > 2|dx|: height + 2w;

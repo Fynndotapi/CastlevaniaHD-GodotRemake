@@ -49,7 +49,7 @@ var mat := ShaderMaterial.new()
 
 func setup_aura(p: Player) -> void:
 	player = p
-	SePlayer.play(0x17f, p.position)   # Start 0x8251d740: SE_PL_DARKMET
+	Player.attack_se(self, 0x17f, p.position)   # Start 0x8251d740: SE_PL_DARKMET
 	mat.shader = load("res://characters/alucard/attacks/alucard_dark_meta.gdshader")
 	var pm := p.spr.material as ShaderMaterial
 	if pm != null:

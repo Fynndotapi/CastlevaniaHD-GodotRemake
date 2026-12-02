@@ -36,7 +36,7 @@ func _init() -> void:
 	var copy: Player = ld[1].players[0]
 	var echoes := [0]
 	SePlayer.played.clear()
-	copy.sound_made.connect(func(_c): echoes[0] += 1)
+	copy.sound_made.connect(func(_c, _o): echoes[0] += 1)
 	var cue := SePlayer.cue(0)
 	th.check("cue id 0 has a name", cue != "", cue)
 	var base := plays(cue)
@@ -45,6 +45,28 @@ func _init() -> void:
 	th.check("the other console plays it once more (at the copy)", await th.wait_for(func(): return plays(cue) == base + 2, 120))
 	await th.wait_seconds(0.3)
 	th.check("no echo and no third play", plays(cue) == base + 2 and echoes[0] == 0, str(plays(cue) - base))
+	# a shot (a node under the level, no owner reference) plays at the shot and the other console plays it at the copy + the same offset
+	var shot := Node2D.new()
+	own.get_parent().add_child(shot)
+	shot.position = own.position + Vector2(40, 0)
+	var scue := SePlayer.cue(0x1d)
+	var sb := plays(scue)
+	Player.attack_se(shot, 0x1d, shot.position)
+	th.check("the shot cue plays on the owner once at once", plays(scue) == sb + 1)
+	th.check("and once at the other console", await th.wait_for(func(): return plays(scue) == sb + 2, 120))
+	# a spell object inside the player resolves the player through its ancestry
+	var spell := Node2D.new()
+	own.add_child(spell)
+	var spb := plays(scue)
+	Player.attack_se(spell, 0x1d)
+	th.check("a spell cue reaches the other console too", await th.wait_for(func(): return plays(scue) == spb + 2, 120))
+	# a loop stays owner-only (no relay)
+	var lb := plays(scue)
+	var h := SePlayer.play_loop(0x1d, shot.position)
+	await th.wait_seconds(0.3)
+	SePlayer.stop(h)
+	th.check("a looping cue is owner-only", plays(scue) == lb + 1, str(plays(scue) - lb))
+	th.check("no echo from the shots", echoes[0] == 0)
 	# a client's voice goes through the host to the host console's copy
 	var cown: Player = ld[1].players[1]
 	var vcue := SePlayer.voice_cue(7, cown)
