@@ -287,10 +287,6 @@ func _unhandled_input(e: InputEvent) -> void:
 	if a != "" and handle(a, not MenuInput.is_repeat(e)):
 		get_viewport().set_input_as_handled()
 
-# text with glyph scale and tracking (px after each glyph, before scaling); `at` = left end (or centre when `centre`) on the baseline
-func _draw_text(f: Font, at: Vector2, txt: String, col: Color) -> void:
-	MenuList.draw_text(self, f, at, txt, font_size, col, text_scale, tracking)
-
 static func text_width(f: Font, txt: String, px: int, scale_x := 1.0, track := 0.0) -> float:
 	var w := 0.0
 	for k in txt.length():

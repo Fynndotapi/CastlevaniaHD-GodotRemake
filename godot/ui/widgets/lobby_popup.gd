@@ -148,12 +148,6 @@ func _guid_frame(c: CanvasItem, i: int, at: Vector2, rot := 0.0, sc := 1.0) -> v
 	c.draw_texture(tx, _frame_off(i))
 	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-func _text_w(t: String, px: int) -> float:
-	var w := 0.0
-	for line in t.split("\n"):
-		w = maxf(w, MenuList.text_width(font, line, px))
-	return w
-
 var _target: CanvasItem = null
 # text centred in a 1080p box at text scale `sc` on _target; returns the drawn width (1080p)
 func _boxed(t: String, box: Rect2, sc: float) -> float:
