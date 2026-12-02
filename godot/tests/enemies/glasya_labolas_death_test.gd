@@ -3,12 +3,8 @@
 # the enemy is removed only after the 67th; landing dust (4 puffs per burst at x -23 / -6 / 10 / 23) on hop and slide; puff values; nothing
 # stays after the enemy is removed or freed mid-death; rule 9 (pieces and puffs have no hit region).
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const FLOOR := 260.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _make(target: Node2D) -> EnemyGlasyaLabolas:
 	var g := EnemyGlasyaLabolas.new()
@@ -46,26 +42,26 @@ func _init() -> void:
 		ok = ok and p.life >= 0.1 and p.life <= 0.8 and p.scale.x >= 0.1 and p.scale.x <= 0.4 and s1 >= bias + 0.4 - 1e-4 and s1 <= bias + 0.8 + 1e-4
 		ok = ok and is_equal_approx(p.alpha, 128.0 / 255.0) and p.fade_out and p.vel.x == 0.0 and p.vel.y <= 0.0 and p.vel.y >= -32.0 and p.animation == "a033"
 		ok = ok and not p.has_method("take_player_hit") and not p.has_method("hurt_rect")
-	_check("puff: life 0.1..0.8, scale 0.1..0.4 -> bias + 0.4..0.8, alpha 0x80 fading, rise 0..32, anim 0x21, no hit region", ok)
+	th.check("puff: life 0.1..0.8, scale 0.1..0.4 -> bias + 0.4..0.8, alpha 0x80 fading, rise 0..32, anim 0x21, no hit region", ok)
 	for i in 60: await physics_frame
-	_check("puffs free themselves (life <= 0.8 s)", _fx().is_empty(), str(_fx().size()))
+	th.check("puffs free themselves (life <= 0.8 s)", _fx().is_empty(), str(_fx().size()))
 
 	# --- death sequence
 	var g := _make(target)
 	for i in 30: await physics_frame
 	g.receive_hit(9999.0)
-	_check("death state 8", g.state == EnemyGlasyaLabolas.S_DEAD)
+	th.check("death state 8", g.state == EnemyGlasyaLabolas.S_DEAD)
 	for i in 50: await physics_frame
-	_check("first second: death part not shown, body full", (g.death == null or not g.death.visible) and g.spr.modulate == Color.WHITE)
+	th.check("first second: death part not shown, body full", (g.death == null or not g.death.visible) and g.spr.modulate == Color.WHITE)
 	for i in 14: await physics_frame
-	_check("after 1 s: death part shown (67 cells) below the body", g.death != null and g.death.visible and g.death.pieces.size() == 67 and g.death.get_index() < g.spr.get_index())
+	th.check("after 1 s: death part shown (67 cells) below the body", g.death != null and g.death.visible and g.death.pieces.size() == 67 and g.death.get_index() < g.spr.get_index())
 	var m := g.spr.modulate
-	_check("body fades and darkens: colour (a, a, a, a)", m.a < 1.0 and is_equal_approx(m.r, m.a) and is_equal_approx(m.g, m.a) and is_equal_approx(m.b, m.a), str(m))
+	th.check("body fades and darkens: colour (a, a, a, a)", m.a < 1.0 and is_equal_approx(m.r, m.a) and is_equal_approx(m.g, m.a) and is_equal_approx(m.b, m.a), str(m))
 	var frames_to_9 := 0
 	while g.state != EnemyGlasyaLabolas.S_GONE and frames_to_9 < 60:
 		await physics_frame
 		frames_to_9 += 1
-	_check("fade 255 / 960 s, then state 9 (pieces on), body hidden, enemy kept", g.state == EnemyGlasyaLabolas.S_GONE and not g.spr.visible and g.visible and not g.removed and g.death.started, "frames=%d" % frames_to_9)
+	th.check("fade 255 / 960 s, then state 9 (pieces on), body hidden, enemy kept", g.state == EnemyGlasyaLabolas.S_GONE and not g.spr.visible and g.visible and not g.removed and g.death.started, "frames=%d" % frames_to_9)
 	var d: GlasyaDeath = g.death
 	var rest := true
 	for i in 67:
@@ -74,7 +70,7 @@ func _init() -> void:
 		var cy := float(cell[1]) + float(cell[3]) * 0.5
 		var want := Vector2(2.0 * g._pivot_x() - cx if g.facing != g.art_dir else cx, cy)
 		rest = rest and d.c[i].is_equal_approx(want)
-	_check("67 pieces at the frame-21 cell centres (mirrored like the body)", rest)
+	th.check("67 pieces at the frame-21 cell centres (mirrored like the body)", rest)
 	var fx_seen := {}
 	var puffs := 0
 	var fell := false
@@ -89,11 +85,11 @@ func _init() -> void:
 		if is_instance_valid(d) and not g.removed:
 			for i in 67:
 				if d.a[i].y > 1.0: fell = true
-	_check("pieces fall (1 in 4 per frame start)", fell)
-	_check("each piece burns out on the floor with one puff; removed after the 67th", g.removed and not g.visible and puffs == 67, "puffs=%d frames=%d" % [puffs, frames])
-	_check("death node freed with the removal", not is_instance_valid(d) or d.is_queued_for_deletion())
+	th.check("pieces fall (1 in 4 per frame start)", fell)
+	th.check("each piece burns out on the floor with one puff; removed after the 67th", g.removed and not g.visible and puffs == 67, "puffs=%d frames=%d" % [puffs, frames])
+	th.check("death node freed with the removal", not is_instance_valid(d) or d.is_queued_for_deletion())
 	for i in 60: await physics_frame
-	_check("+1 s: no puffs, no death node left", _fx().is_empty() and _deaths(root) == 0, "fx=%d" % _fx().size())
+	th.check("+1 s: no puffs, no death node left", _fx().is_empty() and _deaths(root) == 0, "fx=%d" % _fx().size())
 	g.queue_free()
 
 	# --- enemy freed mid-death (pieces falling)
@@ -105,12 +101,12 @@ func _init() -> void:
 		await physics_frame
 		n += 1
 	for i in 12: await physics_frame
-	_check("mid-death: pieces running", _deaths(root) == 1)
+	th.check("mid-death: pieces running", _deaths(root) == 1)
 	g2.queue_free()
 	await physics_frame
-	_check("mid-death free: death node goes with the enemy", _deaths(root) == 0)
+	th.check("mid-death free: death node goes with the enemy", _deaths(root) == 0)
 	for i in 60: await physics_frame
-	_check("mid-death free: no effect left after 1 s", _fx().is_empty(), str(_fx().size()))
+	th.check("mid-death free: no effect left after 1 s", _fx().is_empty(), str(_fx().size()))
 
 	# --- landing dust: hop (state 4) and slide (state 5)
 	for hop in [true, false]:
@@ -136,12 +132,11 @@ func _init() -> void:
 			done = g3.state == EnemyGlasyaLabolas.S_IDLE and fr > 30
 		var per_burst := bursts.values().all(func(v): return v == 4)
 		var xs_ok := offs.all(func(x): return absi(x - -23) <= 1 or absi(x - -6) <= 1 or absi(x - 10) <= 1 or absi(x - 23) <= 1)
-		_check("%s: landing dust, 4 puffs per burst at x -23 / -6 / 10 / 23" % ("hop" if hop else "slide"), offs.size() >= 4 and per_burst and xs_ok, "puffs=%d bursts=%s offs=%s" % [offs.size(), str(bursts.values()), str(offs.slice(0, 8))])
+		th.check("%s: landing dust, 4 puffs per burst at x -23 / -6 / 10 / 23" % ("hop" if hop else "slide"), offs.size() >= 4 and per_burst and xs_ok, "puffs=%d bursts=%s offs=%s" % [offs.size(), str(bursts.values()), str(offs.slice(0, 8))])
 		g3.queue_free()
 		for i in 60: await physics_frame
-		_check("%s: dust frees itself" % ("hop" if hop else "slide"), _fx().is_empty())
+		th.check("%s: dust frees itself" % ("hop" if hop else "slide"), _fx().is_empty())
 
 	# rule 9: the death part / pieces have no hit region (0x82322f80 registers only the body list +0x108)
-	_check("pieces are not player targets", not GlasyaDeath.new().has_method("take_player_hit"))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("pieces are not player targets", not GlasyaDeath.new().has_method("take_player_hit"))
+	th.finish()

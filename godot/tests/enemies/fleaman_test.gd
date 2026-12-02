@@ -1,11 +1,7 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/fleaman_test.gd   (docs/roadmap/M1/20)
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const FLOOR := 300.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _make(param: int, target: Node2D, y := FLOOR) -> EnemyFleaman:
 	var e := EnemyFleaman.new()
@@ -21,25 +17,25 @@ func _init() -> void:
 	target.position = Vector2(1000, FLOOR)
 	root.add_child(target)
 	var e := _make(0, target)
-	_check("EnemyParam HP 5 ATK 8", e.max_hp == 5.0 and e.atk == 8.0, "%s %s" % [e.max_hp, e.atk])
+	th.check("EnemyParam HP 5 ATK 8", e.max_hp == 5.0 and e.atk == 8.0, "%s %s" % [e.max_hp, e.atk])
 	var top := FLOOR
 	for i in 120:
 		await physics_frame
 		top = minf(top, e.position.y)
-	_check("mode 0 hops in place", e.state == EnemyFleaman.S_HOP and absf(e.position.x - 200.0) < 0.01, "state=%d x=%.1f" % [e.state, e.position.x])
-	_check("hop is vertical table 3..5", e.last_jump >= 3 and e.last_jump <= 5, str(e.last_jump))
-	_check("hop height <= 450^2/3000 = 67.5 px", FLOOR - top <= 68.0 and FLOOR - top > 2.0, str(FLOOR - top))
+	th.check("mode 0 hops in place", e.state == EnemyFleaman.S_HOP and absf(e.position.x - 200.0) < 0.01, "state=%d x=%.1f" % [e.state, e.position.x])
+	th.check("hop is vertical table 3..5", e.last_jump >= 3 and e.last_jump <= 5, str(e.last_jump))
+	th.check("hop height <= 450^2/3000 = 67.5 px", FLOOR - top <= 68.0 and FLOOR - top > 2.0, str(FLOOR - top))
 	var ses: Array = []
 	e.on_se = func(id: int, _p: Vector2) -> void: ses.append(id)
 	target.position = Vector2(350, FLOOR)
 	for i in 120: await physics_frame
-	_check("player in 200 box -> chase", e.state == EnemyFleaman.S_CHASE, "state=%d" % e.state)
+	th.check("player in 200 box -> chase", e.state == EnemyFleaman.S_CHASE, "state=%d" % e.state)
 	var vmax := 0.0
 	for i in 300:
 		await physics_frame
 		vmax = maxf(vmax, e.vel.y)
-	_check("chase landings play SE 0x9a", ses.size() >= 2 and ses.all(func(x): return x == 0x9a), str(ses))
-	_check("fall speed capped at 250", vmax <= 250.0 and vmax > 0.0, str(vmax))
+	th.check("chase landings play SE 0x9a", ses.size() >= 2 and ses.all(func(x): return x == 0x9a), str(ses))
+	th.check("fall speed capped at 250", vmax <= 250.0 and vmax > 0.0, str(vmax))
 	# chase pick (0x8233ed90): vx keeps the table sign; vertical bias only in normal mode
 	var k := _make(0, target)
 	k.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
@@ -55,35 +51,35 @@ func _init() -> void:
 		k.hard = true
 		k._chase_jump()
 		if k.last_jump >= 3 and k.last_jump <= 5: vert_h += 1
-	_check("vx from the table, not along facing", signed_ok)
-	_check("normal mode: more vertical hops (1/3 + 2/3*1/3 = 5/9)", vert_n > 1500 and vert_n < 1850, str(vert_n))
-	_check("hard mode: 1/3 vertical", vert_h > 850 and vert_h < 1150, str(vert_h))
+	th.check("vx from the table, not along facing", signed_ok)
+	th.check("normal mode: more vertical hops (1/3 + 2/3*1/3 = 5/9)", vert_n > 1500 and vert_n < 1850, str(vert_n))
+	th.check("hard mode: 1/3 vertical", vert_h > 850 and vert_h < 1150, str(vert_h))
 	# probe 0x8233f808: room at part 0 + (vx, 0) vs the spawn room (not a 16 px wall / edge test)
 	k.position.x = 300.0
 	k.room_at = func(p: Vector2) -> int: return 0 if p.x < 350.0 else 1
 	k.spawn_room = -999
-	_check("room probe: vx 30 stays in the room, vx 150 leaves it", not k._blocked_ahead(30.0) and k._blocked_ahead(150.0) and not k._blocked_ahead(-150.0), "")
+	th.check("room probe: vx 30 stays in the room, vx 150 leaves it", not k._blocked_ahead(30.0) and k._blocked_ahead(150.0) and not k._blocked_ahead(-150.0), "")
 
 	k.queue_free()
 
 	var c := _make(1, Node2D.new())
 	for i in 60: await physics_frame
-	_check("mode 1 crouches", c.state == EnemyFleaman.S_CROUCH and c.position.y == FLOOR, "state=%d" % c.state)
+	th.check("mode 1 crouches", c.state == EnemyFleaman.S_CROUCH and c.position.y == FLOOR, "state=%d" % c.state)
 	c.receive_hit(1.0)
-	_check("hit wakes it", c.state == EnemyFleaman.S_CHASE, "state=%d" % c.state)
+	th.check("hit wakes it", c.state == EnemyFleaman.S_CHASE, "state=%d" % c.state)
 
 	var d := _make(2, Node2D.new(), FLOOR - 100.0)
 	await physics_frame
 	await physics_frame
 	# state 3 (0x8233eac0) only waits while the point is inside a floor (fleaman_head_probe_test); in the air it starts hopping at once
-	_check("mode 2 in the air: state 2 at once", d.state == EnemyFleaman.S_HOP, "state=%d" % d.state)
+	th.check("mode 2 in the air: state 2 at once", d.state == EnemyFleaman.S_HOP, "state=%d" % d.state)
 	var d_landed := false
 	for i in 120:
 		await physics_frame
 		if d.position.y == FLOOR: d_landed = true
-	_check("mode 2 hops down to the floor", d_landed, "state=%d y=%.1f" % [d.state, d.position.y])
+	th.check("mode 2 hops down to the floor", d_landed, "state=%d y=%.1f" % [d.state, d.position.y])
 	d.kill()
-	_check("death removes", d.removed and not d.visible)
+	th.check("death removes", d.removed and not d.visible)
 	# vt+0xb0 0x8233fc70: 200 px box around part 0 from the player body centre (+0x60), AND the same room id
 	var pl := Player.new()
 	var q := _make(0, pl)
@@ -100,9 +96,8 @@ func _init() -> void:
 	pl.position = Vector2(830, FLOOR)
 	var other_room := q._player_near()
 	pl.position = Vector2(730, FLOOR)
-	_check("notice box from the body centre, same room only", by_centre and not other_room and q._player_near())
+	th.check("notice box from the body centre, same room only", by_centre and not other_room and q._player_near())
 	q.hit = null
 	q.target = null
 	pl.free()
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()

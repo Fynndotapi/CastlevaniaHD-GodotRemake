@@ -4,12 +4,7 @@
 # the room (the logged root stays 39 px off each wall; MARGIN allows the probe sampling), never in a solid point. (A body placed inside a wall
 # with no velocity is not pushed out in the exe either: no wall probes are registered then.)
 extends SceneTree
-var fails := 0
-
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
@@ -25,11 +20,11 @@ func _init() -> void:
 	for e in so.all_enemies():
 		if e is EnemyGergoth:
 			g = e
-	_eq("found Gergoth with walls", [g != null, g != null and not is_nan(g._wall_l)], [true, true])
+	th.check_eq("found Gergoth with walls", [g != null, g != null and not is_nan(g._wall_l)], [true, true])
 	const MARGIN := 19.0   # pushing into a wall the exe stops at the last free column - 20 (right: the (20, 64) probe meets the wall cell first) / wall + 42 (left)
 	var lo := g._wall_l + MARGIN
 	var hi := g._wall_r - MARGIN
-	_eq("walls are the arena room (3088..3536)", [absf(g._wall_l - 3088.0) < 20.0, absf(g._wall_r - 3536.0) < 20.0], [true, true])
+	th.check_eq("walls are the arena room (3088..3536)", [absf(g._wall_l - 3088.0) < 20.0, absf(g._wall_r - 3536.0) < 20.0], [true, true])
 	# long wall-ward velocity in the air and on the floor for 3 s: the root never leaves the room, never in a solid point
 	var worst_out := 0.0
 	var in_solid := 0
@@ -47,8 +42,8 @@ func _init() -> void:
 			worst_out = maxf(worst_out, maxf(lo - g.position.x, g.position.x - hi))
 			if hit.solid(int(g.position.x), int(g.position.y) - 2):
 				in_solid += 1
-	_eq("root stays inside the room under a 900 px/s push", worst_out <= 0.01, true)
-	_eq("root never in a solid point", in_solid, 0)
+	th.check_eq("root stays inside the room under a 900 px/s push", worst_out <= 0.01, true)
+	th.check_eq("root never in a solid point", in_solid, 0)
 	# V 2026-10-27: the jump back (state 17) from every spot, both facings: he must end inside the room, standing on the floor, never stuck in a wall
 	var bad := []
 	for facing_ in [1, -1]:
@@ -68,6 +63,5 @@ func _init() -> void:
 			await physics_frame
 			if absf(g.position.y - 368.0) > 2.0:
 				bad.append("not on the floor: x0=%d f=%d y=%.0f state=%d" % [x0, facing_, g.position.y, g.state])
-	_eq("jump back from every spot ends inside the room on the floor", bad, [])
-	print("gergoth_confine_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check_eq("jump back from every spot ends inside the room on the floor", bad, [])
+	th.finish()

@@ -8,13 +8,9 @@ const CLS := {"zombi": preload("res://enemies/zombie/enemy_zombie.gd"), "sf_bor"
 	"eye": preload("res://enemies/eye/enemy_eye.gd"), "nirus": preload("res://enemies/fleaman/enemy_fleaman.gd"), "fm68": preload("res://enemies/merman/enemy_merman.gd"),
 	"honeb": preload("res://enemies/bone_pillar/enemy_bone_pillar.gd"), "mino_hd": preload("res://enemies/minotaur/enemy_minotaur.gd"),
 	"amala": preload("res://enemies/sniper/enemy_sniper.gd"), "boosk": preload("res://enemies/spittle_bone/enemy_spittle_bone.gd")}
-var fails := 0
+var th := TestHarness.new(self)
 # Classes the exe mirrors about the OPD frame pivot (the object point), not the body box centre: the body box is mirrored about that axis.
 const PIVOT_MIRROR := ["sf_bor", "amala", "axe_am", "ya_skl", "armc02", "fm68", "nirus", "honeb"]
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	var origin := Node2D.new()
@@ -59,7 +55,7 @@ func _init() -> void:
 					var cx1 := e.position.x + p1.x + w * 0.5
 					if absf((cx0 + cx1) * 0.5 - axis) > 0.01 or absf(p0.y - p1.y) > 0.01:
 						bad.append("%s/%d sprite centre %.1f / %.1f axis %.1f" % [an, i, cx0, cx1, axis])
-		_check("%s flip keeps body box and mirrors sprite about it (%d frames)" % [n, frames_seen], bad.is_empty(), str(bad.slice(0, 3)))
+		th.check("%s flip keeps body box and mirrors sprite about it (%d frames)" % [n, frames_seen], bad.is_empty(), str(bad.slice(0, 3)))
 		e.queue_free()
 	# damage number on a damaging hit
 	var z: EnemyBase = CLS["ya_skl"].new()
@@ -70,6 +66,5 @@ func _init() -> void:
 	z.set_physics_process(false)
 	var before := origin.get_child_count()
 	var d := z.receive_hit(5.0)
-	_check("damaging hit spawns a damage number + hit spark", int(d) > 0 and origin.get_child_count() == before + 2, "dmg=%s children %d -> %d" % [d, before, origin.get_child_count()])
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("damaging hit spawns a damage number + hit spark", int(d) > 0 and origin.get_child_count() == before + 2, "dmg=%s children %d -> %d" % [d, before, origin.get_child_count()])
+	th.finish()

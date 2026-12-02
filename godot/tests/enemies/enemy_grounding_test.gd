@@ -3,12 +3,8 @@
 # and a Fleaman may only start a hop (or rest) while standing on solid ground (V playtest: walking/hopping in mid-air, landing above floor).
 extends SceneTree
 const GROUNDED := ["ya_skl", "axe_am", "mino_hd", "honeb", "zombi", "fm68"]
-var fails := 0
+var th := TestHarness.new(self)
 var hit: StageHit
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _grounded(p: Vector2) -> bool:
 	return hit.solid(int(p.x), int(p.y)) or hit.solid(int(p.x), int(p.y) + 1)
@@ -56,9 +52,8 @@ func _init() -> void:
 			bad[n] = bad.get(n, []) + ["box bottom %.0f vs feet %.0f" % [bx.map(func(r): return r.end.y).max(), e.position.y]]
 	for n in GROUNDED:
 		if seen.has(n):
-			_check(n + " on ground (" + str(seen[n]) + ")", not bad.has(n), str(bad.get(n, "")))
-	_check("fleaman never rests in mid-air", flea_rest_bad == 0, str(flea_rest_bad))
-	_check("fleaman never starts a hop in mid-air", flea_air_hops == 0, str(flea_air_hops))
-	_check("fleaman body never inside walls or floors", flea_in_wall == 0, str(flea_in_wall))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+			th.check(n + " on ground (" + str(seen[n]) + ")", not bad.has(n), str(bad.get(n, "")))
+	th.check("fleaman never rests in mid-air", flea_rest_bad == 0, str(flea_rest_bad))
+	th.check("fleaman never starts a hop in mid-air", flea_air_hops == 0, str(flea_air_hops))
+	th.check("fleaman body never inside walls or floors", flea_in_wall == 0, str(flea_in_wall))
+	th.finish()

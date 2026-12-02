@@ -5,12 +5,8 @@
 extends SceneTree
 const WALKERS := ["ya_skl", "axe_am", "mino_hd", "zombi", "nirus"]
 const DROPS := [48, 200, 600]
-var fails := 0
+var th := TestHarness.new(self)
 var hit: StageHit
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	for drop in DROPS:
@@ -64,9 +60,8 @@ func _init() -> void:
 			elif nm == "nirus" or nm == "zombi":   # keep hopping / walking: only the no-pass rule and a surface when at rest
 				if not surf and not (nm == "nirus" and e.airborne): bad.append("%s %s not on a surface" % [nm, e.position])
 			elif not surf and e.vel.y <= 0.0: bad.append("%s %s not on a surface after landing at %.1f" % [nm, e.position, low[e]])   # walkers patrol on afterwards (may walk off a ledge / lose a moving floor and be falling at the end)
-		_check("drop %d px: %d walkers land on the floor surface" % [drop, start.size()], bad.is_empty() and start.size() > 0, str(bad))
+		th.check("drop %d px: %d walkers land on the floor surface" % [drop, start.size()], bad.is_empty() and start.size() > 0, str(bad))
 		so.queue_free()
 		p.queue_free()
 		await physics_frame
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()

@@ -7,12 +7,8 @@
 extends SceneTree
 const DT := 1.0 / 60.0
 const SMOOTH_MAX := 4.5
-var fails := 0
+var th := TestHarness.new(self)
 var g: EnemyGergoth
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
@@ -70,13 +66,12 @@ func _init() -> void:
 			prev_b = b; prev_f = f; prev_f2 = f2; prev_anim = g.jp.anim
 		var travelled := g.position.x - x0
 		print("  %s: %d frames, max body %.2f, max leg %.2f px/frame, travel %.1f px" % [name, frames, maxb, maxf, travelled])
-		_check("%s: body and legs move smoothly (<= %.1f px per frame)" % [name, SMOOTH_MAX], frames > 20 and maxb <= SMOOTH_MAX and maxf <= SMOOTH_MAX)
-		_check("%s: the leg joint stays on the floor line (anchorY above the floor)" % name, feet_ok)
+		th.check("%s: body and legs move smoothly (<= %.1f px per frame)" % [name, SMOOTH_MAX], frames > 20 and maxb <= SMOOTH_MAX and maxf <= SMOOTH_MAX)
+		th.check("%s: the leg joint stays on the floor line (anchorY above the floor)" % name, feet_ok)
 		if name == "walk" or name == "step back":
 			var speed := absf(travelled) / (float(frames) * DT)
-			_check("%s: speed is the anim's root motion + the MEASURED start push (15..60 px/s) in the facing direction" % name, speed > 15.0 and speed < 60.0 and (travelled < 0.0) == (name == "walk"), "%.1f px/s, dx %.1f" % [speed, travelled])
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+			th.check("%s: speed is the anim's root motion + the MEASURED start push (15..60 px/s) in the facing direction" % name, speed > 15.0 and speed < 60.0 and (travelled < 0.0) == (name == "walk"), "%.1f px/s, dx %.1f" % [speed, travelled])
+	th.finish()
 
 func _step() -> void:
 	g._physics_process(DT)

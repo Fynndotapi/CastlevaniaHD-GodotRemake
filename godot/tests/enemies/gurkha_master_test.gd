@@ -1,11 +1,7 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/gurkha_master_test.gd   (docs/enemies/troop.md, roadmap M4/03)
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DIR := "res://assets/enemies/troop"
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _make(target: Node2D, x: float, f: int) -> EnemyGurkhaMaster:
 	var e := EnemyGurkhaMaster.new()
@@ -25,36 +21,36 @@ func _init() -> void:
 	var e := _make(target, 1000, 1)
 	await physics_frame
 	await physics_frame
-	_check("HP from row 31 (38)", e.max_hp >= 38.0, str(e.max_hp))
+	th.check("HP from row 31 (38)", e.max_hp >= 38.0, str(e.max_hp))
 	# 0x82367268: even records one update, odd the next (+0xf40c ^= 1): 11 hurt (type 3) + 2 attack (type 1) over two updates
 	var h0 := e.hurt_boxes().size()
 	var c0 := e.contact_boxes().size()
 	await physics_frame
 	var h1 := e.hurt_boxes().size()
 	var c1 := e.contact_boxes().size()
-	_check("pts8 parity: 6 / 5 hurt, 7 / 6 contact on alternate updates", h0 + h1 == 11 and c0 + c1 == 13 and absi(h0 - h1) == 1,
+	th.check("pts8 parity: 6 / 5 hurt, 7 / 6 contact on alternate updates", h0 + h1 == 11 and c0 + c1 == 13 and absi(h0 - h1) == 1,
 		"%d %d %d %d" % [h0, h1, c0, c1])
 	# Init is a stub, no first-frame drop: the set.dat point is kept (base collision only stands / falls)
-	_check("no spawn drop: set.dat y kept on the floor", absf(e.position.y - 300.0) < 0.01, str(e.position.y))
+	th.check("no spawn drop: set.dat y kept on the floor", absf(e.position.y - 300.0) < 0.01, str(e.position.y))
 	# a state's entry (anim, velocity) runs on its first update (0x82364788 sets the entry flag only)
 	var ent := _make(target, 7000, -1)
 	await physics_frame
 	await physics_frame
 	ent._enter(EnemyGurkhaMaster.S_SLASH)
-	_check("entry waits for the next update", ent.jp.anim == EnemyGurkhaMaster.A_IDLE and ent._entry)
+	th.check("entry waits for the next update", ent.jp.anim == EnemyGurkhaMaster.A_IDLE and ent._entry)
 	await physics_frame
-	_check("entry: anim 2, velocity (facing, 0)", ent.jp.anim == EnemyGurkhaMaster.A_SLASH and ent.vel == Vector2(-1, 0), str(ent.vel))
+	th.check("entry: anim 2, velocity (facing, 0)", ent.jp.anim == EnemyGurkhaMaster.A_SLASH and ent.vel == Vector2(-1, 0), str(ent.vel))
 	# wake: distance from the self point (position + (0, -40), vt+0x6c 0x82364338) to the player's body middle; a hit wakes too (vt+0x84)
 	var wk := _make(target, 9000, -1)
 	await physics_frame
 	target.position = wk.position + Vector2(0, -40.0 - 245.0)   # 245 px above the self point, 285 above the feet
 	for i in 140: await physics_frame
-	_check("wake measured from the self point (245 px above it)", wk.awake)
+	th.check("wake measured from the self point (245 px above it)", wk.awake)
 	target.position = Vector2(2000, 300)
 	var hw := _make(target, 11000, -1)
 	await physics_frame
 	hw._on_hit_alive()
-	_check("a hit wakes him (vt+0x84 sets +0xf3c0)", hw.awake)
+	th.check("a hit wakes him (vt+0x84 sets +0xf3c0)", hw.awake)
 	# anchor switch: an update whose pose anchor differs from the last one takes no root motion (Think, +0xf3bc)
 	var an := _make(target, 13000, -1)
 	await physics_frame
@@ -62,9 +58,9 @@ func _init() -> void:
 	an._anchor_prev = 99
 	an.jp._root_dx = 5.0
 	an._root_move()
-	_check("anchor switch: the root motion of that update is dropped", an.position.x == ax and an.jp._root_dx == 0.0)
+	th.check("anchor switch: the root motion of that update is dropped", an.position.x == ax and an.jp._root_dx == 0.0)
 	for i in 200: await physics_frame
-	_check("far player: idle, not awake", e.state == EnemyGurkhaMaster.S_IDLE and not e.awake)
+	th.check("far player: idle, not awake", e.state == EnemyGurkhaMaster.S_IDLE and not e.awake)
 	# within 250 px but beyond 128 ahead: walks forward (or throws when the path is blocked)
 	target.position = e.position + Vector2(200, 0)
 	var x0 := e.position.x
@@ -73,9 +69,9 @@ func _init() -> void:
 		await physics_frame
 		if e.state == EnemyGurkhaMaster.S_FWD: walked = true
 		target.position = e.position + Vector2(200, 0)
-	_check("awake at 200 px: walks toward the player", e.awake and walked and e.position.x > x0 + 10.0, str(e.position.x - x0))
-	_check("feet on the floor", absf(e.position.y - 300.0) < 0.01, str(e.position.y))
-	_check("walking: velocity (facing, 0)", e.vel == Vector2(1, 0) or e.state != EnemyGurkhaMaster.S_FWD, str(e.vel))
+	th.check("awake at 200 px: walks toward the player", e.awake and walked and e.position.x > x0 + 10.0, str(e.position.x - x0))
+	th.check("feet on the floor", absf(e.position.y - 300.0) < 0.01, str(e.position.y))
+	th.check("walking: velocity (facing, 0)", e.vel == Vector2(1, 0) or e.state != EnemyGurkhaMaster.S_FWD, str(e.vel))
 	# close: every pick appears (slash, both throws, back / forward walk)
 	var seen := {}
 	var max_out := 0.0
@@ -91,12 +87,12 @@ func _init() -> void:
 		if seen.has(EnemyGurkhaMaster.S_SLASH) and seen.has(EnemyGurkhaMaster.S_THROW) and seen.has(EnemyGurkhaMaster.S_THROW_UP) \
 				and seen.has(EnemyGurkhaMaster.S_BACK) and max_out > 0.0 and up_min < 0.0 and not e.hand_away and e.state == EnemyGurkhaMaster.S_IDLE:
 			break
-	_check("close player: slash, both throws, back walk", seen.has(EnemyGurkhaMaster.S_SLASH) and seen.has(EnemyGurkhaMaster.S_THROW)
+	th.check("close player: slash, both throws, back walk", seen.has(EnemyGurkhaMaster.S_SLASH) and seen.has(EnemyGurkhaMaster.S_THROW)
 		and seen.has(EnemyGurkhaMaster.S_THROW_UP) and seen.has(EnemyGurkhaMaster.S_BACK), str(seen.keys()))
-	_check("boomerang hand goes ~125 px out (v0 500, T 1 s)", max_out > 110.0 and max_out < 135.0, str(max_out))
-	_check("upward hand rises ~40 px (v0 300, T 0.533 s)", up_min < -30.0 and up_min > -50.0, str(up_min))
-	_check("hand re-attached after the throws", not e.hand_away and not e.jp.detached.has(EnemyGurkhaMaster.HAND))
-	_check("sounds 0xcb / 0xcc", e.sounds.has(0xcb) and e.sounds.has(0xcc), str(e.sounds.slice(0, 20)))
+	th.check("boomerang hand goes ~125 px out (v0 500, T 1 s)", max_out > 110.0 and max_out < 135.0, str(max_out))
+	th.check("upward hand rises ~40 px (v0 300, T 0.533 s)", up_min < -30.0 and up_min > -50.0, str(up_min))
+	th.check("hand re-attached after the throws", not e.hand_away and not e.jp.detached.has(EnemyGurkhaMaster.HAND))
+	th.check("sounds 0xcb / 0xcc", e.sounds.has(0xcb) and e.sounds.has(0xcc), str(e.sounds.slice(0, 20)))
 	# player behind: turns
 	target.position = e.position + Vector2(-90, 0)
 	var turned := false
@@ -104,7 +100,7 @@ func _init() -> void:
 		await physics_frame
 		target.position = e.position + Vector2(-90, 0)
 		if e.facing == -1: turned = true; break
-	_check("player behind: turns to face", turned)
+	th.check("player behind: turns to face", turned)
 	# wall in the boomerang's path: it bounces back early
 	var w := _make(target, 3000, 1)
 	w.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0 or q.x >= 3060.0
@@ -116,14 +112,14 @@ func _init() -> void:
 		await physics_frame
 		if w.hand_away: w_max = maxf(w_max, w.hand_pos.x - w.hand_start.x)
 		if w.state == EnemyGurkhaMaster.S_IDLE: break
-	_check("wall: hand bounces before 125 px", w_max > 0.0 and w_max < 60.0, str(w_max))
+	th.check("wall: hand bounces before 125 px", w_max > 0.0 and w_max < 60.0, str(w_max))
 	# path probe 0x82366fa8: 64 px ahead, 10 px up must be free, the tile 12 px lower (not 20) must be floor
 	var pr := _make(target, 5000, 1)
 	await physics_frame
 	pr.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0 and q.y < 306.0   # thin floor: the +12 probe (y 302) hits it, +20 (310) would not
-	_check("path probe: floor 12 px below the probe row passes", pr._path_ok(1) and pr._path_ok(-1))
+	th.check("path probe: floor 12 px below the probe row passes", pr._path_ok(1) and pr._path_ok(-1))
 	pr.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0 and q.x < 5064.0   # pit ahead
-	_check("path probe: pit ahead blocks", not pr._path_ok(1) and pr._path_ok(-1))
+	th.check("path probe: pit ahead blocks", not pr._path_ok(1) and pr._path_ok(-1))
 	# spin: field -= spin x facing x dt for the boomerang / dead hand (0x82365880 fnmsubs), += for the hand-up throw (0x823651a8 fmadds);
 	# drawn mirrored when facing right -> the boomerang turns one way for both facings, the hand-up throw the other way
 	var sp := _make(target, 6000, -1)
@@ -138,19 +134,19 @@ func _init() -> void:
 			var a0 := sp.hand_angle
 			sp._fly_hand(0.1, sg)
 			res.append(sp.hand_angle - a0)
-	_check("spin: boomerang +, hand-up - (drawn), both facings", res[0] > 0.09 and res[2] > 0.09 and res[1] < -0.09 and res[3] < -0.09, str(res))
+	th.check("spin: boomerang +, hand-up - (drawn), both facings", res[0] > 0.09 and res[2] > 0.09 and res[1] < -0.09 and res[3] < -0.09, str(res))
 	sp.facing = -1
 	sp.hand_field = TAU - 0.05
 	sp.hand_spin = 1.0
 	var wrapped := sp._fly_hand(0.1, -1.0)
-	_check("boomerang facing left: the field wraps past 2 pi = one turn (SE 0xcb)", wrapped and sp.hand_field < 0.1, str(sp.hand_field))
+	th.check("boomerang facing left: the field wraps past 2 pi = one turn (SE 0xcb)", wrapped and sp.hand_field < 0.1, str(sp.hand_field))
 	# death: anim 6, SE 0x55, pieces fall and fade, removed
 	e.kill()
 	var gone := false
 	for i in 600:
 		await physics_frame
 		if e.removed: gone = true; break
-	_check("death: SE 0x55, pieces land (0xab), removed", gone and e.sounds.has(0x55) and e.sounds.has(0xab), str(e.sounds.slice(-6)))
+	th.check("death: SE 0x55, pieces land (0xab), removed", gone and e.sounds.has(0x55) and e.sounds.has(0xab), str(e.sounds.slice(-6)))
 	# a hand away at death hangs until the body is removed (0x823661e0 needs +0x1d2), then falls, sparks on the floor and fades; no boxes after removal
 	var dh := _make(target, 15000, 1)
 	dh.awake = true
@@ -172,13 +168,12 @@ func _init() -> void:
 			if dh.hand_pos.y > hp0.y: fell = true
 			boxes_after += dh.contact_boxes().size()
 		if dh.removed: break
-	_check("dead hand: hangs while dying, falls after removal, no boxes", hung and fell and boxes_after == 0 and dh.removed,
+	th.check("dead hand: hangs while dying, falls after removal, no boxes", hung and fell and boxes_after == 0 and dh.removed,
 		"%s %s %d %s" % [hung, fell, boxes_after, dh.removed])
 	# effects free themselves: 5 s after the end nothing of theirs is left
 	for i in 300: await physics_frame
 	var left := 0
 	for n in root.get_children():
 		if n is FxSprite or n is HitSpark: left += 1
-	_check("effects free themselves (pieces, smoke, sparks)", left == 0 and dh._pieces.is_empty() and e._pieces.is_empty(), str(left))
-	print("DONE fails=%d" % fails)
-	quit(1 if fails > 0 else 0)
+	th.check("effects free themselves (pieces, smoke, sparks)", left == 0 and dh._pieces.is_empty() and e._pieces.is_empty(), str(left))
+	th.finish()

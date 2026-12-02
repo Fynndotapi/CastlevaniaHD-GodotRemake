@@ -2,11 +2,7 @@
 # Enemies whose first anim is a000 (the SpriteFrames' current animation at setup) got no animation_changed signal, so their first
 # frame kept the sprite at (0, 0): the art hung below the feet until the frame changed (Moldy Corpse idled ~43 px in the floor).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	SePlayer.enabled = false
@@ -22,7 +18,6 @@ func _init() -> void:
 		await physics_frame
 		await physics_frame
 		var o: Vector2 = e.sf.get_meta("offsets")[e.spr.animation][e.spr.frame]
-		_check(pair[1] + ": first frame placed at its OPD offset (feet on the position)", e.spr.position.y == o.y + e.origin_shift.y and e.spr.position != Vector2.ZERO, "%s %s %s" % [e.spr.animation, e.spr.position, o + e.origin_shift])
+		th.check(pair[1] + ": first frame placed at its OPD offset (feet on the position)", e.spr.position.y == o.y + e.origin_shift.y and e.spr.position != Vector2.ZERO, "%s %s %s" % [e.spr.animation, e.spr.position, o + e.origin_shift])
 		e.queue_free()
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

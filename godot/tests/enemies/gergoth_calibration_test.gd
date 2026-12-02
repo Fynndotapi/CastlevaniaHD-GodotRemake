@@ -4,7 +4,7 @@
 # Real stage, time stepped by hand at 60 Hz. Ticks = 60 Hz frames.
 extends SceneTree
 const DT := 1.0 / 60.0
-var fails := 0
+var th := TestHarness.new(self)
 var g: EnemyGergoth
 var p: Player
 
@@ -39,12 +39,8 @@ const SLIDE_B := {"x0": 3351.0, "dir": 1, "vx": -217.56, "land": 3145.5, "crouch
 const JB_LAUNCH := 90.5                 # jump back cue: anim 5 step 3 at +90..91 (speed 1.0)
 const SHATTER2 := {"x0": 3341.0, "dir": 1, "vx": -202.52, "land": 3126.9}   # gergoth2 rows 5761..5903: the first shatter leap aims like the jump back
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
-
 func _near(name: String, v: float, want: float, tol: float) -> void:
-	_check(name, absf(v - want) <= tol, "got %.1f want %.1f +-%.1f" % [v, want, tol])
+	th.check(name, absf(v - want) <= tol, "got %.1f want %.1f +-%.1f" % [v, want, tol])
 
 func _init() -> void:
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
@@ -75,8 +71,7 @@ func _init() -> void:
 	_jump_back_slide()
 	_shatter2_leap()
 	_shatter_fall_death()
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func _step() -> void:
 	g._physics_process(DT)
@@ -116,7 +111,7 @@ func _walks() -> void:
 	p.position.x = 3128.0
 	g.leg_a_broken = false
 	g.leg_b_broken = false
-	_check("walk anim speed is 1.2 once the leggings are broken", _speed_after_break() == 1.2)
+	th.check("walk anim speed is 1.2 once the leggings are broken", _speed_after_break() == 1.2)
 
 func _speed_after_break() -> float:
 	g.leg_a_broken = true
@@ -129,7 +124,7 @@ func _turn_wait() -> void:
 	_put(3300.0, -1, EnemyGergoth.S_TURN)
 	var n := _until_leaves(EnemyGergoth.S_TURN)
 	_near("turn: ticks", float(n), TURN_TICKS, 3.0)
-	_check("turn: facing flipped, then the wait state", g.facing == 1 and g.state == EnemyGergoth.S_IDLE)
+	th.check("turn: facing flipped, then the wait state", g.facing == 1 and g.state == EnemyGergoth.S_IDLE)
 	g.decide_t = EnemyGergoth.DECIDE_MOVE
 	var w := _until_leaves(EnemyGergoth.S_IDLE)
 	_near("wait after the turn: ticks (+0xf3c8 = 1.0 runs down twice as fast)", float(w), WAIT_TICKS, 3.0)
@@ -156,7 +151,7 @@ func _laser() -> void:
 			end_tick = f
 	_near("laser: recoil speed 10 ticks after the shot (px/s backwards)", v10, RECOIL_V10, 6.0)
 	_near("laser: recoil ends (ticks after the shot)", float(end_tick), RECOIL_END_TICK, 2.0)
-	_check("laser: recoil pushes him backwards 10..25 px", g.position.x - x0 > 10.0 and g.position.x - x0 < 25.0, "dx %.1f" % (g.position.x - x0))
+	th.check("laser: recoil pushes him backwards 10..25 px", g.position.x - x0 > 10.0 and g.position.x - x0 < 25.0, "dx %.1f" % (g.position.x - x0))
 	_near("laser: state ends after the 0x30 anim (ticks after the shot)", float(f + 1), LASER_ANIM_END, 4.0)
 	g.angled = false
 
@@ -314,8 +309,8 @@ func _shatter_fall_death() -> void:
 	_near("shatter: first leap lands at the measured x (3496; the arena clamp keeps him inside the right wall)", landed_x, 3496.0, 14.0)
 	_near("shatter: first leap apex height", y0 - apex, LEAP1_APEX, 6.0)
 	_near("shatter: stomp x", stomp_x, STOMP_XS, 12.0)
-	_check("shatter: the stomp leaves a STOMPED floor with two quad colliders, and he stays on them during anim 0x1e", stomped_floors == 1 and quads_n == 2 and hold_dev < 0.5, "floors %d quads %d dev %.2f" % [stomped_floors, quads_n, hold_dev])
-	_check("shatter: his anim-0x1f crack ray turns the stomped floor into a cracked one (quads gone) so he falls", cracked_floors >= 1, str(cracked_floors))
+	th.check("shatter: the stomp leaves a STOMPED floor with two quad colliders, and he stays on them during anim 0x1e", stomped_floors == 1 and quads_n == 2 and hold_dev < 0.5, "floors %d quads %d dev %.2f" % [stomped_floors, quads_n, hold_dev])
+	th.check("shatter: his anim-0x1f crack ray turns the stomped floor into a cracked one (quads gone) so he falls", cracked_floors >= 1, str(cracked_floors))
 	_near("shatter: anim 0x1f start to the landing (ticks)", float(fall_end - fall_start), FALL_TICKS, 12.0)
 	_near("fall speed in state 13 (px/s, position step of the capped mover)", vmax * 60.0, FALL_SPEED, 1.0)
 	# stand (anim 0x17 loop) then head: from the landing
@@ -331,12 +326,12 @@ func _shatter_fall_death() -> void:
 	# death: a kill during the fall (state 13) waits for its end (+0xf3c0, 0x82290f48); the log shows the same after a turn (death starts the tick the turn ends)
 	g.hp = 1.0
 	g.receive_hit(100.0)
-	_check("kill during the fall is deferred (death_pending, still state 13)", g.death_pending and g.state == EnemyGergoth.S_FALL)
+	th.check("kill during the fall is deferred (death_pending, still state 13)", g.death_pending and g.state == EnemyGergoth.S_FALL)
 	var fw := 0
 	while g.state != EnemyGergoth.S_DEATH and fw < 900:
 		_step()
 		fw += 1
-	_check("the deferred death starts when the fall state ends", g.state == EnemyGergoth.S_DEATH, "after %d ticks" % fw)
+	th.check("the deferred death starts when the fall state ends", g.state == EnemyGergoth.S_DEATH, "after %d ticks" % fw)
 	var d := 0
 	while not g.finished and d < 600:
 		_step()
