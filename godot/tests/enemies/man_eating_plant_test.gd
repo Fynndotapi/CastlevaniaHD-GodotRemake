@@ -1,15 +1,11 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/man_eating_plant_test.gd   (docs/enemies/syoku.md, roadmap M4/01)
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	SePlayer.enabled = false
 	var stats := StageObjects._param_stats("syoku")
-	_check("own EnemyParam row (HP 23)", int(stats.get("hp", 0)) == 23, str(stats.get("hp")))
+	th.check("own EnemyParam row (HP 23)", int(stats.get("hp", 0)) == 23, str(stats.get("hp")))
 	var target := Node2D.new()
 	target.position = Vector2(700, 300)
 	root.add_child(target)
@@ -33,9 +29,9 @@ func _init() -> void:
 	json.stats = stats
 	p.setup("res://assets/enemies/fu_he", json, target)
 	for i in 120: await physics_frame
-	_check("player far / behind: waits", p.state == EnemyManEatingPlant.S_WAIT and not p.seen)
+	th.check("player far / behind: waits", p.state == EnemyManEatingPlant.S_WAIT and not p.seen)
 	var y0: float = p.head_off.y
-	_check("head sways above the root", y0 < -30.0 and y0 > -50.0, str(p.head_off))
+	th.check("head sways above the root", y0 < -30.0 and y0 > -50.0, str(p.head_off))
 	target.position = Vector2(550, 300)   # 150 px in front
 	var balls := 0
 	var seeds := 0
@@ -44,35 +40,35 @@ func _init() -> void:
 		balls = counts.ball
 		seeds = counts.seed
 		if seeds >= 6: break
-	_check("sees the player in front", p.seen)
-	_check("three seed balls", balls == 3, str(balls))
-	_check("then two Demonseed casts (3 seeds each)", seeds == 6, str(seeds))
-	_check("Demonseed at head + (dir x 10, 0)", (counts.seed_at as Vector2).is_equal_approx(Vector2(10, 0)), str(counts.seed_at))
-	_check("seed ball damage = ATK", is_equal_approx(counts.ball_atk, p.atk), "%f %f" % [counts.ball_atk, p.atk])
+	th.check("sees the player in front", p.seen)
+	th.check("three seed balls", balls == 3, str(balls))
+	th.check("then two Demonseed casts (3 seeds each)", seeds == 6, str(seeds))
+	th.check("Demonseed at head + (dir x 10, 0)", (counts.seed_at as Vector2).is_equal_approx(Vector2(10, 0)), str(counts.seed_at))
+	th.check("seed ball damage = ATK", is_equal_approx(counts.ball_atk, p.atk), "%f %f" % [counts.ball_atk, p.atk])
 	var q := EnemyManEatingPlant.new()
 	q.position = Vector2(100, 300)
 	q.facing = -1
 	root.add_child(q)
 	q.setup("res://assets/enemies/fu_he", json, target)
 	await physics_frame
-	_check("closed body box: x - 16 dir .. x + 42 dir, y - 90 .. y (facing left mirrored)", q.hurt_boxes()[0] == Rect2(58, 210, 58, 90), str(q.hurt_boxes()))
+	th.check("closed body box: x - 16 dir .. x + 42 dir, y - 90 .. y (facing left mirrored)", q.hurt_boxes()[0] == Rect2(58, 210, 58, 90), str(q.hurt_boxes()))
 	var sr: Rect2 = q._side_rect(EnemyManEatingPlant.SENSOR)
-	_check("sensor: 90 in front, 50 behind, y - 100 .. y + 30", sr == Rect2(10, 200, 140, 130), str(sr))
+	th.check("sensor: 90 in front, 50 behind, y - 100 .. y + 30", sr == Rect2(10, 200, 140, 130), str(sr))
 	q.receive_hit(1.0)
 	await physics_frame
-	_check("a hit wakes it (player behind)", q.seen and q.state == EnemyManEatingPlant.S_BALLS, str(q.state))
+	th.check("a hit wakes it (player behind)", q.seen and q.state == EnemyManEatingPlant.S_BALLS, str(q.state))
 	p.receive_hit(9999.0)
-	_check("death state", p.state == EnemyManEatingPlant.S_DEAD)
+	th.check("death state", p.state == EnemyManEatingPlant.S_DEAD)
 	for i in 200: await physics_frame
-	_check("removed after 3.1 s", p.removed)
-	_check("all ten part effects (head, 8 stem parts, bulb) were spawned", p.fx_done == 10, str(p.fx_done))
+	th.check("removed after 3.1 s", p.removed)
+	th.check("all ten part effects (head, 8 stem parts, bulb) were spawned", p.fx_done == 10, str(p.fx_done))
 	p.queue_free()
 	for i in 240: await physics_frame
 	var left := 0
 	for c in root.get_children():
 		if c is FxBurst or c is FxSprite or c is FxBlob:
 			left += 1
-	_check("the part effects free themselves after the plant is gone", left == 0, str(left))
+	th.check("the part effects free themselves after the plant is gone", left == 0, str(left))
 	# Init 0x8235a178: random start phase sway(frand(0, 3)); render layer 5 (in front of the players)
 	var ph := []
 	for i in 4:
@@ -82,8 +78,8 @@ func _init() -> void:
 		z._ensure_init()
 		ph.append(z.sway)
 		z.queue_free()
-	_check("start sway phase random in [0, 3)", ph.all(func(v): return v >= 0.0 and v < 3.0) and not (ph[0] == ph[1] and ph[1] == ph[2]), str(ph))
-	_check("layer 5: drawn in front of the players", q.z_index == DrawOrder.FRONT, str(q.z_index))
+	th.check("start sway phase random in [0, 3)", ph.all(func(v): return v >= 0.0 and v < 3.0) and not (ph[0] == ph[1] and ph[1] == ph[2]), str(ph))
+	th.check("layer 5: drawn in front of the players", q.z_index == DrawOrder.FRONT, str(q.z_index))
 	# 0x8235d758 / 0x8235d820: target point (body centre), room id at +0xf37c (head + (dir 10, 0)) vs the point
 	var tps := GDScript.new()
 	tps.source_code = "extends Node2D\nfunc target_point() -> Vector2: return position + Vector2(0, -30)\nfunc body_rect() -> Rect2: return Rect2(position + Vector2(-4, -39), Vector2(8, 39))\n"
@@ -102,14 +98,14 @@ func _init() -> void:
 	await physics_frame
 	tn.position = Vector2(3100, 300 + 60)   # feet 60 below (outside +50), body centre 30 below (inside)
 	pts.clear()
-	_check("sees by the target point (feet out, centre in)", r._sees())
-	_check("room ids at the target point and at head + (dir 10, 0)", pts.size() == 2 and pts[0] == tn.position + Vector2(0, -30) and pts[1].is_equal_approx(r.head_world() + Vector2(10, 0)), str(pts))
+	th.check("sees by the target point (feet out, centre in)", r._sees())
+	th.check("room ids at the target point and at head + (dir 10, 0)", pts.size() == 2 and pts[0] == tn.position + Vector2(0, -30) and pts[1].is_equal_approx(r.head_world() + Vector2(10, 0)), str(pts))
 	# 0x8235a538: sensor by the player's body box; the open plant stays open while its boxes touch the body
 	tn.position = Vector2(3000 + 120, 300)   # body x 116..124: outside the sensor (x + 90)
 	r.awake = false
-	_check("body outside the sensor: closed", not r._sensor())
+	th.check("body outside the sensor: closed", not r._sensor())
 	tn.position = Vector2(3000 + 92, 300)   # body x 88..96 touches the sensor edge (x + 90)
-	_check("body box touching the sensor opens it", r._sensor())
+	th.check("body box touching the sensor opens it", r._sensor())
 	# death 0x8235ca58: head shake sin(10 pi t) x pi / 4 for 1.5 s, sway at dt x 7 (then x 2)
 	r.receive_hit(9999.0)
 	var maxr := 0.0
@@ -120,13 +116,12 @@ func _init() -> void:
 	for i in 80:
 		await physics_frame
 		maxr = maxf(maxr, absf(r.head.rotation))
-	_check("death shake amplitude pi / 4", maxr > 0.7 and maxr <= PI / 4.0 + 0.001, str(maxr))
-	_check("death sway at 7 x dt before 1.5 s", ds > 0.15 and ds < 0.3, str(ds))
+	th.check("death shake amplitude pi / 4", maxr > 0.7 and maxr <= PI / 4.0 + 0.001, str(maxr))
+	th.check("death sway at 7 x dt before 1.5 s", ds > 0.15 and ds < 0.3, str(ds))
 	# draw 0x8235ac58 (2026-11-02): parts about their OPD pivots, pulse, death tint / pinch
 	_draw_checks(json, target)
 	r.queue_free()
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func _draw_checks(json, target: Node2D) -> void:
 	var a := EnemyManEatingPlant.new()
@@ -136,18 +131,18 @@ func _draw_checks(json, target: Node2D) -> void:
 	a.setup("res://assets/enemies/fu_he", json, target)
 	a._ensure_init()
 	# bulb frame 0: canvas ox / oy 0, pivot (36, 24): top-left (-36, -24) from its point (0, -28); box (13, 20, 32, 32) -> (-23, -4) + (0, -28)
-	_check("bulb part drawn about its pivot (-36, -24)", a.parts[0].origin == Vector2(-36, -24), str(a.parts[0].origin))
-	_check("stem part about its pivot (-7, -8)", a.parts[1].origin == Vector2(-7, -8), str(a.parts[1].origin))
-	_check("bulb contact box = frame box + (0, -28)", a._part_box(0) == Rect2(500 - 23, 300 - 32, 32, 32), str(a._part_box(0)))
-	_check("stem box = frame 8 box about the pivot", a._part_box(1) == Rect2(a.position + a.stem_off[0] + Vector2(-4, -5), Vector2(10, 10)), str(a._part_box(1)))
+	th.check("bulb part drawn about its pivot (-36, -24)", a.parts[0].origin == Vector2(-36, -24), str(a.parts[0].origin))
+	th.check("stem part about its pivot (-7, -8)", a.parts[1].origin == Vector2(-7, -8), str(a.parts[1].origin))
+	th.check("bulb contact box = frame box + (0, -28)", a._part_box(0) == Rect2(500 - 23, 300 - 32, 32, 32), str(a._part_box(0)))
+	th.check("stem box = frame 8 box about the pivot", a._part_box(1) == Rect2(a.position + a.stem_off[0] + Vector2(-4, -5), Vector2(10, 10)), str(a._part_box(1)))
 	a.facing = -1
-	_check("mirrored bulb box", a._part_box(0) == Rect2(500 + 23 - 32, 300 - 32, 32, 32), str(a._part_box(0)))
+	th.check("mirrored bulb box", a._part_box(0) == Rect2(500 + 23 - 32, 300 - 32, 32, 32), str(a._part_box(0)))
 	a.facing = 1
 	a.awake = true
 	a.parity = 0
-	_check("open: head + parts 0, 2, 4, 6, 8 (even registration)", a.hurt_boxes().size() == 6, str(a.hurt_boxes().size()))
+	th.check("open: head + parts 0, 2, 4, 6, 8 (even registration)", a.hurt_boxes().size() == 6, str(a.hurt_boxes().size()))
 	a.parity = 1
-	_check("open: head + parts 1, 3, 5, 7 (odd registration)", a.hurt_boxes().size() == 5, str(a.hurt_boxes().size()))
+	th.check("open: head + parts 1, 3, 5, 7 (odd registration)", a.hurt_boxes().size() == 5, str(a.hurt_boxes().size()))
 	a.awake = false
 	# bulb pulse f = 2 (1 - sin(clock x 0.2 pi))^2 + 0.5 in [0.5, 2.5]
 	var lo := 9.0
@@ -157,19 +152,19 @@ func _draw_checks(json, target: Node2D) -> void:
 		a._draw_state()
 		lo = minf(lo, a.parts[0].pulse)
 		hi = maxf(hi, a.parts[0].pulse)
-	_check("bulb pulse stays in [0.5, 2.5]", lo >= 0.499 and hi <= 2.501 and hi > 2.4, "%f %f" % [lo, hi])
+	th.check("bulb pulse stays in [0.5, 2.5]", lo >= 0.499 and hi <= 2.501 and hi > 2.4, "%f %f" % [lo, hi])
 	# death draw by time
 	a.state = EnemyManEatingPlant.S_DEAD
 	a.death_t = 0.75
 	a._draw_state()
-	_check("death tint at 0.75 s = (255, 128 + 63, 127)", a.head.tint.is_equal_approx(Color(1.0, 191.0 / 255.0, 127.0 / 255.0)), str(a.head.tint))
+	th.check("death tint at 0.75 s = (255, 128 + 63, 127)", a.head.tint.is_equal_approx(Color(1.0, 191.0 / 255.0, 127.0 / 255.0)), str(a.head.tint))
 	a.death_t = 1.75
 	a._draw_state()
-	_check("head pinches 1.5 .. 2.0 (p = 0.5: A = 0.65, B = 0.35)", a.head.mode == PlantPart.Mode.PINCH_SIDES and absf(a.head.edge_a - 0.65) < 0.001 and absf(a.head.edge_b - 0.35) < 0.001, "%f %f" % [a.head.edge_a, a.head.edge_b])
+	th.check("head pinches 1.5 .. 2.0 (p = 0.5: A = 0.65, B = 0.35)", a.head.mode == PlantPart.Mode.PINCH_SIDES and absf(a.head.edge_a - 0.65) < 0.001 and absf(a.head.edge_b - 0.35) < 0.001, "%f %f" % [a.head.edge_a, a.head.edge_b])
 	a.death_t = 2.25   # k = 2: part 6 pinches, parts 7 / 8 gone, parts 0..5 plain
 	a._draw_state()
-	_check("stem part 8 - int((t - 2) x 10) pinches, those above are gone", a.parts[6].mode == PlantPart.Mode.PINCH_ENDS and not a.parts[7].visible and not a.parts[8].visible and a.parts[5].visible and not a.head.visible)
+	th.check("stem part 8 - int((t - 2) x 10) pinches, those above are gone", a.parts[6].mode == PlantPart.Mode.PINCH_ENDS and not a.parts[7].visible and not a.parts[8].visible and a.parts[5].visible and not a.head.visible)
 	a.death_t = 2.9
 	a._draw_state()
-	_check("2.8 .. 3.1: only the bulb, fading", a.parts[0].mode == PlantPart.Mode.FADE_BULB and not a.parts[1].visible)
+	th.check("2.8 .. 3.1: only the bulb, fading", a.parts[0].mode == PlantPart.Mode.FADE_BULB and not a.parts[1].visible)
 	a.queue_free()

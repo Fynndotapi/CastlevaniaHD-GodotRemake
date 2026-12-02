@@ -1,12 +1,8 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/minotaur_test.gd   (docs/roadmap/M1/42)
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const FLOOR := 300.0
 const DIR := "res://assets/enemies/mino_hd"
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _wait(s: float) -> void:
 	await create_timer(s, true, true).timeout
@@ -24,24 +20,24 @@ func _init() -> void:
 	target.position = Vector2(1000, FLOOR)
 	root.add_child(target)
 	var e := _make(target)
-	_check("EnemyParam HP 30 ATK 12 DEF 1", e.max_hp == 30.0 and e.atk == 12.0 and e.def == 1.0, "%s %s %s" % [e.max_hp, e.atk, e.def])
+	th.check("EnemyParam HP 30 ATK 12 DEF 1", e.max_hp == 30.0 and e.atk == 12.0 and e.def == 1.0, "%s %s %s" % [e.max_hp, e.atk, e.def])
 	await _wait(0.5)
-	_check("falls to the floor, dormant, anim 1", e.state == EnemyMinotaur.S_DORMANT and e.position.y == FLOOR and e.spr.animation == "a001", "state=%d y=%.1f %s" % [e.state, e.position.y, e.spr.animation])
+	th.check("falls to the floor, dormant, anim 1", e.state == EnemyMinotaur.S_DORMANT and e.position.y == FLOOR and e.spr.animation == "a001", "state=%d y=%.1f %s" % [e.state, e.position.y, e.spr.animation])
 	# Init 0x82336fb8: anim 1 starts at (int((x + y) x 0.1) % 12 + 1) x 0.1 s; (200 + 250) -> 1.0 s = 60 ticks, wrapped by the 52-tick loop -> frame 0 at 8/10
 	var a1 := EnemyMinotaur.new()
 	a1.init_pos = Vector2(200, 250)
 	root.add_child(a1)
 	a1.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target)
 	a1._init_state()
-	_check("anim 1 start time from the set.dat point", a1.spr.animation == "a001" and a1.spr.frame == 0 and absf(a1.spr.frame_progress - 0.8) < 0.01, "f=%d p=%.2f" % [a1.spr.frame, a1.spr.frame_progress])
+	th.check("anim 1 start time from the set.dat point", a1.spr.animation == "a001" and a1.spr.frame == 0 and absf(a1.spr.frame_progress - 0.8) < 0.01, "f=%d p=%.2f" % [a1.spr.frame, a1.spr.frame_progress])
 	a1.init_pos = Vector2(207, 250)   # int(45.7) % 12 = 9 -> same 1.0 s; (215, 250) -> int(46.5) = 46 % 12 = 10 -> 1.1 s = 66 ticks -> 14 -> frame 1 at 4/9
 	a1.init_pos = Vector2(215, 250)
 	a1._init_state()
-	_check("anim 1 start time 1.1 s -> frame 1", a1.spr.frame == 1 and absf(a1.spr.frame_progress - 4.0 / 9.0) < 0.01, "f=%d p=%.2f" % [a1.spr.frame, a1.spr.frame_progress])
+	th.check("anim 1 start time 1.1 s -> frame 1", a1.spr.frame == 1 and absf(a1.spr.frame_progress - 4.0 / 9.0) < 0.01, "f=%d p=%.2f" % [a1.spr.frame, a1.spr.frame_progress])
 	a1.queue_free()
-	_check("param has no effect (+0xf406 = 1)", e.param_flag == 1)
+	th.check("param has no effect (+0xf406 = 1)", e.param_flag == 1)
 	e.receive_hit(1.0)
-	_check("hit wakes it -> state 2 anim 0", e.state == EnemyMinotaur.S_WALK and e.spr.animation == "a000", "state=%d" % e.state)
+	th.check("hit wakes it -> state 2 anim 0", e.state == EnemyMinotaur.S_WALK and e.spr.animation == "a000", "state=%d" % e.state)
 
 	# Walk: approaches, stops 100 px short. The target enters the 200 box near the stop point, so the real 1-in-3 attack gate
 	# would sometimes fire (and end between polls). Pin the RNG to a state whose next roll fails the gate, re-applied before
@@ -59,13 +55,13 @@ func _init() -> void:
 	for i in 40:
 		await _wait(0.1)
 		mx = maxf(mx, absf(e.vel.x))
-	_check("walks toward the player", e.position.x > x0 + 20.0, "x=%.1f" % e.position.x)
-	_check("walk speed > base 10 (ramp)", mx > 10.0, "max=%.1f" % mx)
+	th.check("walks toward the player", e.position.x > x0 + 20.0, "x=%.1f" % e.position.x)
+	th.check("walk speed > base 10 (ramp)", mx > 10.0, "max=%.1f" % mx)
 	for i in 300:   # ~25 px/s average walk: 200 -> 600 takes ~16 s
 		await _wait(0.1)
 		if e.state != EnemyMinotaur.S_WALK: break
 		if absf(e.position.x - 600.0) < 1.0 and e.vel.x == 0.0: break
-	_check("stops ~100 px short", e.state == EnemyMinotaur.S_WALK and absf(e.position.x - 600.0) < 12.0, "x=%.1f state=%d" % [e.position.x, e.state])
+	th.check("stops ~100 px short", e.state == EnemyMinotaur.S_WALK and absf(e.position.x - 600.0) < 12.0, "x=%.1f state=%d" % [e.position.x, e.state])
 	physics_frame.disconnect(pin_rng)
 
 	# Leap: forced swing -> leap -> land.
@@ -90,13 +86,13 @@ func _init() -> void:
 		vy_min = minf(vy_min, l.vel.y)
 		top = minf(top, l.position.y)
 		if l.state == EnemyMinotaur.S_WALK: break
-	_check("leap: jump sound at tick 73, swing sound when anim 2 ends (in the air), landing", l.sounds == [0x78, 0x79, 0x76], str(l.sounds))
-	_check("axe box on from the take-off", hit_seen)
-	_check("anim 2 (crouch) first, anim 3 (swing) after it", jump_anim == "a002" and swing_seen, "%s %s" % [jump_anim, swing_seen])
-	_check("leap vy -400 (minus 1 frame gravity)", vy_min <= -380.0 and vy_min > -400.1, str(vy_min))
-	_check("leap rises and lands on floor", top < FLOOR - 50.0 and l.position.y == FLOOR and l.position.x > 300.0, "top=%.1f x=%.1f" % [top, l.position.x])
-	_check("leap afterimage trail (0.4 s, every 0.1 s) + 8 landing puffs (2 per frame x 4)", ghosts >= 3 and l.puff_n == 8 and not l.trail.shown, "ghosts=%d puffs=%d" % [ghosts, l.puff_n])
-	_check("trail colour 0x0000ff80", l.trail.colour == Color8(0, 0, 0xff, 0x80))
+	th.check("leap: jump sound at tick 73, swing sound when anim 2 ends (in the air), landing", l.sounds == [0x78, 0x79, 0x76], str(l.sounds))
+	th.check("axe box on from the take-off", hit_seen)
+	th.check("anim 2 (crouch) first, anim 3 (swing) after it", jump_anim == "a002" and swing_seen, "%s %s" % [jump_anim, swing_seen])
+	th.check("leap vy -400 (minus 1 frame gravity)", vy_min <= -380.0 and vy_min > -400.1, str(vy_min))
+	th.check("leap rises and lands on floor", top < FLOOR - 50.0 and l.position.y == FLOOR and l.position.x > 300.0, "top=%.1f x=%.1f" % [top, l.position.x])
+	th.check("leap afterimage trail (0.4 s, every 0.1 s) + 8 landing puffs (2 per frame x 4)", ghosts >= 3 and l.puff_n == 8 and not l.trail.shown, "ghosts=%d puffs=%d" % [ghosts, l.puff_n])
+	th.check("trail colour 0x0000ff80", l.trail.colour == Color8(0, 0, 0xff, 0x80))
 
 	# Thrust (state 4): after tick 100 ONOTSUKI, slides forward (60 - u) px/s, rubble bursts.
 	l.sounds.clear()
@@ -110,7 +106,7 @@ func _init() -> void:
 		await _wait(1.0 / 60.0)
 		tv = maxf(tv, l.vel.x)
 		if l.state == EnemyMinotaur.S_WALK: break
-	_check("thrust: ONOTSUKI, forward slide <= 60 px/s, puffs at frame 2, 8, 14, 20, 26 (u <= 60), back to walk", l.sounds == [0x7a] and tv > 50.0 and tv <= 60.0 and l.position.x > tx0 + 5.0 and l.puff_n == 10 and l.state == EnemyMinotaur.S_WALK, "%s v=%.1f dx=%.1f puffs=%d state=%d" % [str(l.sounds), tv, l.position.x - tx0, l.puff_n, l.state])
+	th.check("thrust: ONOTSUKI, forward slide <= 60 px/s, puffs at frame 2, 8, 14, 20, 26 (u <= 60), back to walk", l.sounds == [0x7a] and tv > 50.0 and tv <= 60.0 and l.position.x > tx0 + 5.0 and l.puff_n == 10 and l.state == EnemyMinotaur.S_WALK, "%s v=%.1f dx=%.1f puffs=%d state=%d" % [str(l.sounds), tv, l.position.x - tx0, l.puff_n, l.state])
 
 	# Guard (state 7, 0x82339288): anim 9, from tick 10 no damage + pose held until 2 s after the pick, then ends at tick 34.
 	l._back_to_walk()
@@ -118,14 +114,14 @@ func _init() -> void:
 	l.sub = 0
 	l.ft = 0.0
 	await _wait(0.5)
-	_check("guard: anim 9, held, no damage", l.state == EnemyMinotaur.S_GUARD and l.spr.animation == "a009" and l.no_damage and not l.spr.is_playing(), "%s nd=%s" % [l.spr.animation, l.no_damage])
+	th.check("guard: anim 9, held, no damage", l.state == EnemyMinotaur.S_GUARD and l.spr.animation == "a009" and l.no_damage and not l.spr.is_playing(), "%s nd=%s" % [l.spr.animation, l.no_damage])
 	var hp0 := l.hp
 	l.receive_hit(50.0, 0x40000009)
-	_check("guard: a hit does no damage (+0x221)", l.hp == hp0, "%.1f -> %.1f" % [hp0, l.hp])
+	th.check("guard: a hit does no damage (+0x221)", l.hp == hp0, "%.1f -> %.1f" % [hp0, l.hp])
 	await _wait(1.0)
-	_check("guard: still held before 2 s", l.state == EnemyMinotaur.S_GUARD and l.no_damage)
+	th.check("guard: still held before 2 s", l.state == EnemyMinotaur.S_GUARD and l.no_damage)
 	await _wait(1.2)
-	_check("guard: ends after 2 s + the rest of anim 9", l.state == EnemyMinotaur.S_WALK and not l.no_damage, "state=%d" % l.state)
+	th.check("guard: ends after 2 s + the rest of anim 9", l.state == EnemyMinotaur.S_WALK and not l.no_damage, "state=%d" % l.state)
 	# Attack boxes open only on the facing side (+0xf3f8; 0x823380e0: x from 0 to X * facing), about part 0 (feet - 40).
 	var tgt: Node2D = l.target
 	var keep := tgt.position
@@ -137,7 +133,7 @@ func _init() -> void:
 	tgt.position = l.position + Vector2(50, -95)   # 55 px above part 0: outside y +-50
 	var high := l._facing_box(1, 100, -50, 50)
 	tgt.position = keep
-	_check("attack box only on the facing side, y about part 0", fwd and not fwd_left and not back and not high)
+	th.check("attack box only on the facing side, y about part 0", fwd and not fwd_left and not back and not high)
 	# Walk ticks 5..20 face the target (0x82242a88); the ledge probe (0x8233af50) looks 15 px behind when walking left (exe quirk).
 	var w := _make(Node2D.new(), 500.0)
 	await _wait(0.3)
@@ -146,7 +142,7 @@ func _init() -> void:
 	w.target.position = Vector2(200, FLOOR)
 	for i in 40:
 		await _wait(1.0 / 60.0)
-	_check("walk turns toward the player (frames 5..20)", w.facing == -1 and w.walk_dir.x < 0.0, "f=%d dir=%.1f" % [w.facing, w.walk_dir.x])
+	th.check("walk turns toward the player (frames 5..20)", w.facing == -1 and w.walk_dir.x < 0.0, "f=%d dir=%.1f" % [w.facing, w.walk_dir.x])
 	w.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR and p.x < 520.0   # floor ends 20 px right of it
 	w.walk_dir = Vector2(-1, 0)
 	w.vel.x = -10.0
@@ -159,7 +155,7 @@ func _init() -> void:
 	var right_ok := w._ledge_ok()   # probe at 515: floor
 	w.position.x = 510.0
 	var right_ok2 := w._ledge_ok()   # 525: none
-	_check("ledge probe: +15 when vel > 0, -15 x dir otherwise", left_ok and not left_ok2 and right_ok and not right_ok2)
+	th.check("ledge probe: +15 when vel > 0, -15 x dir otherwise", left_ok and not left_ok2 and right_ok and not right_ok2)
 	w.queue_free()
 	# Axe box only while the hit flag is on (0x8233a008).
 	l.hit_active = false
@@ -167,7 +163,7 @@ func _init() -> void:
 	l.hit_active = true
 	var nb2 := l.contact_boxes().size()
 	l.hit_active = false
-	_check("contact: body box always, axe box only while +0xf405", nb <= 1 and nb2 >= nb, "%d %d" % [nb, nb2])
+	th.check("contact: body box always, axe box only while +0xf405", nb <= 1 and nb2 >= nb, "%d %d" % [nb, nb2])
 
 	var shots: Array = []
 	l.spawn_shot = func(s) -> void: root.add_child(s); shots.append(s)
@@ -179,14 +175,14 @@ func _init() -> void:
 		await _wait(1.0 / 60.0)
 		if l.state == EnemyMinotaur.S_WALK: break
 	var rocks := shots.filter(func(s): return is_instance_valid(s) and s is EnemyMinoShot)
-	_check("dig: anim 8 -> 6 rocks, HORU once, back to walk", rocks.size() == 6 and l.sounds.count(0x77) == 1 and l.state == EnemyMinotaur.S_WALK, "n=%d %s state=%d" % [rocks.size(), str(l.sounds), l.state])
+	th.check("dig: anim 8 -> 6 rocks, HORU once, back to walk", rocks.size() == 6 and l.sounds.count(0x77) == 1 and l.state == EnemyMinotaur.S_WALK, "n=%d %s state=%d" % [rocks.size(), str(l.sounds), l.state])
 	if rocks.size() > 0:
 		var r0: EnemyMinoShot = rocks[0]
-		_check("rock: frame 3..6, flag 8 (breakable)", r0.frame >= 3 and r0.frame <= 6 and (r0.flags & 8) != 0)
+		th.check("rock: frame 3..6, flag 8 (breakable)", r0.frame >= 3 and r0.frame <= 6 and (r0.flags & 8) != 0)
 		var t := EnemyMinoShot.new()
 		t.launch(Vector2.ZERO, Vector2(50, -300), 10.0)
 		t.take_player_hit(10.0, 0, Vector2.ZERO)
-		_check("rock: a player hit knocks it back x -0.5, harmless", t.vel == Vector2(-25, 150) and t.hit_rects().is_empty(), str(t.vel))
+		th.check("rock: a player hit knocks it back x -0.5, harmless", t.vel == Vector2(-25, 150) and t.hit_rects().is_empty(), str(t.vel))
 		t.free()
 	# Fire breath (state 6): anim 4, spray on after 0.6 s, 45 deg down-forward, off at the end.
 	shots.clear()
@@ -194,37 +190,36 @@ func _init() -> void:
 	l.state = EnemyMinotaur.S_BREATH
 	l.sub = 0
 	await _wait(0.4)
-	_check("breath: anim 4, spray not yet on", l.spr.animation == "a004" and not l.spray.launched, l.spr.animation)
+	th.check("breath: anim 4, spray not yet on", l.spr.animation == "a004" and not l.spray.launched, l.spr.animation)
 	await _wait(0.4)
-	_check("breath: spray on after 0.6 s, aimed 45 deg down-forward", l.spray.launched and l.spray.dir.x > 0.6 and l.spray.dir.y > 0.6 and absf(l.spray.spread - PI / 6) < 0.001 and l.spray.range_px == 80.0, str(l.spray.dir))
+	th.check("breath: spray on after 0.6 s, aimed 45 deg down-forward", l.spray.launched and l.spray.dir.x > 0.6 and l.spray.dir.y > 0.6 and absf(l.spray.spread - PI / 6) < 0.001 and l.spray.range_px == 80.0, str(l.spray.dir))
 	var hurt := false
 	for i in 200:
 		await _wait(1.0 / 60.0)
 		for s in l.spray.particles: if is_instance_valid(s) and not s.hit_rects().is_empty(): hurt = true
 		if l.state == EnemyMinotaur.S_WALK: break
-	_check("breath: flames hurt, spray off, back to walk", hurt and not l.spray.launched and l.state == EnemyMinotaur.S_WALK, "hurt=%s state=%d" % [hurt, l.state])
+	th.check("breath: flames hurt, spray off, back to walk", hurt and not l.spray.launched and l.state == EnemyMinotaur.S_WALK, "hurt=%s state=%d" % [hurt, l.state])
 
 	# Death (0x82339388): MINO_OUT + anim 18 at once, FIRE_OUT every 8 frames, axe drop, then fade 240 / s.
 	l.sounds.clear()
 	l.kill()
 	await _wait(0.05)
-	_check("death: no boxes, MINO_OUT, anim 18", l.state == EnemyMinotaur.S_DEATH and l.boxes().is_empty() and l.sounds.has(0x74) and l.spr.animation == "a018", "%s %s" % [str(l.sounds), l.spr.animation])
+	th.check("death: no boxes, MINO_OUT, anim 18", l.state == EnemyMinotaur.S_DEATH and l.boxes().is_empty() and l.sounds.has(0x74) and l.spr.animation == "a018", "%s %s" % [str(l.sounds), l.spr.animation])
 	await _wait(0.5)
-	_check("death: axe frame 92 dropped", l.axe != null and l.axe.visible, "")
+	th.check("death: axe frame 92 dropped", l.axe != null and l.axe.visible, "")
 	await _wait(1.7)
-	_check("death: FIRE_OUT every 8 frames", l.sounds.count(0xab) >= 12, str(l.sounds.count(0xab)))
-	_check("death flames: one per frame of death sub 1", l.flame_n >= 100, str(l.flame_n))
+	th.check("death: FIRE_OUT every 8 frames", l.sounds.count(0xab) >= 12, str(l.sounds.count(0xab)))
+	th.check("death flames: one per frame of death sub 1", l.flame_n >= 100, str(l.flame_n))
 	var spray_ref := l.spray
 	await _wait(0.5)
 	var c := l.spr.modulate
-	_check("fade darkens rgb with alpha (colour v v v v)", c.r < 0.95 and absf(c.r - c.a) < 0.001, str(c))
+	th.check("fade darkens rgb with alpha (colour v v v v)", c.r < 0.95 and absf(c.r - c.a) < 0.001, str(c))
 	await _wait(1.0)
-	_check("gone after the 1.06 s fade", l.removed and not l.visible)
+	th.check("gone after the 1.06 s fade", l.removed and not l.visible)
 	await _wait(3.0)
 	var left := root.get_children().filter(func(n): return n is MinoFlame or n is FxSprite or (n is EnemyMinoShot and not n.dead))
-	_check("flames, puffs and rocks free themselves (5 s after death)", left.is_empty(), str(left.size()))
+	th.check("flames, puffs and rocks free themselves (5 s after death)", left.is_empty(), str(left.size()))
 	l.queue_free()
 	await _wait(0.1)
-	_check("the breath emitter is freed with its owner", not is_instance_valid(spray_ref))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("the breath emitter is freed with its owner", not is_instance_valid(spray_ref))
+	th.finish()
