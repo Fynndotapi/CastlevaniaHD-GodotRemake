@@ -302,21 +302,39 @@ func _run_hop(_dt: float) -> void:
 		p.spr.modulate.a = a
 		if not switched and t >= 0.3:
 			switched = true
-			_anim(0x93)
-			p.spr.sprite_frames.set_animation_loop("a%03d" % p.def.opd_of(0x93), true)
+			_anim(0x93)   # obj+8 = 1: restart from tick 0; animmap mode 0 = play once (no loop)
+			p.spr.sprite_frames.set_animation_loop("a%03d" % p.def.opd_of(0x93), false)
 			p.spr.speed_scale = 1.5
-			p.attack.art_start(art_hand, 2, art_snap(), 1.5, true)
+			p.attack.art_start(art_hand, 2, art_snap(), 1.5, false)   # weapon speed obj+0x1f0 = 1.5 (vt+0x398); the weapon anim never loops
 	elif phase == 0:
+		# 0x830a3830 t > 0.6: anim 0x91 with obj+7 = obj+8 = 0 (vt+0x370 / vt+0x378): the host 0x82449c30 swaps the OPD anim WITHOUT restarting its
+		# clock, so the axe stand swing OPD 54 goes on from the air swing's tick (~27 = the lunge frame 132). Speeds obj+0xc / obj+0x1f0 = 1.0; phase
+		# +0x264 and mode +0x288 are not touched, so the weapon object (mode 2, art power) plays on from its own tick at speed 1: the slam
+		# (floor-level boxes, ticks 30..52), hidden at its end (59). The state ends at the body anim end (AnimEnd 0x830a3ba8). Gravity stays 0.
 		phase = 1
 		p.draw_offset = Vector2.ZERO
-		p._place_sprite()
 		p.spr.modulate.a = 1.0
+		var ticks := _body_ticks()
 		p.spr.speed_scale = 1.0
-		p.attack.art_stop()
 		_anim(0x91)
-		anim_s = t + _anim_seconds(0x91)
+		var n := "a%03d" % p.def.opd_of(0x91)
+		p.spr.sprite_frames.set_animation_loop(n, false)
+		p._seek_ticks(ticks)
+		p._place_sprite()
+		p.attack.art_speed = 1.0
+		p.attack.art_loop = false
+		anim_s = t + maxf(0.0, _anim_seconds(0x91) - ticks / 60.0)
 		SePlayer.play(0x100, p.position)
-		grav = Player.GRAVITY
+
+## OPD ticks played so far in the current body anim (frame start + progress).
+func _body_ticks() -> float:
+	var spr := player.spr
+	var f := spr.sprite_frames
+	var n := spr.animation
+	var out := 0.0
+	for i in spr.frame:
+		out += f.get_frame_duration(n, i)
+	return out + spr.frame_progress * f.get_frame_duration(n, spr.frame)
 
 func _step_x(dt: float) -> void:
 	var p := player

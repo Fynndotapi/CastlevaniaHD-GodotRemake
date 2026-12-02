@@ -212,10 +212,12 @@ func _init() -> void:
 	for _i in 20:
 		await _frames(1)
 		peak = minf(peak, p.draw_offset.y)
-	_check("spin from 0.3 s: weapon object mode 2", atk.art_mode == 2 and atk.art_loop)
+	_check("spin from 0.3 s: weapon object mode 2, its anim not looped (no loop field; obj+8 is the restart flag)", atk.art_mode == 2 and not atk.art_loop)
 	_check("SO-P8-5: row 4 plays the weapon cue once at 0.3 s", SePlayer.played.size() == 1, str(SePlayer.played))
 	_check("WA-04b: offset peaked near -70 at 0.3 s", peak < -66.0, str(peak))
-	await _frames(200)
+	await _frames(10)
+	_check("M6/02: after 0.6 s the axe object stays (mode 2, drawn) and the body plays 0x91 from the air swing's tick", arts.running >= 0 and atk.art_mode == 2 and atk.spr.visible and p.spr.animation == "a%03d" % p.def.opd_of(0x91) and p.spr.frame >= 4, "%s f%d" % [p.spr.animation, p.spr.frame])
+	await _frames(190)
 	_check("body alpha restored, art over", p.spr.modulate.a == 1.0 and arts.running < 0)
 	_check("WA-04b: draw offset back to 0 and still on the floor", p.draw_offset == Vector2.ZERO and p.position.y == FLOOR)
 	# --- row 5 Katana iai
