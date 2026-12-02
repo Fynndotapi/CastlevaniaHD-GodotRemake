@@ -788,7 +788,7 @@ func _blocked(x: int, y: int, box := Rect2()) -> bool:   # collision box with fe
 
 func _floor_below(x: int, y: int, check_oneway: bool) -> bool:  # support directly under feet row y
 	var b := col_box()
-	for dx in [int(b.position.x) + 1, 0, int(b.end.x) - 1]:
+	for dx in [int(b.position.x), 0, int(b.end.x)]:   # the same edge columns as _blocked: an inset probe let an edge resting on a ledge's last column fall past it into the ledge (bug report 2026-12-01)
 		if hit.solid(x + dx, y):
 			return true
 		if check_oneway and y > drop_y and hit.oneway_floor(x + dx, y):   # tiles + one-way movers (stage_hit.gd)
