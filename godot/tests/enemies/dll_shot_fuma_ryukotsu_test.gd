@@ -2,15 +2,11 @@
 # DllShotFumaRyukotsu = dllshotFumaRyukotsushot (0xb, 4): forms 0 / 1 straight 150 px/s, 2 straight (unbreakable), 3 / 4 / 5 bouncing at an angle, pop, frees with its owner.
 extends SceneTree
 const DT := 1.0 / 60.0
-var fails := 0
+var th := TestHarness.new(self)
 var kids: Array = []
 var wall_x := 1.0e9
 var floor_y := 1.0e9
 var ceil_y := -1.0e9
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _solid(p: Vector2) -> bool:
 	return p.x >= wall_x or p.y >= floor_y or p.y <= ceil_y
@@ -44,26 +40,26 @@ func _until_dead(s: DllShotFumaRyukotsu, max_frames := 3000) -> int:
 func _init() -> void:
 	# form 0: anim 8 list 1, v (150, 0), one companion (word 1, flags 0x40000042, 4 px behind)
 	var f0 := _spawn(0x1000000, 0x4000010a, false, Vector2(100, 50))
-	_check("form 0: 150 px/s, mirrored, fumacom anim 8", f0.vel == Vector2(150, 0) and f0.spr.flip_h and f0.spr.animation == &"a008")
-	_check("form 0: one companion form 1 4 px behind, flags 0x40000042, not breakable", kids.size() == 1 and kids[0].form == 1 and kids[0].position.is_equal_approx(Vector2(96, 50)) and kids[0].flags == 0x40000042 and not kids[0].breakable())
-	_check("form 0 breakable (flags bit 3, slot 0x48)", f0.breakable() and f0.has_method("take_player_hit") and f0.has_method("hurt_rect"))
+	th.check("form 0: 150 px/s, mirrored, fumacom anim 8", f0.vel == Vector2(150, 0) and f0.spr.flip_h and f0.spr.animation == &"a008")
+	th.check("form 0: one companion form 1 4 px behind, flags 0x40000042, not breakable", kids.size() == 1 and kids[0].form == 1 and kids[0].position.is_equal_approx(Vector2(96, 50)) and kids[0].flags == 0x40000042 and not kids[0].breakable())
+	th.check("form 0 breakable (flags bit 3, slot 0x48)", f0.breakable() and f0.has_method("take_player_hit") and f0.has_method("hurt_rect"))
 	_step(f0, 30)
-	_check("form 0 flies straight", absf(f0.position.x - 175.0) < 2.0 and absf(f0.position.y - 50.0) < 0.01, str(f0.position))
+	th.check("form 0 flies straight", absf(f0.position.x - 175.0) < 2.0 and absf(f0.position.y - 50.0) < 0.01, str(f0.position))
 	f0.take_player_hit(5.0, 1, Vector2.ZERO)
-	_check("form 0 hit: hit box off, pop", not f0.harmful and f0.state == 1)
+	th.check("form 0 hit: hit box off, pop", not f0.harmful and f0.state == 1)
 	_step(f0, 2)
-	_check("pop plays anim 5, v 0", f0.spr.animation == &"a005" and f0.vel == Vector2.ZERO)
+	th.check("pop plays anim 5, v 0", f0.spr.animation == &"a005" and f0.vel == Vector2.ZERO)
 	_until_dead(f0)
-	_check("form 0 popped and removed", f0.dead)
+	th.check("form 0 popped and removed", f0.dead)
 	var fl := _spawn(1, 0x4000010a, true)
-	_check("form 1 facing left: v (-150, 0), not mirrored", fl.vel == Vector2(-150, 0) and not fl.spr.flip_h)
+	th.check("form 1 facing left: v (-150, 0), not mirrored", fl.vel == Vector2(-150, 0) and not fl.spr.flip_h)
 	wall_x = 60.0
 	wall_x = 1.0e9
 	var n := 0
 	var ft := _spawn(1, 0x4000010a)
 	wall_x = 40.0
 	_step(ft, 60)
-	_check("tile contact pops form 1", ft.state == 1 or ft.dead, str(ft.position))
+	th.check("tile contact pops form 1", ft.state == 1 or ft.dead, str(ft.position))
 	wall_x = 1.0e9
 	# life 5 s
 	var lf := _spawn(1, 0x4000010a, false)
@@ -71,50 +67,49 @@ func _init() -> void:
 	while lf.state == 0 and t < 600:
 		_step(lf, 1)
 		t += 1
-	_check("form 1: clock pops it at about 5 s (host life 5 s may remove first)", lf.state == 1 or lf.dead, "%d" % t)
+	th.check("form 1: clock pops it at about 5 s (host life 5 s may remove first)", lf.state == 1 or lf.dead, "%d" % t)
 	# form 2: unbreakable, removed at once on a hit
 	var f2 := _spawn(0x1000002, 0x400040aa)
-	_check("form 2: ryukotsu anim 0, v 150, not breakable", f2.vel == Vector2(150, 0) and f2.spr.animation == &"a000" and not f2.breakable())
+	th.check("form 2: ryukotsu anim 0, v 150, not breakable", f2.vel == Vector2(150, 0) and f2.spr.animation == &"a000" and not f2.breakable())
 	f2.take_player_hit(5.0, 1, Vector2.ZERO)
-	_check("form 2: attack ignored", f2.state == 0 and f2.harmful)
+	th.check("form 2: attack ignored", f2.state == 0 and f2.harmful)
 	f2._pop_now()
 	_step(f2, 1)
-	_check("form 2: removed at once (no pop)", f2.dead)
+	th.check("form 2: removed at once (no pop)", f2.dead)
 	# form 3: angle byte 105 = 210 deg, bounces off a floor, limit 2, pop after
 	floor_y = 60.0
 	var f3 := _spawn(0x02_69_03, 0x4000100a, false, Vector2(0, 0))   # form 3, angle 0x69 = 105 half-deg = 210 deg... bounce limit 2
 	var ang := 105.0 * 0.03490658
-	_check("form 3: v = 150 (cos, sin)(210 deg), life 10", f3.vel.is_equal_approx(Vector2(cos(ang), sin(ang)) * 150.0) and f3.life == 10.0, str(f3.vel))
-	_check("form 3: not breakable before a bounce", not f3.breakable())
+	th.check("form 3: v = 150 (cos, sin)(210 deg), life 10", f3.vel.is_equal_approx(Vector2(cos(ang), sin(ang)) * 150.0) and f3.life == 10.0, str(f3.vel))
+	th.check("form 3: not breakable before a bounce", not f3.breakable())
 	ceil_y = -80.0
 	var fd := _spawn(0x02_2d_03, 0x4000100a, false, Vector2(0, 0))
-	_check("angle byte 45 = 90 deg: straight down", absf(fd.vel.x) < 0.01 and absf(fd.vel.y - 150.0) < 0.01, str(fd.vel))
+	th.check("angle byte 45 = 90 deg: straight down", absf(fd.vel.x) < 0.01 and absf(fd.vel.y - 150.0) < 0.01, str(fd.vel))
 	n = 0
 	while fd.bounces == 0 and n < 200:
 		_step(fd, 1)
 		n += 1
-	_check("floor contact reverses vy and counts a bounce (anim 9 -> 8), now breakable", fd.bounces == 1 and fd.vel.y < 0.0 and fd.spr.animation == &"a008" and fd.breakable(), "%s %d" % [fd.vel, fd.bounces])
+	th.check("floor contact reverses vy and counts a bounce (anim 9 -> 8), now breakable", fd.bounces == 1 and fd.vel.y < 0.0 and fd.spr.animation == &"a008" and fd.breakable(), "%s %d" % [fd.vel, fd.bounces])
 	n = 0
 	while fd.state == 0 and n < 800:
 		_step(fd, 1)
 		n += 1
-	_check("bounce limit 2 reached: v 0, hit box off, pop", fd.state == 1 and fd.bounces == 2 and not fd.harmful, "%d bounces" % fd.bounces)
+	th.check("bounce limit 2 reached: v 0, hit box off, pop", fd.state == 1 and fd.bounces == 2 and not fd.harmful, "%d bounces" % fd.bounces)
 	_until_dead(fd)
-	_check("form 3 removed after the pop", fd.dead)
+	th.check("form 3 removed after the pop", fd.dead)
 	# form 5: slower (75), probes +-4
 	var f5 := _spawn(0x01_2d_05)
-	_check("form 5: 75 px/s, probe 4, ryukotsu anim 0", absf(f5.vel.y - 75.0) < 0.01 and f5.probe == 4.0 and f5.spr.animation == &"a000" and f5.breakable())
+	th.check("form 5: 75 px/s, probe 4, ryukotsu anim 0", absf(f5.vel.y - 75.0) < 0.01 and f5.probe == 4.0 and f5.spr.animation == &"a000" and f5.breakable())
 	floor_y = 1.0e9
 	ceil_y = -1.0e9
 	# form > 5 removed; frees with its owner
 	var bad := DllShotFumaRyukotsu.make({"mode": 6}, null)
-	_check("form 6 removes itself", bad.dead)
+	th.check("form 6 removes itself", bad.dead)
 	bad.free()
 	var stage := Node2D.new()
 	root.add_child(stage)
 	var o := DllShotFumaRyukotsu.make({"mode": 1, "flags": 0x4000010a, "power": 1.0}, null)
 	stage.add_child(o)
 	stage.free()
-	_check("shot frees with its owner node", not is_instance_valid(o))
-	print("RESULT ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails > 0 else 0)
+	th.check("shot frees with its owner node", not is_instance_valid(o))
+	th.finish()

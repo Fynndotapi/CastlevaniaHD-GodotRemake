@@ -2,7 +2,7 @@
 # DRA3 fix list pass 6 (docs/enemies/DRA3.md): union power base = DRA3's ATK, the Thor's Hammer object 0x82568508 (flash disc, 0.7 s of arcs with 3 boxes each, 0.25 s fade, power 1.2 x p',
 # not breakable), the bolt wall spark 0x8254ec18 (harmless, frees itself within 0.5 s), everything freed with DRA3.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const BOSS := """extends Node2D
 var removed := false
 var boss := true
@@ -11,10 +11,6 @@ func union_power(p: float) -> float:
 	return p + (p / 64.0 + 0.25) * atk
 """
 var made: Array = []
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	call_deferred("_run")
@@ -35,17 +31,17 @@ func _spawn(n: Node) -> void:
 func _run() -> void:
 	var b := _boss(64.0)
 	var bh := _boss(128.0)
-	_check("union power 144 at ATK 64, 416 at Hard ATK 128 (p = ATK)", absf(b.union_power(64.0) - 144.0) < 0.001 and absf(bh.union_power(128.0) - 416.0) < 0.001)
+	th.check("union power 144 at ATK 64, 416 at Hard ATK 128 (p = ATK)", absf(b.union_power(64.0) - 144.0) < 0.001 and absf(bh.union_power(128.0) - 416.0) < 0.001)
 	var h := DraculaThorHammer.new()
 	h.boss = bh
 	h.position = Vector2(300, 300)
 	h.spawn_shot = _spawn
 	h.set_union_power(416.0)
 	root.add_child(h)
-	_check("hammer power int(416 x 1.2) = 499, re-hit 0.0667, flags 0x40000402, no bit 3 (not breakable)", h.atk == 499.0 and absf(h.rehit - 0.0667) < 1e-6 and h.flags == 0x40000402 and (h.flags & 8) == 0 and not h.has_method("take_player_hit") and not h.has_method("hurt_rect"))
+	th.check("hammer power int(416 x 1.2) = 499, re-hit 0.0667, flags 0x40000402, no bit 3 (not breakable)", h.atk == 499.0 and absf(h.rehit - 0.0667) < 1e-6 and h.flags == 0x40000402 and (h.flags & 8) == 0 and not h.has_method("take_player_hit") and not h.has_method("hurt_rect"))
 	var dt := 1.0 / 60.0
 	h._physics_process(dt)
-	_check("first update: SE 0x7f, no arcs yet", made.is_empty() and not h.dead)
+	th.check("first update: SE 0x7f, no arcs yet", made.is_empty() and not h.dead)
 	# state 0: count arcs / boxes per spark tick
 	var ticks := 0
 	var max_boxes := 0
@@ -61,20 +57,20 @@ func _run() -> void:
 			last_sparks = h.sparks_made
 		elif not h.boxes.is_empty():
 			boxes_ok = false
-	_check("every 0.04 s: 4 arcs + 12 boxes, boxes only on that update (~17 ticks in 0.7 s)", boxes_ok and ticks >= 16 and ticks <= 18, "%d ticks, %d sparks" % [ticks, h.sparks_made])
-	_check("arcs: ThunderDemonArc, step 21.333, drift 0, no rebuild / re-pick, life 0.01 + fade 0.04", made.size() == h.sparks_made and made[0] is ThunderDemonArc and made[0].seg == 21.333 and made[0].drift == 0.0 and not made[0].rebuild and not made[0].repick and made[0].life == 0.01 and made[0].fade == 0.04)
+	th.check("every 0.04 s: 4 arcs + 12 boxes, boxes only on that update (~17 ticks in 0.7 s)", boxes_ok and ticks >= 16 and ticks <= 18, "%d ticks, %d sparks" % [ticks, h.sparks_made])
+	th.check("arcs: ThunderDemonArc, step 21.333, drift 0, no rebuild / re-pick, life 0.01 + fade 0.04", made.size() == h.sparks_made and made[0] is ThunderDemonArc and made[0].seg == 21.333 and made[0].drift == 0.0 and not made[0].rebuild and not made[0].repick and made[0].life == 0.01 and made[0].fade == 0.04)
 	var e := DraculaThorHammer.spark_end(Vector2.ZERO, 2, 1.0, 32.0)
 	var a := 0.25 + PI
-	_check("spark end E = pos + r (cos a, sin a), a = |rnd| / 4 + k pi/2", e.distance_to(Vector2(cos(a), sin(a)) * 32.0) < 0.001)
+	th.check("spark end E = pos + r (cos a, sin a), a = |rnd| / 4 + k pi/2", e.distance_to(Vector2(cos(a), sin(a)) * 32.0) < 0.001)
 	var bx := DraculaThorHammer.spark_boxes(Vector2.ZERO, Vector2(40, 0))   # step 10: boxes [0, 20], [10, 30], [20, 40]
-	_check("three boxes between pos + (k - 1) d / 4 and pos + (k + 1) d / 4", bx.size() == 3 and absf(bx[0].position.x) < 0.001 and absf(bx[0].end.x - 20.0) < 0.001 and absf(bx[2].end.x - 40.0) < 0.001)
-	_check("state 1 after 0.7 s: flash fades, no boxes", h.state == 1 or h.state == 0)
+	th.check("three boxes between pos + (k - 1) d / 4 and pos + (k + 1) d / 4", bx.size() == 3 and absf(bx[0].position.x) < 0.001 and absf(bx[0].end.x - 20.0) < 0.001 and absf(bx[2].end.x - 40.0) < 0.001)
+	th.check("state 1 after 0.7 s: flash fades, no boxes", h.state == 1 or h.state == 0)
 	for i in 6:
 		h._physics_process(dt)
-	_check("state 1: no new sparks, no boxes", h.state == 1 and h.boxes.is_empty() and not h.harmful)
+	th.check("state 1: no new sparks, no boxes", h.state == 1 and h.boxes.is_empty() and not h.harmful)
 	for i in 20:
 		h._physics_process(dt)
-	_check("hammer dead after 0.95 s", h.dead)
+	th.check("hammer dead after 0.95 s", h.dead)
 	await physics_frame
 	# arcs free themselves
 	for i in 12:
@@ -82,7 +78,7 @@ func _run() -> void:
 			if is_instance_valid(n):
 				n._physics_process(dt)
 	await physics_frame
-	_check("arcs freed after 0.05 s", made.all(func(n): return not is_instance_valid(n)))
+	th.check("arcs freed after 0.05 s", made.all(func(n): return not is_instance_valid(n)))
 	# owner removed frees the hammer
 	var h2 := DraculaThorHammer.new()
 	h2.boss = b
@@ -93,25 +89,25 @@ func _run() -> void:
 	b.removed = true
 	h2._physics_process(dt)
 	await physics_frame
-	_check("hammer freed when DRA3 is removed", not is_instance_valid(h2))
+	th.check("hammer freed when DRA3 is removed", not is_instance_valid(h2))
 	# Thor object spawns the hammer on its first update at P + (0, 24) + (5 x dir, 0)
 	made.clear()
 	bh.removed = false
-	var th := DraculaThor.new()
-	th.boss = bh
-	th.sgn = -1.0
-	th.kind = 1
-	th.atk = 416.0
-	th.position = Vector2(320, 384)
-	th.spawn_shot = _spawn
-	root.add_child(th)
-	th._physics_process(dt)
+	var thor := DraculaThor.new()
+	thor.boss = bh
+	thor.sgn = -1.0
+	thor.kind = 1
+	thor.atk = 416.0
+	thor.position = Vector2(320, 384)
+	thor.spawn_shot = _spawn
+	root.add_child(thor)
+	thor._physics_process(dt)
 	var hm = made.filter(func(n): return n is DraculaThorHammer)
-	_check("Thor spawns the hammer at P + (0, 24) + (5 x dir, 0), power 499", hm.size() == 1 and hm[0].position.is_equal_approx(Vector2(315, 408)) and hm[0].atk == 499.0, str(hm[0].position if hm.size() else null))
+	th.check("Thor spawns the hammer at P + (0, 24) + (5 x dir, 0), power 499", hm.size() == 1 and hm[0].position.is_equal_approx(Vector2(315, 408)) and hm[0].atk == 499.0, str(hm[0].position if hm.size() else null))
 	bh.removed = true
-	th._physics_process(dt)
+	thor._physics_process(dt)
 	await physics_frame
-	_check("Thor frees its hammer with DRA3", not is_instance_valid(hm[0]))
+	th.check("Thor frees its hammer with DRA3", not is_instance_valid(hm[0]))
 	# wall spark
 	bh.removed = false
 	var sp := DraculaThorSpark.new()
@@ -121,13 +117,12 @@ func _run() -> void:
 	while life < 1.0 and is_instance_valid(sp) and not sp.dead:
 		sp._physics_process(dt)
 		life += dt
-	_check("wall spark: no box, freed within 0.5 s", life <= 0.55 and (not is_instance_valid(sp) or sp.hit_rects().is_empty()), "%.2f" % life)
+	th.check("wall spark: no box, freed within 0.5 s", life <= 0.55 and (not is_instance_valid(sp) or sp.hit_rects().is_empty()), "%.2f" % life)
 	var sp2 := DraculaThorSpark.new()
 	sp2.boss = bh
 	root.add_child(sp2)
 	bh.removed = true
 	sp2._physics_process(dt)
 	await physics_frame
-	_check("wall spark freed with DRA3", not is_instance_valid(sp2))
-	print("fails ", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("wall spark freed with DRA3", not is_instance_valid(sp2))
+	th.finish()

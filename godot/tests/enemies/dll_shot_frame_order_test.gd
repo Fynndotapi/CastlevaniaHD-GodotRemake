@@ -2,13 +2,8 @@
 # (it may change v), then ONE point tile test at the final position (no sweep). godot --headless --path godot --script res://tests/enemies/dll_shot_frame_order_test.gd
 extends SceneTree
 const DT := 1.0 / 60.0
-var fails := 0
+var th := TestHarness.new(self)
 var wall: Rect2 = Rect2()
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _solid(p: Vector2) -> bool:
 	return wall.has_point(p)
@@ -20,13 +15,13 @@ func _order(name: String, s, warm := 3) -> void:
 			break
 		s._physics_process(DT)
 	if s.dead:
-		_check(name + ": alive after warm-up", false)
+		th.check(name + ": alive after warm-up", false)
 		return
 	var p0: Vector2 = s.position
 	var v0: Vector2 = s.vel
 	s._physics_process(DT)
 	var want := p0 + v0 * DT
-	_check(name + ": one step moves by the OLD v dt", s.position.is_equal_approx(want), "%s vs %s (v %s -> %s)" % [s.position, want, v0, s.vel])
+	th.check(name + ": one step moves by the OLD v dt", s.position.is_equal_approx(want), "%s vs %s (v %s -> %s)" % [s.position, want, v0, s.vel])
 
 func _init() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -46,7 +41,7 @@ func _init() -> void:
 	root.add_child(ax)
 	var ap: Vector2 = ax.position
 	ax._physics_process(DT)
-	_check("FCaxe: one step moves by the OLD v dt although the update decelerates", ax.position.is_equal_approx(ap + Vector2(80, 5) * DT) and ax.vel.x < 80.0, "%s v %s" % [ax.position, ax.vel])
+	th.check("FCaxe: one step moves by the OLD v dt although the update decelerates", ax.position.is_equal_approx(ap + Vector2(80, 5) * DT) and ax.vel.x < 80.0, "%s v %s" % [ax.position, ax.vel])
 	# FcDra fire: accel changes v
 	var fd := DllShotFcDraFire.make({"pos": Vector2(100, 100), "vel": Vector2(40, 0), "power": 10.0, "word8": 0x0200}, rng)
 	_order("FcDra fire", fd)
@@ -67,14 +62,14 @@ func _init() -> void:
 	f1._physics_process(DT)   # spawn frame: state 0 -> 1, then moves
 	var x0: float = f1.position.x
 	f1._physics_process(DT)   # 100 -> 140: crosses 110..126 without an end point inside
-	_check("one-point test: crossing a 16 px tile between two frames is not a hit", not f1.dead and f1.position.x > 126.0, "x %.1f dead %s" % [f1.position.x, f1.dead])
+	th.check("one-point test: crossing a 16 px tile between two frames is not a hit", not f1.dead and f1.position.x > 126.0, "x %.1f dead %s" % [f1.position.x, f1.dead])
 	var f2 := DllShotFireball.make(Vector2(100, 100), Vector2(1200, 0), false, 10.0, rng)   # +20 px per frame: 100 -> 120 lands inside
 	f2.vel = Vector2(1200, 0)
 	f2.is_solid = _solid
 	root.add_child(f2)
 	f2._physics_process(DT)
 	f2._physics_process(DT)
-	_check("one-point test: an end point inside the tile is a hit", f2.dead, "x %.1f" % f2.position.x)
+	th.check("one-point test: an end point inside the tile is a hit", f2.dead, "x %.1f" % f2.position.x)
 	# a shot that ends its life this step still moved (fireball: life ran out)
 	var f3 := DllShotFireball.make(Vector2(100, 300), Vector2(300, 0), false, 10.0, rng)
 	f3.vel = Vector2(300, 0)
@@ -83,7 +78,7 @@ func _init() -> void:
 	f3.life = DllShotFireball.LIFE
 	var p3: Vector2 = f3.position
 	f3._physics_process(DT)
-	_check("a shot whose life ends this step still moved by the old v", f3.position.is_equal_approx(p3 + Vector2(300, 0) * DT) and f3.state == 2, "%s state %d" % [f3.position, f3.state])
+	th.check("a shot whose life ends this step still moved by the old v", f3.position.is_equal_approx(p3 + Vector2(300, 0) * DT) and f3.state == 2, "%s state %d" % [f3.position, f3.state])
 	# host_normal = the same rule as BelmontShot.normal_at (subweapon_normal_test cases)
 	const FLOOR := 480
 	var h := StageHit.new()
@@ -96,8 +91,7 @@ func _init() -> void:
 	var hs := DllShotFireball.make(Vector2(100, FLOOR + 2), Vector2(80, 50), false, 10.0, rng)
 	hs.hit = h
 	for c in [[Vector2(100, FLOOR + 2), Vector2(80, 50)], [Vector2(100, FLOOR + 2), Vector2(0, 50)], [Vector2(100, 200), Vector2(0, -50)], [Vector2(642, 400), Vector2(80, 1)], [Vector2(653, 400), Vector2(-80, 1)]]:
-		_check("host_normal %s v %s = BelmontShot.normal_at (every case with a horizontal velocity or a floor)" % [c[0], c[1]], hs.host_normal(c[0], c[1]) == BelmontShot.normal_at(h, c[0], c[1]), str(hs.host_normal(c[0], c[1])))
-	_check("host_normal: moving right into a wall (-1, 0), down onto a floor (0, 1), straight down in open air (1, 0)",
+		th.check("host_normal %s v %s = BelmontShot.normal_at (every case with a horizontal velocity or a floor)" % [c[0], c[1]], hs.host_normal(c[0], c[1]) == BelmontShot.normal_at(h, c[0], c[1]), str(hs.host_normal(c[0], c[1])))
+	th.check("host_normal: moving right into a wall (-1, 0), down onto a floor (0, 1), straight down in open air (1, 0)",
 		hs.host_normal(Vector2(642, 400), Vector2(80, 1)) == Vector2(-1, 0) and hs.host_normal(Vector2(100, FLOOR + 2), Vector2(80, 50)) == Vector2(0, 1) and hs.host_normal(Vector2(100, 300), Vector2(0, 50)) == Vector2(1, 0))
-	print("dll_shot_frame_order_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()

@@ -3,11 +3,7 @@
 extends SceneTree
 const DIR := "res://assets/enemies_dlc/04/dll_psukobach/ukback"
 const DT := 1.0 / 60.0
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _step(e: Node, n: int) -> void:
 	for i in n:
@@ -47,21 +43,21 @@ func _init() -> void:
 	var p := Node2D.new()
 	root.add_child(p)
 	p.position = Vector2(9000, 9000)
-	_check("stats row from the DLC EnemyParam", StageObjects._dlc_stats("DLL_PSukobach") != null)
+	th.check("stats row from the DLC EnemyParam", StageObjects._dlc_stats("DLL_PSukobach") != null)
 	# 1. spawn: param 0 = up, facing right: heading -pi/4, speed 59.94, probes registered, no gravity
 	var z := _make(hit, Vector2(320, 240), 1, p)
 	_step(z, 2)
-	_check("bounce state, heading -pi/4, speed 59.94", z.state == EnemyDllPSukobach.S_BOUNCE and absf(z.ang + PI / 4.0) < 0.01 and absf(z.vel.length() - 59.94) < 0.1, "%f %s" % [z.ang, z.vel])
-	_check("moves up-right", z.vel.x > 0.0 and z.vel.y < 0.0)
-	_check("draw: the glow part (record +0x34 = 1) is ADDITIVE (blend_add shader), flame and body normal; glow z < flame z < body z (depth +0 / +0.002 / +0.004)", z.glow.material is ShaderMaterial and "blend_add" in z.glow.material.shader.code and not ("blend_add" in z.spr.material.shader.code) and z.glow.z_index < z.flame.z_index and z.flame.z_index < z.spr.z_index)
-	_check("probes (0,16) floor, (-16,0) / (16,0) walls, (0,-16) ceiling", z.p_floor_ofs == Vector2(0, 16) and z.p_ceil_ofs == Vector2(0, -16) and z.p_wall_l_ofs == Vector2(-16, 0) and z.p_wall_r_ofs == Vector2(16, 0))
-	_check("hurt box present", not z.hurt_boxes().is_empty())
+	th.check("bounce state, heading -pi/4, speed 59.94", z.state == EnemyDllPSukobach.S_BOUNCE and absf(z.ang + PI / 4.0) < 0.01 and absf(z.vel.length() - 59.94) < 0.1, "%f %s" % [z.ang, z.vel])
+	th.check("moves up-right", z.vel.x > 0.0 and z.vel.y < 0.0)
+	th.check("draw: the glow part (record +0x34 = 1) is ADDITIVE (blend_add shader), flame and body normal; glow z < flame z < body z (depth +0 / +0.002 / +0.004)", z.glow.material is ShaderMaterial and "blend_add" in z.glow.material.shader.code and not ("blend_add" in z.spr.material.shader.code) and z.glow.z_index < z.flame.z_index and z.flame.z_index < z.spr.z_index)
+	th.check("probes (0,16) floor, (-16,0) / (16,0) walls, (0,-16) ceiling", z.p_floor_ofs == Vector2(0, 16) and z.p_ceil_ofs == Vector2(0, -16) and z.p_wall_l_ofs == Vector2(-16, 0) and z.p_wall_r_ofs == Vector2(16, 0))
+	th.check("hurt box present", not z.hurt_boxes().is_empty())
 	var zd := _make(hit, Vector2(320, 240), -1, p, 1)
 	_step(zd, 2)
-	_check("param 1, facing left: heading 3pi/4 (down-left)", absf(zd.ang - 3.0 * PI / 4.0) < 0.01 and zd.vel.x < 0.0 and zd.vel.y > 0.0, "%f" % zd.ang)
+	th.check("param 1, facing left: heading 3pi/4 (down-left)", absf(zd.ang - 3.0 * PI / 4.0) < 0.01 and zd.vel.x < 0.0 and zd.vel.y > 0.0, "%f" % zd.ang)
 	var hz := _make(hit, Vector2(320, 240), 1, p, 0, true)
 	_step(hz, 1)
-	_check("Hard speed 71.928", absf(hz.speed - 71.928) < 0.001)
+	th.check("Hard speed 71.928", absf(hz.speed - 71.928) < 0.001)
 	# 2. bounce: it stays inside the room and turns off the walls (pi/2 + 0..pi/8 per bounce)
 	var minx := 1e9
 	var maxx := -1e9
@@ -73,15 +69,15 @@ func _init() -> void:
 		maxx = maxf(maxx, z.position.x)
 		miny = minf(miny, z.position.y)
 		maxy = maxf(maxy, z.position.y)
-	_check("bounces about inside the room (20 s)", minx > -16.0 and maxx < 656.0 and miny > 16.0 and maxy < 464.0 and maxx - minx > 100.0, "x %f..%f y %f..%f" % [minx, maxx, miny, maxy])
+	th.check("bounces about inside the room (20 s)", minx > -16.0 and maxx < 656.0 and miny > 16.0 and maxy < 464.0 and maxx - minx > 100.0, "x %f..%f y %f..%f" % [minx, maxx, miny, maxy])
 	# 3. shots: one per second while the player is in the same room, nothing otherwise
 	var s := _make(hit, Vector2(320, 240), 1, p)
 	_step(s, 400)
-	_check("player in another room: no shot", s.shots_requested == 0, str(s.shots_requested))
+	th.check("player in another room: no shot", s.shots_requested == 0, str(s.shots_requested))
 	p.position = Vector2(300, 200)
 	_step(s, 361)
-	_check("player in the room: one shot per second", s.shots_requested >= 5 and s.shots_requested <= 7 and s.shot_log[0].flags == 0x4000010a, str(s.shots_requested))
-	_check("each record builds a DllShotPsUkobach at the object point, power 1.2 x atk, breakable", s.shots.size() == s.shots_requested and s.shots[0] is DllShotPsUkobach and (s.shots[0].flags & 8) != 0 and absf(s.shots[0].atk - s.atk * 1.2) < 0.001)
+	th.check("player in the room: one shot per second", s.shots_requested >= 5 and s.shots_requested <= 7 and s.shot_log[0].flags == 0x4000010a, str(s.shots_requested))
+	th.check("each record builds a DllShotPsUkobach at the object point, power 1.2 x atk, breakable", s.shots.size() == s.shots_requested and s.shots[0] is DllShotPsUkobach and (s.shots[0].flags & 8) != 0 and absf(s.shots[0].atk - s.atk * 1.2) < 0.001)
 	for q in s.shots:
 		if is_instance_valid(q):
 			q.free()
@@ -91,25 +87,25 @@ func _init() -> void:
 	_step(d, 3)
 	d.kill()
 	_step(d, 2)
-	_check("death: parts hidden, body frame shown, no hurt box", d.state == EnemyDllPSukobach.S_DYING and not d.spr.visible and d.body_b.visible and d.hurt_boxes().is_empty())
+	th.check("death: parts hidden, body frame shown, no hurt box", d.state == EnemyDllPSukobach.S_DYING and not d.spr.visible and d.body_b.visible and d.hurt_boxes().is_empty())
 	_step(d, 10)
-	_check("slides with speed x 0.9 per update", d.speed < 59.94 * 0.9 * 0.9 * 0.9 and d.vel.length() > 1.0, str(d.speed))
+	th.check("slides with speed x 0.9 per update", d.speed < 59.94 * 0.9 * 0.9 * 0.9 and d.vel.length() > 1.0, str(d.speed))
 	_step(d, 40)
 	var fx1 := root.get_children().filter(func(q): return q is FxSprite).size()
 	var flipped := 0
 	for q in root.get_children():
 		if q is FxSprite and (q.flip_x or q.flip_y):
 			flipped += 1
-	_check("puff flip = the effect record [6] = rand(0, 6) bits (0x88791f60): some of the 10 puffs are mirrored", flipped >= 1 and flipped <= 10, str(flipped))
-	_check("10 faint fire puffs after the slide", d.puffs == 10 and fx1 - fx0 >= 10, "%d %d" % [d.puffs, fx1 - fx0])
+	th.check("puff flip = the effect record [6] = rand(0, 6) bits (0x88791f60): some of the 10 puffs are mirrored", flipped >= 1 and flipped <= 10, str(flipped))
+	th.check("10 faint fire puffs after the slide", d.puffs == 10 and fx1 - fx0 >= 10, "%d %d" % [d.puffs, fx1 - fx0])
 	_step(d, 20)
-	_check("body frame fading", d.b_alpha < 0.8, str(d.b_alpha))
+	th.check("body frame fading", d.b_alpha < 0.8, str(d.b_alpha))
 	_step(d, 40)
-	_check("removed after the fade", d.removed and not d.body_b.visible)
+	th.check("removed after the fade", d.removed and not d.body_b.visible)
 	for i in 400:
 		await physics_frame
 	var left := root.get_children().filter(func(q): return q is FxSprite).size()
-	_check("effects free themselves", left == 0, str(left))
+	th.check("effects free themselves", left == 0, str(left))
 	# online puppet (M5/34): no Init / Update runs there; the snapshot + net_extra must face its parts and flicker its glow
 	var hz2 := _make(hit, Vector2(320, 240), -1, p)
 	_step(hz2, 2)
@@ -117,11 +113,10 @@ func _init() -> void:
 	pup.puppet = true
 	pup._first = false
 	pup.apply_snapshot(hz2.net_snapshot())
-	_check("puppet: parts face the host's way (flame placed like the host's)", pup.dir == hz2.dir and pup.flame.flip_h == hz2.flame.flip_h and pup.flame.position == hz2.flame.position, "%s %s / %s %s" % [pup.dir, pup.flame.position, hz2.dir, hz2.flame.position])
+	th.check("puppet: parts face the host's way (flame placed like the host's)", pup.dir == hz2.dir and pup.flame.flip_h == hz2.flame.flip_h and pup.flame.position == hz2.flame.position, "%s %s / %s %s" % [pup.dir, pup.flame.position, hz2.dir, hz2.flame.position])
 	var seen := {}
 	for i in 4:
 		pup._physics_process(DT)
 		seen[pup.glow.modulate.a > 0.0] = true
-	_check("puppet: the glow flickers on its own", seen.size() == 2)
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("puppet: the glow flickers on its own", seen.size() == 2)
+	th.finish()

@@ -2,13 +2,9 @@
 # DllShotFumaKatana = dllshotSoulFumaKyokotsu (0, 0x58): mode 1 katana (slot record shared with the owner) and mode 2 ceiling rain drop; not breakable.
 extends SceneTree
 const DT := 1.0 / 60.0
-var fails := 0
+var th := TestHarness.new(self)
 var floor_y := 1.0e9
 var wall_x := 1.0e9
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _solid(p: Vector2) -> bool:
 	return p.y >= floor_y or p.x >= wall_x
@@ -42,77 +38,76 @@ func _init() -> void:
 	SePlayer.enabled = false
 	# --- mode 1: no slot pointer = removed at Init
 	var none := _mk(1, null)
-	_check("katana without a slot pointer is removed at Init", none.dead)
+	th.check("katana without a slot pointer is removed at Init", none.dead)
 	# --- katana life: state 0 -> 1 (blink 2 s, no hit box, follows owner + anchor) -> 2 armed (ready, hit box)
 	var sl := _slot(3)
 	var k := _mk(1, sl, owner_at + Vector2(36, -16))
-	_check("slot index copied at construction", k._idx == 3)
+	th.check("slot index copied at construction", k._idx == 3)
 	_step(k, 1)
-	_check("state 1 after the first update, anim 2 spin, anim time idx x 0.05", k.state == 1 and k.spr.animation == "a002" and not k.harmful, "%d %s" % [k.state, k.spr.animation])
+	th.check("state 1 after the first update, anim 2 spin, anim time idx x 0.05", k.state == 1 and k.spr.animation == "a002" and not k.harmful, "%d %s" % [k.state, k.spr.animation])
 	owner_at = Vector2(1100, 500)
 	_step(k, 10)
-	_check("position follows owner + anchor (36, -16)", k.position == Vector2(1136, 484), str(k.position))
-	_check("blinking while materialising, hit box off, slot not ready", not k.harmful and not sl.ready and sl.active)
+	th.check("position follows owner + anchor (36, -16)", k.position == Vector2(1136, 484), str(k.position))
+	th.check("blinking while materialising, hit box off, slot not ready", not k.harmful and not sl.ready and sl.active)
 	var vis0 := k.visible_part
 	_step(k, 1)
-	_check("visible toggles every update", k.visible_part != vis0)
+	th.check("visible toggles every update", k.visible_part != vis0)
 	_step(k, 118)
-	_check("state 2 after ~2 s", k.state == 2, "%d" % k.state)
+	th.check("state 2 after ~2 s", k.state == 2, "%d" % k.state)
 	_step(k, 2)
-	_check("armed: ready byte in the slot, hit box on, visible", sl.ready and k.harmful and k.visible_part and not k.hit_rects().is_empty())
-	_check("armed: palette row cycles 9..15", [9, 10, 11, 12, 13, 14, 15].has(int(k.PAL[k.pal_i])))
-	_check("not breakable: flags bit 3 clear, no hurt_rect / take_player_hit", (k.flags & 8) == 0 and not k.has_method("hurt_rect") and not k.has_method("take_player_hit"))
+	th.check("armed: ready byte in the slot, hit box on, visible", sl.ready and k.harmful and k.visible_part and not k.hit_rects().is_empty())
+	th.check("armed: palette row cycles 9..15", [9, 10, 11, 12, 13, 14, 15].has(int(k.PAL[k.pal_i])))
+	th.check("not breakable: flags bit 3 clear, no hurt_rect / take_player_hit", (k.flags & 8) == 0 and not k.has_method("hurt_rect") and not k.has_method("take_player_hit"))
 	# --- go: 0.6 s wind-up, then the blade flies toward the side at 150 + 14 t
 	sl.go = true
 	sl.side = -1.0
 	_step(k, 2)
-	_check("go: state 3, ready byte 0 and the slot's go word cleared", k.state == 3 and not sl.ready and not sl.go, "%d" % k.state)
+	th.check("go: state 3, ready byte 0 and the slot's go word cleared", k.state == 3 and not sl.ready and not sl.go, "%d" % k.state)
 	var p3 := k.position
 	_step(k, 30)
-	_check("wind-up: stays put (no owner follow)", k.state == 3 and k.position == p3)
+	th.check("wind-up: stays put (no owner follow)", k.state == 3 and k.position == p3)
 	_step(k, 12)
-	_check("after 0.6 s: state 4, anim 1 blade, side -1: v = (-150, 0), dir -1", k.state == 4 and k.spr.animation == "a001" and k.dir == -1.0 and k.vel.x < -149.0 and k.vel.y == 0.0, "%d %s %s" % [k.state, k.spr.animation, k.vel])
+	th.check("after 0.6 s: state 4, anim 1 blade, side -1: v = (-150, 0), dir -1", k.state == 4 and k.spr.animation == "a001" and k.dir == -1.0 and k.vel.x < -149.0 and k.vel.y == 0.0, "%d %s %s" % [k.state, k.spr.animation, k.vel])
 	var x0 := k.position.x
 	_step(k, 60)
-	_check("slash: accelerates 14 px/s^2 along dir", absf(k.vel.x - (-150.0 - 14.0 * 1.0)) < 2.0 and k.position.x < x0 - 150.0, "%s %f" % [k.vel, k.position.x - x0])
-	_check("slash: blade box (28 x 4) as hit box", k.harmful and absf(k.hit_rects()[0].size.y - 4.0) < 0.01 and absf(k.hit_rects()[0].size.x - 28.0) < 0.01, str(k.hit_rects()))
+	th.check("slash: accelerates 14 px/s^2 along dir", absf(k.vel.x - (-150.0 - 14.0 * 1.0)) < 2.0 and k.position.x < x0 - 150.0, "%s %f" % [k.vel, k.position.x - x0])
+	th.check("slash: blade box (28 x 4) as hit box", k.harmful and absf(k.hit_rects()[0].size.y - 4.0) < 0.01 and absf(k.hit_rects()[0].size.x - 28.0) < 0.01, str(k.hit_rects()))
 	# --- tile contact: hit off, v = 0, burst (1 puff), slot active 0, removed
 	var fx0 := _fx()
 	k.is_solid = func(p: Vector2) -> bool: return p.x <= 0.0   # a wall at x = 0
 	k.position.x = 0.5
 	_step(k, 1)
-	_check("tile contact in state 4: hit box off, v 0, burst flag", not k.harmful and k.vel == Vector2.ZERO and k.burst_flag)
+	th.check("tile contact in state 4: hit box off, v 0, burst flag", not k.harmful and k.vel == Vector2.ZERO and k.burst_flag)
 	_step(k, 3)
-	_check("burst: one puff, slot active 0, removed", k.dead and k.puffs == 1 and not sl.active and _fx() - fx0 == 1, "%d %s" % [_fx() - fx0, sl.active])
+	th.check("burst: one puff, slot active 0, removed", k.dead and k.puffs == 1 and not sl.active and _fx() - fx0 == 1, "%d %s" % [_fx() - fx0, sl.active])
 	# --- orphan: owner dying -> blink 2 s -> removed (slot not written any more)
 	var sl2 := _slot(0)
 	var o := _mk(1, sl2, owner_at + Vector2(36, -16))
 	_step(o, 30)
 	sl2.dying = true
 	_step(o, 2)
-	_check("owner dying (read by the sync): state 6", o.state == 6, "%d" % o.state)
+	th.check("owner dying (read by the sync): state 6", o.state == 6, "%d" % o.state)
 	_step(o, 125)
-	_check("orphan removed after the 2 s blink", o.dead, "%d" % o.state)
+	th.check("orphan removed after the 2 s blink", o.dead, "%d" % o.state)
 	# --- mode 2: rain drop: blink 0.8 s, visible to 1.6 s, falls (0, 150), blade rotated -pi/2 (dir >= 0), burst on the floor
 	var r := _mk(2, null, Vector2(300, 100))
 	wall_x = 1.0e9
 	floor_y = 400.0
 	_step(r, 1)
-	_check("rain: state 1, hit box off", r.state == 1 and not r.harmful)
+	th.check("rain: state 1, hit box off", r.state == 1 and not r.harmful)
 	_step(r, 40)
-	_check("rain: blinking before 0.8 s", not r.harmful and r.state == 1)
+	th.check("rain: blinking before 0.8 s", not r.harmful and r.state == 1)
 	_step(r, 12)
-	_check("rain: visible between 0.8 and 1.6 s", r.visible_part and not r.harmful)
+	th.check("rain: visible between 0.8 and 1.6 s", r.visible_part and not r.harmful)
 	_step(r, 60)
-	_check("rain: after 1.6 s state 4, anim 1, v (0, 150), hit box on, blade rotated", r.state == 4 and r.vel == Vector2(0, 150) and r.harmful and r.spr.animation == "a001" and absf(absf(r.piv.rotation) - PI / 2.0) < 0.001, "%d %s %f" % [r.state, r.vel, r.piv.rotation])
+	th.check("rain: after 1.6 s state 4, anim 1, v (0, 150), hit box on, blade rotated", r.state == 4 and r.vel == Vector2(0, 150) and r.harmful and r.spr.animation == "a001" and absf(absf(r.piv.rotation) - PI / 2.0) < 0.001, "%d %s %f" % [r.state, r.vel, r.piv.rotation])
 	var n := 0
 	while not r.dead and n < 400:
 		_step(r, 1)
 		n += 1
-	_check("rain falls to the floor and bursts", r.dead and r.position.y >= 400.0 and r.puffs == 1, "%s %d" % [r.position, n])
+	th.check("rain falls to the floor and bursts", r.dead and r.position.y >= 400.0 and r.puffs == 1, "%s %d" % [r.position, n])
 	for i in 400:
 		await physics_frame
 	var left := _fx()
-	_check("no FxSprite left after 6 s", left == 0, str(left))
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("no FxSprite left after 6 s", left == 0, str(left))
+	th.finish()

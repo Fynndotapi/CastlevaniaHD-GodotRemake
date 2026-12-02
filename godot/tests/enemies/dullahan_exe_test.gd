@@ -3,12 +3,7 @@
 # Shots (step 6): ground blades (first 0x40000001, later base | 0x80, no bit 3 = 8) and the ghost head (learningset row 0x33 flags, no bit 3) are
 # NOT breakable by the player; the head box 0x40000009 (bit 3) is. Effects (step 7): the neck flame, the head ring and the piece smoke free themselves.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 const FLOOR := 300.0
 
@@ -31,10 +26,10 @@ func _init() -> void:
 	# Shots (rule 9): not breakable. The blade and ghost carry the exe hit flags, never bit 3 (8); the head box does.
 	var b := EnemyGroundBlade.make(Vector2.ZERO, -1, 10.0)
 	root.add_child(b)
-	_check("blade: not breakable (no flag bit 3 = 8, no hurt_rect / take_player_hit / hp)", (b.flags & 8) == 0 and not b.has_method("hurt_rect") and not b.has_method("take_player_hit") and not ("hp" in b), "flags=%x" % b.flags)
+	th.check("blade: not breakable (no flag bit 3 = 8, no hurt_rect / take_player_hit / hp)", (b.flags & 8) == 0 and not b.has_method("hurt_rect") and not b.has_method("take_player_hit") and not ("hp" in b), "flags=%x" % b.flags)
 	var g := EnemyGhostChaser.launch(Vector2.ZERO, -1, 10.0, func() -> Array: return [])
 	root.add_child(g)
-	_check("ghost head: not breakable (no flag bit 3 = 8)", (g.flags & 8) == 0 and not g.has_method("hurt_rect") and not g.has_method("take_player_hit") and not ("hp" in g), "flags=%x" % g.flags)
+	th.check("ghost head: not breakable (no flag bit 3 = 8)", (g.flags & 8) == 0 and not g.has_method("hurt_rect") and not g.has_method("take_player_hit") and not ("hp" in g), "flags=%x" % g.flags)
 	b.free()
 	g.free()
 	# Death effects: neck flame (step 2), head ring (every 0.5 s while burning), piece smoke on the first floor touch. All free themselves.
@@ -72,12 +67,12 @@ func _init() -> void:
 			neck_follow = true
 		if m.removed and m.fx_n >= 1:
 			break
-	_check("neck flame + head ring + piece smoke spawn on death", fx_seen and m.fx_n >= 1, "fx_n=%d removed=%s" % [m.fx_n, str(m.removed)])
+	th.check("neck flame + head ring + piece smoke spawn on death", fx_seen and m.fx_n >= 1, "fx_n=%d removed=%s" % [m.fx_n, str(m.removed)])
 	# flame start 0x823097f0: anim 0x3b (not 0x97), palette row 0x97, additive, behind the body parts
-	_check("flame object: com00 anim 0x3b, palette 0x97, additive", flame_ok)
-	_check("flame object: z just behind the enemy parts", flame_z == DrawOrder.ENEMY - 1, str(flame_z))
-	_check("ring emitter turns pi rad/s (0x82309b20 / 0x82103530)", is_equal_approx(ring_turn, PI / 60.0), "%f" % ring_turn)
-	_check("neck emitter follows pts4 record 8 (one update behind the pose)", neck_follow and neck_d < 4.0, "%f" % neck_d)
+	th.check("flame object: com00 anim 0x3b, palette 0x97, additive", flame_ok)
+	th.check("flame object: z just behind the enemy parts", flame_z == DrawOrder.ENEMY - 1, str(flame_z))
+	th.check("ring emitter turns pi rad/s (0x82309b20 / 0x82103530)", is_equal_approx(ring_turn, PI / 60.0), "%f" % ring_turn)
+	th.check("neck emitter follows pts4 record 8 (one update behind the pose)", neck_follow and neck_d < 4.0, "%f" % neck_d)
 	# 5 s after the body is gone: every effect freed itself (smoke life 2.5 s, flame anim, bursts)
 	var left := 0
 	for i in 360:
@@ -85,11 +80,10 @@ func _init() -> void:
 		left = root.get_children().filter(func(c): return c is FxSprite or c is FxBurst).size()
 		if left == 0:
 			break
-	_check("effects free themselves when the owner is removed", left == 0, "left=%d" % left)
+	th.check("effects free themselves when the owner is removed", left == 0, "left=%d" % left)
 	for c in root.get_children():
 		if c != target:
 			c.queue_free()
 	await physics_frame
 	await physics_frame
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

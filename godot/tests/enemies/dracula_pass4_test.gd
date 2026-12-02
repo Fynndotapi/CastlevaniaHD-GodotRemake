@@ -2,12 +2,8 @@
 # Dracula RE pass 4 Godot fix lists (docs/enemies/x1dr00.md / x1dr01.md): warp-mask quads, pillar draw data + flames, boss stat floats (Hard x2 per form), cast fireball anim 13,
 # second boss track BGM_3_B3, fireball power = ATK, effects free themselves.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 var shots: Array = []
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	call_deferred("_run")
@@ -19,14 +15,14 @@ func _run() -> void:
 	fx.start(Vector2(100, 200))
 	fx.update(0.1, 0.1, 0.016)
 	var q: Dictionary = fx.quad_data(fx.r_hw[1], fx.r_h[1], fx.r_a, 1.0)
-	_check("R quad: point, top inner, top outer, bottom outer", q.pts[0] == Vector2(100, 200) and q.pts[1].x == 100.0 and q.pts[1].y < 200.0 and q.pts[2].x > 100.0 and q.pts[2].y == q.pts[1].y and q.pts[3] == Vector2(q.pts[2].x, 200.0), str(q.pts))
-	_check("R quad UVs (1,1) (1,0) (0,0) (0,1)", q.uvs == PackedVector2Array([Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector2(0, 1)]))
-	_check("R quad vertex alphas 0xff / 0x80 / 0 / 0", absf(q.cols[0].a - 1.0) < 0.01 and absf(q.cols[1].a - 128.0 / 255.0) < 0.01 and q.cols[2].a == 0.0 and q.cols[3].a == 0.0)
-	_check("R_0 opens to the left, R_1 to the right", fx.r_hw[0] < 0.0 and fx.r_hw[1] > 0.0)
-	_check("R: normal alpha blend (no additive material), layer FRONT", fx.material == null and fx.z_index == DrawOrder.FRONT)
+	th.check("R quad: point, top inner, top outer, bottom outer", q.pts[0] == Vector2(100, 200) and q.pts[1].x == 100.0 and q.pts[1].y < 200.0 and q.pts[2].x > 100.0 and q.pts[2].y == q.pts[1].y and q.pts[3] == Vector2(q.pts[2].x, 200.0), str(q.pts))
+	th.check("R quad UVs (1,1) (1,0) (0,0) (0,1)", q.uvs == PackedVector2Array([Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector2(0, 1)]))
+	th.check("R quad vertex alphas 0xff / 0x80 / 0 / 0", absf(q.cols[0].a - 1.0) < 0.01 and absf(q.cols[1].a - 128.0 / 255.0) < 0.01 and q.cols[2].a == 0.0 and q.cols[3].a == 0.0)
+	th.check("R_0 opens to the left, R_1 to the right", fx.r_hw[0] < 0.0 and fx.r_hw[1] > 0.0)
+	th.check("R: normal alpha blend (no additive material), layer FRONT", fx.material == null and fx.z_index == DrawOrder.FRONT)
 	fx.update(0.5, 0.3, 0.016)
-	_check("N bands: two, with the es10_01 x warp_mask shader, layer FRONT", fx.bands.size() == 2 and fx.bands[0].material is ShaderMaterial and fx.bands[1].z_index == DrawOrder.FRONT and fx.n_on)
-	_check("N_0 / N_1 mask v end 1 / 0", fx.bands[0].material.get_shader_parameter("ve") == 1.0 and fx.bands[1].material.get_shader_parameter("ve") == 0.0)
+	th.check("N bands: two, with the es10_01 x warp_mask shader, layer FRONT", fx.bands.size() == 2 and fx.bands[0].material is ShaderMaterial and fx.bands[1].z_index == DrawOrder.FRONT and fx.n_on)
+	th.check("N_0 / N_1 mask v end 1 / 0", fx.bands[0].material.get_shader_parameter("ve") == 1.0 and fx.bands[1].material.get_shader_parameter("ve") == 0.0)
 	await physics_frame
 
 	# ---- pillar: column width, tiles, flames, fire SE timing, extra delay (items 2 / 3)
@@ -41,12 +37,12 @@ func _run() -> void:
 	root.add_child(d)
 	d.start()
 	d._physics_process(0.016)   # state 1: ceiling ray + flames
-	_check("ceiling found, three flames, delays 0 / 0.5 / 0.5", d.has_ceiling and d.flames.size() == 3 and d.flames[0].delay == 0.0 and d.flames[1].delay == 0.5 and d.flames[2].delay == 0.5, str(d.flames.size()))
-	_check("flame points at the base and +-8 px", d.flames[0].pt.x == d.base_pt.x and d.flames[1].pt.x == d.base_pt.x + 8.0 and d.flames[2].pt.x == d.base_pt.x - 8.0)
+	th.check("ceiling found, three flames, delays 0 / 0.5 / 0.5", d.has_ceiling and d.flames.size() == 3 and d.flames[0].delay == 0.0 and d.flames[1].delay == 0.5 and d.flames[2].delay == 0.5, str(d.flames.size()))
+	th.check("flame points at the base and +-8 px", d.flames[0].pt.x == d.base_pt.x and d.flames[1].pt.x == d.base_pt.x + 8.0 and d.flames[2].pt.x == d.base_pt.x - 8.0)
 	var ceil_h := d.base_pt.y - d.top.y
-	_check("column tiles = ceil(height / 128)", d.column_tiles() == int(ceil(ceil_h / 128.0)), str(d.column_tiles(), " h ", ceil_h))
+	th.check("column tiles = ceil(height / 128)", d.column_tiles() == int(ceil(ceil_h / 128.0)), str(d.column_tiles(), " h ", ceil_h))
 	d._physics_process(0.016)   # state 2: flame 0 on + warning
-	_check("flame 0 on at once, flames 1 / 2 still off", d.flames[0].on and not d.flames[1].on and not d.flames[2].on)
+	th.check("flame 0 on at once, flames 1 / 2 still off", d.flames[0].on and not d.flames[1].on and not d.flames[2].on)
 	var warn_before := SePlayer.played.size()
 	var t := 0.0
 	var fired_at := -1.0
@@ -58,13 +54,13 @@ func _run() -> void:
 			f1_on = t
 		if d.state >= 4:
 			fired_at = t
-	_check("flames 1 / 2 switch on after 0.5 s", absf(f1_on - 0.5) < 0.03, str(f1_on))
-	_check("fire (state 4) when flame 2 is full: 1.0 s", absf(fired_at - 1.0) < 0.05, str(fired_at))
+	th.check("flames 1 / 2 switch on after 0.5 s", absf(f1_on - 0.5) < 0.03, str(f1_on))
+	th.check("fire (state 4) when flame 2 is full: 1.0 s", absf(fired_at - 1.0) < 0.05, str(fired_at))
 	d.w = 0.5
-	_check("column width 24 px at w = 0.5, 48 px at w = 1", d.column_width() == 24.0)
+	th.check("column width 24 px at w = 0.5, 48 px at w = 1", d.column_width() == 24.0)
 	d.w = 1.0
-	_check("column width 48 px at w = 1, region 32 px", d.column_width() == 48.0 and d.hit_rects()[0].size.x == 32.0)
-	_check("pillar not breakable", not d.has_method("take_player_hit") and (d.flags & 8) == 0)
+	th.check("column width 48 px at w = 1, region 32 px", d.column_width() == 48.0 and d.hit_rects()[0].size.x == 32.0)
+	th.check("pillar not breakable", not d.has_method("take_player_hit") and (d.flags & 8) == 0)
 	# extra delay (+0x1e4, DRA3 short pillars 0.5 s) delays the fire
 	var e := DraculaPillarCtl.DraculaPillar.new()
 	e.boss = boss
@@ -80,7 +76,7 @@ func _run() -> void:
 		t += 0.01
 		if e.state >= 4:
 			fe = t
-	_check("extra delay 0.5 s: fire at 1.5 s", absf(fe - 1.5) < 0.06, str(fe))
+	th.check("extra delay 0.5 s: fire at 1.5 s", absf(fe - 1.5) < 0.06, str(fe))
 	# pillar with no ceiling: no column (has_ceiling false), flames still run
 	var nc := DraculaPillarCtl.DraculaPillar.new()
 	nc.boss = boss
@@ -89,7 +85,7 @@ func _run() -> void:
 	root.add_child(nc)
 	nc.start()
 	nc._physics_process(0.016)
-	_check("no ceiling within 1024 px: no column", not nc.has_ceiling)
+	th.check("no ceiling within 1024 px: no column", not nc.has_ceiling)
 	# freeing with the owner
 	var nflames := d.flames.filter(func(f): return is_instance_valid(f.node)).size()
 	boss.set("removed", true)
@@ -98,27 +94,27 @@ func _run() -> void:
 	d._physics_process(0.016)
 	await physics_frame
 	await physics_frame
-	_check("pillar frees itself (and its flames) when the owner is gone", not is_instance_valid(d) and nflames == 3, str(nflames))
+	th.check("pillar frees itself (and its flames) when the owner is gone", not is_instance_valid(d) and nflames == 3, str(nflames))
 
 	# ---- boss stat floats (item 4): Hard 00_08 = 2 / 2 / 2 per form
 	var forms := [[DraculaForm1, "res://assets/enemies/boss_x1dr00", 800.0, 52.0, 2.0], [DraculaForm2, "res://assets/enemies/boss_x1dr01", 1500.0, 58.0, 9.0], [DraculaForm3, "res://assets/enemies/boss_dra3", 1200.0, 64.0, 6.0]]
 	var so := StageObjects.new()
 	so.data = StageObjects.load_data("00_08", true)
 	so.hard = true
-	_check("00_08 Hard boss floats 2 / 2 / 2", so.boss_stat_floats() == [2.0, 2.0, 2.0], str(so.boss_stat_floats()))
+	th.check("00_08 Hard boss floats 2 / 2 / 2", so.boss_stat_floats() == [2.0, 2.0, 2.0], str(so.boss_stat_floats()))
 	so.data = StageObjects.load_data("00_08")
 	so.hard = false
-	_check("00_08 Normal boss floats 1 / 1 / 1", so.boss_stat_floats() == [1.0, 1.0, 1.0])
+	th.check("00_08 Normal boss floats 1 / 1 / 1", so.boss_stat_floats() == [1.0, 1.0, 1.0])
 	for r in forms:
 		var f: EnemyBase = r[0].new()
 		f.stat_f = [2.0, 2.0, 2.0]
 		root.add_child(f)
 		f.setup(r[1], JSON.parse_string(FileAccess.get_file_as_string(r[1] + "/enemy.json")), null, true)
-		_check("%s Hard stats x2: HP %s ATK %s DEF %s" % [r[0].get_global_name(), f.max_hp, f.atk, f.def], f.max_hp == r[2] * 2.0 and f.atk == r[3] * 2.0 and f.def == r[4] * 2.0)
+		th.check("%s Hard stats x2: HP %s ATK %s DEF %s" % [r[0].get_global_name(), f.max_hp, f.atk, f.def], f.max_hp == r[2] * 2.0 and f.atk == r[3] * 2.0 and f.def == r[4] * 2.0)
 		var n: EnemyBase = r[0].new()
 		root.add_child(n)
 		n.setup(r[1], JSON.parse_string(FileAccess.get_file_as_string(r[1] + "/enemy.json")), null, false)
-		_check("%s Normal stats unchanged: HP %s ATK %s" % [r[0].get_global_name(), n.max_hp, n.atk], n.max_hp == r[2] and n.atk == r[3])
+		th.check("%s Normal stats unchanged: HP %s ATK %s" % [r[0].get_global_name(), n.max_hp, n.atk], n.max_hp == r[2] and n.atk == r[3])
 		f.queue_free()
 		n.queue_free()
 
@@ -137,10 +133,10 @@ func _run() -> void:
 	f1.latch_hell = true
 	f1._aux()
 	var hs := shots.filter(func(s): return s is DraculaHellfire)
-	_check("Hellfire spawner power = ATK (104 on Hard)", not hs.is_empty() and hs[0].atk == f1.atk and f1.atk == 104.0, str(hs[0].atk if not hs.is_empty() else -1))
+	th.check("Hellfire spawner power = ATK (104 on Hard)", not hs.is_empty() and hs[0].atk == f1.atk and f1.atk == 104.0, str(hs[0].atk if not hs.is_empty() else -1))
 	hs[0].fire()
 	var fbs := shots.filter(func(s): return s is DraculaHellfire.DraculaFireball)
-	_check("Hellfire fireballs carry the spawner's power (ATK)", not fbs.is_empty() and fbs[0].atk == f1.atk, str(fbs.size()))
+	th.check("Hellfire fireballs carry the spawner's power (ATK)", not fbs.is_empty() and fbs[0].atk == f1.atk, str(fbs.size()))
 	f1.queue_free()
 	for s in shots:
 		if is_instance_valid(s): s.queue_free()
@@ -150,14 +146,14 @@ func _run() -> void:
 	var cf := DraculaCastFireball.new()
 	cf.kind = 2
 	root.add_child(cf)
-	_check("cast fireball plays p_x1dr01 anim 13 looped", cf.spr != null and cf.spr.animation == "a013" and cf.spr.sprite_frames.get_animation_loop("a013"), str(cf.spr.animation if cf.spr else ""))
-	_check("cast fireball additive material", cf.spr.material == DraculaFx.mat2_add())
+	th.check("cast fireball plays p_x1dr01 anim 13 looped", cf.spr != null and cf.spr.animation == "a013" and cf.spr.sprite_frames.get_animation_loop("a013"), str(cf.spr.animation if cf.spr else ""))
+	th.check("cast fireball additive material", cf.spr.material == DraculaFx.mat2_add())
 	cf.queue_free()
 
 	# ---- second boss track (item 2)
-	_check("stage_bgm.json 00_08 extra = BGM_3_B3", StageBgm.cue_slot("00_08", 1) == "BGM_3_B3", StageBgm.cue_slot("00_08", 1))
-	_check("slot 1 falls back to the boss cue where there is no extra (00_07)", StageBgm.cue_slot("00_07", 1) == StageBgm.cue("00_07", true))
-	_check("slots -1 / 0 unchanged", StageBgm.cue_slot("00_08", -1) == "BGM_3_3" and StageBgm.cue_slot("00_08", 0) == "BGM_3_B2")
+	th.check("stage_bgm.json 00_08 extra = BGM_3_B3", StageBgm.cue_slot("00_08", 1) == "BGM_3_B3", StageBgm.cue_slot("00_08", 1))
+	th.check("slot 1 falls back to the boss cue where there is no extra (00_07)", StageBgm.cue_slot("00_07", 1) == StageBgm.cue("00_07", true))
+	th.check("slots -1 / 0 unchanged", StageBgm.cue_slot("00_08", -1) == "BGM_3_3" and StageBgm.cue_slot("00_08", 0) == "BGM_3_B2")
 	var b := BgmPlayer.create("00_08")
 	root.add_child(b)
 	b.play_stage()
@@ -166,9 +162,8 @@ func _run() -> void:
 	root.add_child(f2)
 	b.watch([f2])
 	f2.emit_signal("boss_music_extra")
-	_check("form 2 morph signal -> BGM slot 1 = BGM_3_B3", b.slot == 1 and b.cue_name == "BGM_3_B3", b.cue_name)
+	th.check("form 2 morph signal -> BGM slot 1 = BGM_3_B3", b.slot == 1 and b.cue_name == "BGM_3_B3", b.cue_name)
 	b.queue_free()
 	f2.queue_free()
 	await physics_frame
-	print("DONE fails=%d" % fails)
-	quit(1 if fails else 0)
+	th.finish()

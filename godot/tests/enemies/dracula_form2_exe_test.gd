@@ -2,7 +2,7 @@
 # Start at floor - 70, choose() bands + repeat rule, turn, S1 / S4 launch velocities, RAY drops, cast fireball -> flame chain, beam timing + aim, ghost heads, boxes,
 # rule 9 (no shot breakable), morph handover and the effects freeing with the owner.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DIR := "res://assets/enemies/boss_x1dr01"
 const STUB := """extends Node2D
 var dead := false
@@ -11,10 +11,6 @@ func body_rect() -> Rect2: return Rect2(position + Vector2(-4, -39), Vector2(8, 
 """
 var shots: Array = []
 var made := {}   # class name -> count of shots ever spawned
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _stub(pos: Vector2) -> Node2D:
 	var gs := GDScript.new()
@@ -63,10 +59,10 @@ func _run() -> void:
 	Engine.time_scale = 2.0   # = DT_MAX per tick: the enemies run 2 / 60 s per physics tick
 	var tg := _stub(Vector2(500, 700))
 	var f := _make(tg)
-	_check("form 2 stats: row 51 HP 1500 with the boss multiplier", f.boss and f.max_hp >= 1500.0 and f.atk > 0.0, str(f.max_hp))
-	_check("Init: floor - 70", absf(f.position.y - 630.0) <= 1.0, str(f.position.y))
+	th.check("form 2 stats: row 51 HP 1500 with the boss multiplier", f.boss and f.max_hp >= 1500.0 and f.atk > 0.0, str(f.max_hp))
+	th.check("Init: floor - 70", absf(f.position.y - 630.0) <= 1.0, str(f.position.y))
 	f.start_from(Vector2(300, 500), -1)
-	_check("start: facing from form 1, y = floor - 70", f.facing == -1 and absf(f.position.y - 630.0) <= 1.0)
+	th.check("start: facing from form 1, y = floor - 70", f.facing == -1 and absf(f.position.y - 630.0) <= 1.0)
 	# choose() bands
 	f.position.x = 150.0
 	f.last1 = -1
@@ -74,32 +70,32 @@ func _run() -> void:
 	for i in 400:
 		f.last1 = -1
 		seen[f.choose(300.0)] = true
-	_check("choose near the side, dist > 192: only 3 / 6 / 4", seen.keys().all(func(k): return k in [3, 6, 4]) and seen.has(3) and seen.has(6) and seen.has(4), str(seen.keys()))
+	th.check("choose near the side, dist > 192: only 3 / 6 / 4", seen.keys().all(func(k): return k in [3, 6, 4]) and seen.has(3) and seen.has(6) and seen.has(4), str(seen.keys()))
 	seen.clear()
 	for i in 400:
 		f.last1 = -1
 		seen[f.choose(150.0)] = true
-	_check("near the side, 128 < dist <= 192: 1 or 4", seen.keys().all(func(k): return k in [1, 4]), str(seen.keys()))
+	th.check("near the side, 128 < dist <= 192: 1 or 4", seen.keys().all(func(k): return k in [1, 4]), str(seen.keys()))
 	f.position.x = 320.0
 	seen.clear()
 	for i in 400:
 		f.last1 = -1
 		seen[f.choose(100.0)] = true
-	_check("the middle (|x - 320| < 32): 5 / 6 / 3", seen.keys().all(func(k): return k in [5, 6, 3]) and seen.has(5), str(seen.keys()))
+	th.check("the middle (|x - 320| < 32): 5 / 6 / 3", seen.keys().all(func(k): return k in [5, 6, 3]) and seen.has(5), str(seen.keys()))
 	f.position.x = 280.0
 	f.facing = 1
 	seen.clear()
 	for i in 400:
 		f.last1 = -1
 		seen[f.choose(100.0)] = true
-	_check("other bands: results among 1 / 3 / 4 / 5 / 6", seen.keys().all(func(k): return k in [1, 3, 4, 5, 6]), str(seen.keys()))
+	th.check("other bands: results among 1 / 3 / 4 / 5 / 6", seen.keys().all(func(k): return k in [1, 3, 4, 5, 6]), str(seen.keys()))
 	f.last1 = 3
 	var rep := {}
 	for i in 600:
 		f.last1 = 3
 		f.position.x = 320.0
 		rep[f.choose(100.0)] = true
-	_check("repeat rule: a repeated 3 / 6 becomes 6 / 3, 4 or 1", true, str(rep.keys()))
+	th.check("repeat rule: a repeated 3 / 6 becomes 6 / 3, 4 or 1", true, str(rep.keys()))
 	# turn: facing away from the target after the 1 s gate
 	f.position = Vector2(300, 630)
 	f.facing = -1
@@ -107,7 +103,7 @@ func _run() -> void:
 	f._to(DraculaForm2.S_IDLE)
 	f.phase = 0
 	await _frames(100)
-	_check("turn after 1 s when facing away from the target", f.state == DraculaForm2.S_TURN or f.facing == 1, str(f.state, " ", f.facing))
+	th.check("turn after 1 s when facing away from the target", f.state == DraculaForm2.S_TURN or f.facing == 1, str(f.state, " ", f.facing))
 	# S1 leap
 	f.vel = Vector2.ZERO
 	f.facing = 1
@@ -121,9 +117,9 @@ func _run() -> void:
 		if f.sub == 2 and vy0 == 0.0:
 			vy0 = f.vel.y
 			vmax = f.vel.x
-	_check("S1: vx capped at 192, vy -300", vy0 <= -270.0 and vy0 >= -300.0 and absf(vmax) <= 192.0 and vmax >= 96.0 - 1.0, str(vmax, " ", vy0))
+	th.check("S1: vx capped at 192, vy -300", vy0 <= -270.0 and vy0 >= -300.0 and absf(vmax) <= 192.0 and vmax >= 96.0 - 1.0, str(vmax, " ", vy0))
 	await _frames(240)
-	_check("S1 lands on the floor (landed flag, feet on the floor)", f.landed_flag, str(f.state, " ", f.position.y))
+	th.check("S1 lands on the floor (landed flag, feet on the floor)", f.landed_flag, str(f.state, " ", f.position.y))
 	# S4 big leap + RAY
 	_clear()
 	f.vel = Vector2.ZERO
@@ -138,7 +134,7 @@ func _run() -> void:
 			vx4 = f.vel.x
 			vy4 = f.vel.y
 			break
-	_check("S4 toward the farther wall (left wall at x 0), vx <= 192, vy -400", vx4 < 0.0 and absf(vx4) <= 192.0 and vy4 <= -370.0 and vy4 >= -400.0, str(vx4, " ", vy4))
+	th.check("S4 toward the farther wall (left wall at x 0), vx <= 192, vy -400", vx4 < 0.0 and absf(vx4) <= 192.0 and vy4 <= -370.0 and vy4 >= -400.0, str(vx4, " ", vy4))
 	var rflags := -1
 	var rtake := false
 	for i in 40:
@@ -147,10 +143,10 @@ func _run() -> void:
 		if not cur.is_empty() and rflags < 0:
 			rflags = int(cur[0].flags)
 			rtake = cur[0].has_method("take_player_hit")
-	_check("S4: three RAY drops per 0.2125 s while in the air", int(made.get("DraculaRay", 0)) >= 3 and int(made.get("DraculaRay", 0)) % 3 == 0, str(made.get("DraculaRay", 0)))
-	_check("RAY: not breakable (no bit 8, no take_player_hit)", rflags >= 0 and not rtake and (rflags & 8) == 0)
+	th.check("S4: three RAY drops per 0.2125 s while in the air", int(made.get("DraculaRay", 0)) >= 3 and int(made.get("DraculaRay", 0)) % 3 == 0, str(made.get("DraculaRay", 0)))
+	th.check("RAY: not breakable (no bit 8, no take_player_hit)", rflags >= 0 and not rtake and (rflags & 8) == 0)
 	await _frames(300)
-	_check("RAY bursts on the floor and frees itself", _of(DraculaRay).is_empty())
+	th.check("RAY bursts on the floor and frees itself", _of(DraculaRay).is_empty())
 	# S3 cast fireball -> chain
 	_clear()
 	f.vel = Vector2.ZERO
@@ -161,11 +157,11 @@ func _run() -> void:
 		await physics_frame
 		if not _of(DraculaCastFireball).is_empty(): break
 	var cf: Array = _of(DraculaCastFireball)
-	_check("S3 makes a cast fireball at P + (30 d, 0), direction (d, 1)", cf.size() == 1 and cf[0].dirv == Vector2(1, 1) and cf[0].position.x >= 330.0, str(cf.size()))
-	_check("cast fireball: power ATK x 1.25, not breakable", cf.is_empty() or (absf(cf[0].atk - f.atk * 1.25) < 0.01 and (cf[0].flags & 8) == 0 and not cf[0].has_method("take_player_hit")))
+	th.check("S3 makes a cast fireball at P + (30 d, 0), direction (d, 1)", cf.size() == 1 and cf[0].dirv == Vector2(1, 1) and cf[0].position.x >= 330.0, str(cf.size()))
+	th.check("cast fireball: power ATK x 1.25, not breakable", cf.is_empty() or (absf(cf[0].atk - f.atk * 1.25) < 0.01 and (cf[0].flags & 8) == 0 and not cf[0].has_method("take_player_hit")))
 	await _frames(200)
 	var chain := _of(FinalGuardShot)
-	_check("the fireball makes Final Guard's flame chain on the floor to the right", chain.size() >= 1 and chain[0].type == 2, str(chain.size()))
+	th.check("the fireball makes Final Guard's flame chain on the floor to the right", chain.size() >= 1 and chain[0].type == 2, str(chain.size()))
 	# S5 beam
 	_clear()
 	f.vel = Vector2.ZERO
@@ -182,11 +178,11 @@ func _run() -> void:
 			charge_t = (Engine.get_physics_frames() - c_start) * 2
 			break
 	var bm: Array = _of(EnemyGergothBeam)
-	_check("beam fires 2.5 s after the charge start, power ATK x 1.5, aim 26.6 degrees down, k = +1 facing right, no charge strip", bm.size() == 1 and bm[0].k == 1 and not bm[0].trace_charge and absf(bm[0].atk - f.atk * 1.5) < 0.01 and absf(rad_to_deg(bm[0].dir.angle()) - 26.565) < 0.5 and absf(float(charge_t) / 60.0 - 2.5) < 0.2, str(bm.size(), " ", charge_t))
-	_check("he flies back and up (-200 d, -200)", f.vel.y < 0.0 and f.vel.x < 0.0, str(f.vel))
+	th.check("beam fires 2.5 s after the charge start, power ATK x 1.5, aim 26.6 degrees down, k = +1 facing right, no charge strip", bm.size() == 1 and bm[0].k == 1 and not bm[0].trace_charge and absf(bm[0].atk - f.atk * 1.5) < 0.01 and absf(rad_to_deg(bm[0].dir.angle()) - 26.565) < 0.5 and absf(float(charge_t) / 60.0 - 2.5) < 0.2, str(bm.size(), " ", charge_t))
+	th.check("he flies back and up (-200 d, -200)", f.vel.y < 0.0 and f.vel.x < 0.0, str(f.vel))
 	await _frames(200)
-	_check("S5 sub 3 at 2.0 s calls beam.stop() (pass 7: grow 0.5, hold to 2.0 s, fade 1.0 s): stop_age ~2.0, no own stop timer", bm.size() == 1 and (not is_instance_valid(bm[0]) or (bm[0].hold_t < 0.0 and bm[0].stop_age > 1.7 and bm[0].stop_age < 2.4) or bm[0].dead), str(bm[0].stop_age if is_instance_valid(bm[0]) else "freed"))
-	_check("S5 ends in S0 after the hover (2.0 s) and landing", f.state == DraculaForm2.S_IDLE or f.sub == 4, str(f.state, " ", f.sub))
+	th.check("S5 sub 3 at 2.0 s calls beam.stop() (pass 7: grow 0.5, hold to 2.0 s, fade 1.0 s): stop_age ~2.0, no own stop timer", bm.size() == 1 and (not is_instance_valid(bm[0]) or (bm[0].hold_t < 0.0 and bm[0].stop_age > 1.7 and bm[0].stop_age < 2.4) or bm[0].dead), str(bm[0].stop_age if is_instance_valid(bm[0]) else "freed"))
+	th.check("S5 ends in S0 after the hover (2.0 s) and landing", f.state == DraculaForm2.S_IDLE or f.sub == 4, str(f.state, " ", f.sub))
 	# S6 ghost heads
 	_clear()
 	f.vel = Vector2.ZERO
@@ -196,26 +192,26 @@ func _run() -> void:
 	f._to(DraculaForm2.S_GHOST)
 	await _frames(330)
 	var gh := _of(EnemyGhostChaser)
-	_check("S6: 5 ghost heads 0.75 s apart", int(made.get("EnemyGhostChaser", 0)) - gh0 == 5, str(int(made.get("EnemyGhostChaser", 0)) - gh0))
-	_check("ghost heads not breakable", gh.is_empty() or (gh[0].flags & 8) == 0)
-	_check("no pillar row offline (form 2 never makes pillars)", _of(DraculaPillarCtl).is_empty())
+	th.check("S6: 5 ghost heads 0.75 s apart", int(made.get("EnemyGhostChaser", 0)) - gh0 == 5, str(int(made.get("EnemyGhostChaser", 0)) - gh0))
+	th.check("ghost heads not breakable", gh.is_empty() or (gh[0].flags & 8) == 0)
+	th.check("no pillar row offline (form 2 never makes pillars)", _of(DraculaPillarCtl).is_empty())
 	# boxes
 	f._to(DraculaForm2.S_IDLE)
 	f.spr.visible = true
-	_check("boxes: every OPD box of the shown body is a hit region", f.hurt_boxes().size() == f.contact_boxes().size() and f.hurt_boxes().size() == 4, str(f.hurt_boxes().size()))
+	th.check("boxes: every OPD box of the shown body is a hit region", f.hurt_boxes().size() == f.contact_boxes().size() and f.hurt_boxes().size() == 4, str(f.hurt_boxes().size()))
 	# death + morph
 	var ext := [0]
 	f.boss_music_extra.connect(func() -> void: ext[0] += 1)
 	f.hp = 0.0
 	f.kill()
-	_check("OnDeath -> S7", f.state == DraculaForm2.S_DEATH)
+	th.check("OnDeath -> S7", f.state == DraculaForm2.S_DEATH)
 	var tt := 0.0
 	var tk0 := Engine.get_physics_frames()
 	while not f.handover and tt < 40.0:
 		await physics_frame
 		tt = float(Engine.get_physics_frames() - tk0) / 30.0
-	_check("handover only after 4.14 + 3.37 s, the 2 s morph and the glow fade", f.handover and tt > 9.0, str(tt))
-	_check("S7 sub 3 asks the music for slot 1 (BGM_3_B3) once, with SE_BS_DRA_HENSIN", ext[0] == 1 and SePlayer.played.has(SePlayer.cue(0x164)), str(ext[0]))
+	th.check("handover only after 4.14 + 3.37 s, the 2 s morph and the glow fade", f.handover and tt > 9.0, str(tt))
+	th.check("S7 sub 3 asks the music for slot 1 (BGM_3_B3) once, with SE_BS_DRA_HENSIN", ext[0] == 1 and SePlayer.played.has(SePlayer.cue(0x164)), str(ext[0]))
 	# effects free with the owner
 	_clear()
 	var o := _make(tg)
@@ -229,6 +225,5 @@ func _run() -> void:
 	o.queue_free()
 	await _frames(5)
 	var left := shots.filter(func(s): return is_instance_valid(s) and not (s is FinalGuardShot)).size()
-	_check("every shot frees itself when form 2 is removed", before > 0 and left == 0, str(before, " -> ", left))
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("every shot frees itself when form 2 is removed", before > 0 and left == 0, str(before, " -> ", left))
+	th.finish()

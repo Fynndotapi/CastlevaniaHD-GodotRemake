@@ -2,14 +2,10 @@
 # DllShotFumaDokugan = dllshotSoulFumaDokugan (0, 0x56): modes 0 head, 1 aimed ball (burst by sub), 2 fragment, 3 fire pillar, 4 rain skull.
 extends SceneTree
 const DT := 1.0 / 60.0
-var fails := 0
+var th := TestHarness.new(self)
 var kids: Array = []
 var wall_x := 1.0e9
 var floor_y := 1.0e9
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _solid(p: Vector2) -> bool:
 	return p.x >= wall_x or p.y >= floor_y
@@ -55,123 +51,122 @@ func _burst(word: int, floor_hit := false) -> DllShotFumaDokugan:   # a ball tha
 func _init() -> void:
 	# --- mode 1 aimed ball: 170 px/s along the unit vector, not breakable, no gravity, palette cycle
 	var ball := _spawn({"pos": Vector2.ZERO, "vel": Vector2(30, 0), "mode": 1, "flags": 0x40001102, "power": 20.0})
-	_check("ball: state 2, speed 170, hit box on", ball.state == 2 and ball.harmful and is_equal_approx(ball.vel.length(), 170.0), str(ball.vel))
-	_check("ball: not breakable (no take_player_hit, flags bit 3 clear)", not ball.has_method("take_player_hit") and (ball.flags & 8) == 0)
-	_check("ball: part speed 2.0 (post-init)", ball.spr.speed_scale == 2.0)
+	th.check("ball: state 2, speed 170, hit box on", ball.state == 2 and ball.harmful and is_equal_approx(ball.vel.length(), 170.0), str(ball.vel))
+	th.check("ball: not breakable (no take_player_hit, flags bit 3 clear)", not ball.has_method("take_player_hit") and (ball.flags & 8) == 0)
+	th.check("ball: part speed 2.0 (post-init)", ball.spr.speed_scale == 2.0)
 	_step(ball, 30)
-	_check("ball: straight, no gravity", absf(ball.vel.y) < 0.01 and ball.position.x > 80.0 and absf(ball.position.y) < 0.01, str(ball.position))
-	_check("ball: palette row cycles", ball.pal_idx == 30 % 7)
+	th.check("ball: straight, no gravity", absf(ball.vel.y) < 0.01 and ball.position.x > 80.0 and absf(ball.position.y) < 0.01, str(ball.position))
+	th.check("ball: palette row cycles", ball.pal_idx == 30 % 7)
 	var n := _until_dead(ball)
-	_check("ball: removed 3 s + 2 updates after the spawn", absf((n + 30) * DT - 3.0) < 3.0 * DT + 0.02 and ball.dead, "%d" % n)
+	th.check("ball: removed 3 s + 2 updates after the spawn", absf((n + 30) * DT - 3.0) < 3.0 * DT + 0.02 and ball.dead, "%d" % n)
 	var ba := _spawn({"pos": Vector2.ZERO, "vel": Vector2(-1, -1), "mode": 1, "flags": 0x40001102, "power": 20.0})
-	_check("ball going up-left: flip bits 1 and 0 (mirrored, vertical)", ba._mirror and ba._flip_v)
+	th.check("ball going up-left: flip bits 1 and 0 (mirrored, vertical)", ba._mirror and ba._flip_v)
 
 	# --- burst sub 0: only the explosion (anim 4 once, speed 0.5, rotated to the normal)
 	var b0 := _burst(0x01)
-	_check("sub 0: no children, state 3 (explosion), v = 0", kids.is_empty() and b0.state == 3 and b0.vel == Vector2.ZERO and not b0.harmful, str(kids.size()))
-	_check("sub 0: explosion anim a004 at speed 0.5, wall normal (-1, 0): angle pi/2", b0.spr.animation == "a004" and b0.spr.speed_scale == 0.5 and absf(b0.angle - PI / 2.0) < 0.001)
+	th.check("sub 0: no children, state 3 (explosion), v = 0", kids.is_empty() and b0.state == 3 and b0.vel == Vector2.ZERO and not b0.harmful, str(kids.size()))
+	th.check("sub 0: explosion anim a004 at speed 0.5, wall normal (-1, 0): angle pi/2", b0.spr.animation == "a004" and b0.spr.speed_scale == 0.5 and absf(b0.angle - PI / 2.0) < 0.001)
 	b0._on_boom_done()
 	_until_dead(b0)
-	_check("sub 0: freed after the explosion", b0.dead)
+	th.check("sub 0: freed after the explosion", b0.dead)
 
 	# --- sub 1: four mode 2 fragments at +-36 / +-72 deg, 200 px/s, breakable
 	var b1 := _burst(0x11)
-	_check("sub 1: four fragments, no pillar", kids.size() == 4 and kids.all(func(k): return k.mode == 2), str(kids.size()))
+	th.check("sub 1: four fragments, no pillar", kids.size() == 4 and kids.all(func(k): return k.mode == 2), str(kids.size()))
 	if kids.size() == 4:
 		var angs := kids.map(func(k): return snappedf(absf(k._spec_vel.angle_to(Vector2.LEFT)), 0.01))
 		angs.sort()
-		_check("fragments at 36, 36, 72, 72 deg around the normal", angs == [0.63, 0.63, 1.26, 1.26] and absf(kids[0]._spec_vel.length() - 200.0) < 0.1, str(angs))
+		th.check("fragments at 36, 36, 72, 72 deg around the normal", angs == [0.63, 0.63, 1.26, 1.26] and absf(kids[0]._spec_vel.length() - 200.0) < 0.1, str(angs))
 		var fr: DllShotFumaDokugan = kids[0]
-		_check("fragment breakable: flags | 8, hurt_rect + take_player_hit", (fr.flags & 8) != 0 and fr.has_method("take_player_hit") and fr.has_method("hurt_rect"))
+		th.check("fragment breakable: flags | 8, hurt_rect + take_player_hit", (fr.flags & 8) != 0 and fr.has_method("take_player_hit") and fr.has_method("hurt_rect"))
 		fr.vel = Vector2(0, 0)
 		_step(fr, 30)
-		_check("fragment: gravity 460 (always down; stepped twice per frame here: 1 s)", absf(fr.vel.y - 460.0) < 1.0, str(fr.vel))
+		th.check("fragment: gravity 460 (always down; stepped twice per frame here: 1 s)", absf(fr.vel.y - 460.0) < 1.0, str(fr.vel))
 		fr.take_player_hit(5.0, 1, Vector2.ZERO)
-		_check("fragment hit: stops, hit box off", not fr.harmful and fr.vel == Vector2.ZERO)
+		th.check("fragment hit: stops, hit box off", not fr.harmful and fr.vel == Vector2.ZERO)
 		_until_dead(fr)
-		_check("broken fragment freed", fr.dead)
+		th.check("broken fragment freed", fr.dead)
 	for k in kids: k.queue_free()
 
 	# --- sub 2 on a floor: four fragments + a mode 3 pillar standing up (angle 0); sub 3: the short variant
 	var b2 := _burst(0x21, true)
-	_check("sub 2: four fragments and one pillar", kids.size() == 5 and kids.filter(func(k): return k.mode == 3).size() == 1, str(kids.size()))
+	th.check("sub 2: four fragments and one pillar", kids.size() == 5 and kids.filter(func(k): return k.mode == 3).size() == 1, str(kids.size()))
 	var pil: DllShotFumaDokugan = null
 	for k in kids:
 		if k.mode == 3:
 			pil = k
 	if pil != null:
-		_check("pillar: state 5, hit box on, angle 0 (floor normal up), anim 1 (hibashira 50)", pil.state == 5 and pil.harmful and pil.angle == 0.0 and pil.spr.animation == "a001")
-		_check("pillar: three flames at the base", pil.flames.size() == 3)
-		_check("pillar: not breakable (flags bit 3 clear, no take_player_hit)", not pil.has_method("take_player_hit") and (pil.flags & 8) == 0)
+		th.check("pillar: state 5, hit box on, angle 0 (floor normal up), anim 1 (hibashira 50)", pil.state == 5 and pil.harmful and pil.angle == 0.0 and pil.spr.animation == "a001")
+		th.check("pillar: three flames at the base", pil.flames.size() == 3)
+		th.check("pillar: not breakable (flags bit 3 clear, no take_player_hit)", not pil.has_method("take_player_hit") and (pil.flags & 8) == 0)
 		pil.spr.frame = 5
 		var r: Array = pil.hit_rects()
-		_check("pillar: hit box = the grown frame box above the base", r.size() == 1 and r[0].size.y > 30.0 and r[0].end.y <= pil.position.y + 0.01, str(r))
+		th.check("pillar: hit box = the grown frame box above the base", r.size() == 1 and r[0].size.y > 30.0 and r[0].end.y <= pil.position.y + 0.01, str(r))
 		pil._on_boom_done()
 		_step(pil, 3)
-		_check("pillar: anim end stops it, parts hidden", pil.state >= 7 and not pil.spr.visible)
+		th.check("pillar: anim end stops it, parts hidden", pil.state >= 7 and not pil.spr.visible)
 		_until_dead(pil)
-		_check("pillar freed", pil.dead)
+		th.check("pillar freed", pil.dead)
 	for k in kids: k.queue_free()
 	var b3 := _burst(0x31, true)
 	var pv: DllShotFumaDokugan = null
 	for k in kids:
 		if k.mode == 3:
 			pv = k
-	_check("sub 3: pillar variant 0x13 -> hibashira anim 2 (30)", pv != null and pv.sub == 1 and pv.spr.animation == "a002")
+	th.check("sub 3: pillar variant 0x13 -> hibashira anim 2 (30)", pv != null and pv.sub == 1 and pv.spr.animation == "a002")
 	for k in kids: k.queue_free()
 	# pillar rotations by the normal: left pi/2, right 3 pi/2, down pi
 	for c in [[Vector2(-1, 0), PI / 2.0], [Vector2(1, 0), PI * 1.5], [Vector2(0, 1), PI], [Vector2(0, -1), 0.0]]:
 		var p := DllShotFumaDokugan.make({"pos": Vector2.ZERO, "vel": c[0], "mode": 3, "flags": 0x40000042, "power": 1.0}, null)
-		_check("pillar angle for normal %s" % str(c[0]), absf(p.angle - c[1]) < 0.001, str(p.angle))
+		th.check("pillar angle for normal %s" % str(c[0]), absf(p.angle - c[1]) < 0.001, str(p.angle))
 		p.free()
 	var pp := _spawn({"pos": Vector2.ZERO, "vel": Vector2(0, -1), "mode": 3, "flags": 0x40000042, "power": 1.0})
 	pp.on_player_hit()
-	_check("pillar: a player body contact does nothing (vt+0x44 acts in mode 4 only, AL-P2-3)", pp.harmful)
+	th.check("pillar: a player body contact does nothing (vt+0x44 acts in mode 4 only, AL-P2-3)", pp.harmful)
 	pp.on_guarded()
-	_check("pillar: the guard stops it (vt+0x40)", not pp.harmful)
+	th.check("pillar: the guard stops it (vt+0x40)", not pp.harmful)
 	_until_dead(pp)
 
 	# --- mode 4 rain skull: falls, breakable, a splash effect appears where it ends
 	wall_x = 1.0e9
 	floor_y = 60.0
 	var rain := _spawn({"pos": Vector2(0, 0), "vel": Vector2(0, 40), "mode": 4, "flags": 0x40001042, "power": 20.0})
-	_check("rain: breakable (flags | 8)", (rain.flags & 8) != 0 and rain.has_method("take_player_hit"))
+	th.check("rain: breakable (flags | 8)", (rain.flags & 8) != 0 and rain.has_method("take_player_hit"))
 	_step(rain, 20)
-	_check("rain: vy = 40 + 460 t, mirrored (dir > 0 = flip 2)", absf(rain.vel.y - (40.0 + 460.0 * 20.0 * DT)) < 1.0 and rain._mirror, str(rain.vel))
+	th.check("rain: vy = 40 + 460 t, mirrored (dir > 0 = flip 2)", absf(rain.vel.y - (40.0 + 460.0 * 20.0 * DT)) < 1.0 and rain._mirror, str(rain.vel))
 	n = _until_dead(rain)
-	_check("rain: ends on the floor and splashes (fumacom anim 5 effect)", rain.dead and rain._splashed and rain.position.y >= 60.0 and rain.position.y < 70.0, "%d" % n)
+	th.check("rain: ends on the floor and splashes (fumacom anim 5 effect)", rain.dead and rain._splashed and rain.position.y >= 60.0 and rain.position.y < 70.0, "%d" % n)
 	var rain2 := _spawn({"pos": Vector2(0, 0), "vel": Vector2(0, 40), "mode": 4, "flags": 0x40001042, "power": 20.0})
 	_step(rain2, 2)
 	rain2.take_player_hit(5.0, 1, Vector2.ZERO)
 	_until_dead(rain2)
-	_check("rain broken by an attack: splashes too", rain2._splashed and rain2.dead)
+	th.check("rain broken by an attack: splashes too", rain2._splashed and rain2.dead)
 	floor_y = 1.0e9
 
 	# --- mode 0 head: two aimed 0x21 balls at 1 s and 2 s, velocity = its unit direction, position (x + dir 10, y + 16), then removed (~3 s)
 	kids.clear()
 	var h := _spawn({"pos": Vector2(100, 100), "vel": Vector2(-3, 4), "mode": 0, "flags": 0x4000100a, "power": 15.0})
-	_check("head: dir -1, no hit box, not mirrored", h.dir == -1.0 and not h.harmful and not h._mirror)
+	th.check("head: dir -1, no hit box, not mirrored", h.dir == -1.0 and not h.harmful and not h._mirror)
 	var t := 0
 	while kids.is_empty() and t < 200:
 		_step(h, 1)
 		t += 1
-	_check("head: first ball at 1.0 s", absf(t * DT - 1.0) < 3.0 * DT and kids.size() == 1, "%d frames" % t)
+	th.check("head: first ball at 1.0 s", absf(t * DT - 1.0) < 3.0 * DT and kids.size() == 1, "%d frames" % t)
 	if kids.size() == 1:
 		var k0: DllShotFumaDokugan = kids[0]
-		_check("head ball: mode 0x21 (sub 2), pos (x - 10, y + 16), direction = the head's unit (-0.6, 0.8), flags inherited", k0.mode == 1 and k0.sub == 2 and k0.get_meta("p0").is_equal_approx(Vector2(90, 116)) and k0.unit.is_equal_approx(Vector2(-0.6, 0.8)) and k0.flags == 0x4000100a, "%s %s" % [k0.get_meta("p0"), k0.unit])
+		th.check("head ball: mode 0x21 (sub 2), pos (x - 10, y + 16), direction = the head's unit (-0.6, 0.8), flags inherited", k0.mode == 1 and k0.sub == 2 and k0.get_meta("p0").is_equal_approx(Vector2(90, 116)) and k0.unit.is_equal_approx(Vector2(-0.6, 0.8)) and k0.flags == 0x4000100a, "%s %s" % [k0.get_meta("p0"), k0.unit])
 	n = _until_dead(h)
-	_check("head: second ball, removed at about 3 s", kids.size() == 2 and absf((t + n) * DT - 3.0) < 0.15, "%d kids %.2f s" % [kids.size(), (t + n) * DT])
+	th.check("head: second ball, removed at about 3 s", kids.size() == 2 and absf((t + n) * DT - 3.0) < 0.15, "%d kids %.2f s" % [kids.size(), (t + n) * DT])
 	for k in kids: k.queue_free()
 	kids.clear()
 
 	# --- every mode ends (no leaked shot); spec life
 	var lf := _spawn({"pos": Vector2.ZERO, "vel": Vector2(1, 0), "mode": 1, "flags": 0x40001102, "power": 20.0, "life": 1.0})
 	n = _until_dead(lf)
-	_check("spec life 1 s removes a ball", absf(n * DT - 1.0) < 0.05, "%d" % n)
+	th.check("spec life 1 s removes a ball", absf(n * DT - 1.0) < 0.05, "%d" % n)
 	for m in [0, 1, 2, 3, 4, 5]:
 		var sx := _spawn({"pos": Vector2.ZERO, "vel": Vector2(1, 0.2), "mode": m, "flags": 0x40001102, "power": 1.0, "life": 30.0})
 		var nn := _until_dead(sx, 3000)
-		_check("mode %d ends and frees itself" % m, sx.dead and nn < 3000, "%d frames" % nn)
+		th.check("mode %d ends and frees itself" % m, sx.dead and nn < 3000, "%d frames" % nn)
 	for k in kids: k.queue_free()
-	print("RESULT ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

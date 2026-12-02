@@ -3,11 +3,7 @@
 # forward ray > 16, turn anim then the other way, death = frame 14 fading over 0.8 s with 3 puffs.
 extends SceneTree
 const DIR := "res://assets/enemies_dlc/04/dll_pskillerf/uo"
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _hit() -> StageHit:   # 60 x 12 tiles, free water; solid walls (type 2) in columns 2 and 40
 	var h := StageHit.new()
@@ -37,19 +33,19 @@ func _init() -> void:
 	SePlayer.enabled = false
 	var f := _fish(Vector2(300, 100), 1)
 	_step(f, 1)
-	_check("state 0 -> wait", f.state == EnemyDllPSkillerf.S_WAIT and f.dir == 1.0)
+	th.check("state 0 -> wait", f.state == EnemyDllPSkillerf.S_WAIT and f.dir == 1.0)
 	_step(f, 118)
-	_check("waits 2 s (still waiting at 1.98 s)", f.state == EnemyDllPSkillerf.S_WAIT, str(f.clock))
+	th.check("waits 2 s (still waiting at 1.98 s)", f.state == EnemyDllPSkillerf.S_WAIT, str(f.clock))
 	_step(f, 4)
-	_check("then swims", f.state == EnemyDllPSkillerf.S_SWIM)
+	th.check("then swims", f.state == EnemyDllPSkillerf.S_SWIM)
 	_step(f, 2)
-	_check("swim anim 1, speed grows by 71.856 dt", f.spr.animation == "a001" and absf(f.spd - 71.85606 * 2.0 / 60.0) < 0.3, str(f.spd))
+	th.check("swim anim 1, speed grows by 71.856 dt", f.spr.animation == "a001" and absf(f.spd - 71.85606 * 2.0 / 60.0) < 0.3, str(f.spd))
 	_step(f, 60)
-	_check("speed capped at 59.94, velocity = speed x dir", absf(f.spd - 59.94) < 0.01 and absf(f.vel.x - 59.94) < 0.01, str(f.vel))
+	th.check("speed capped at 59.94, velocity = speed x dir", absf(f.spd - 59.94) < 0.01 and absf(f.vel.x - 59.94) < 0.01, str(f.vel))
 	# Hard
 	var hf := _fish(Vector2(300, 100), -1, true)
 	_step(hf, 62 + 30)
-	_check("Hard waits 1 s, swims left, max 89.91", hf.state == EnemyDllPSkillerf.S_SWIM and hf.dir == -1.0 and hf.max_spd == 89.91, str(hf.state))
+	th.check("Hard waits 1 s, swims left, max 89.91", hf.state == EnemyDllPSkillerf.S_SWIM and hf.dir == -1.0 and hf.max_spd == 89.91, str(hf.state))
 	# swim time 2..3 s, then it brakes and ends
 	var g := _fish(Vector2(300, 100), 1)
 	var n := 0
@@ -61,20 +57,20 @@ func _init() -> void:
 		_step(g, 1)
 		n += 1
 	var swim_s := float(n - t0) / 60.0
-	_check("swim round lasts about 2..3 s + braking + turn", swim_s > 2.0 and swim_s < 4.5, str(swim_s))
+	th.check("swim round lasts about 2..3 s + braking + turn", swim_s > 2.0 and swim_s < 4.5, str(swim_s))
 	# wall: probe at x + 32 reaches column 40 (x 640..655) at x = 608; the fish stops, plays the turn anim and swims back
 	var w := _fish(Vector2(560, 100), 1)
 	n = 0
 	while not (w.state == EnemyDllPSkillerf.S_SWIM and w.sub == 2) and n < 2400:
 		_step(w, 1)
 		n += 1
-	_check("turns at the wall: probe cell reached", w.sub == 2 and w.spr.animation == "a002" and w.vel == Vector2.ZERO and w.position.x > 540.0 and w.position.x <= 640.0, str(w.position))
+	th.check("turns at the wall: probe cell reached", w.sub == 2 and w.spr.animation == "a002" and w.vel == Vector2.ZERO and w.position.x > 540.0 and w.position.x <= 640.0, str(w.position))
 	var d0 := w.dir
 	n = 0
 	while w.sub == 2 and n < 200:   # the turn anim ends in the engine animation clock: let real physics frames run
 		await physics_frame
 		n += 1
-	_check("after the turn anim: dir flipped, swim anim", w.dir == -d0 and w.spr.animation != "a002", str(w.dir))
+	th.check("after the turn anim: dir flipped, swim anim", w.dir == -d0 and w.spr.animation != "a002", str(w.dir))
 	# forward ray: at speed > half max, a wall closer than 16 px ahead of the probe starts the brake
 	var r := _fish(Vector2(500, 100), 1)
 	r.state = EnemyDllPSkillerf.S_SWIM
@@ -84,22 +80,21 @@ func _init() -> void:
 	r.dir = 1.0
 	r.wall_r = false
 	var ray := r._ray_ahead()
-	_check("ray distance from (x + 32, y + 16) to the wall cell (16 px line sampling: first sample inside the cell is 644)", absf(ray - 112.0) < 0.5, str(ray))
+	th.check("ray distance from (x + 32, y + 16) to the wall cell (16 px line sampling: first sample inside the cell is 644)", absf(ray - 112.0) < 0.5, str(ray))
 	# death
 	var d := _fish(Vector2(300, 100), 1)
 	_step(d, 2)
 	var before := root.get_child_count()
 	d.kill()
 	_step(d, 1)
-	_check("death: frame 14 shown, 3 puffs spawned", d.spr.animation == "a900" and d.spr.visible and root.get_child_count() == before + 3, str(root.get_child_count() - before))
-	_check("no boxes in the death state", d.boxes().is_empty())
+	th.check("death: frame 14 shown, 3 puffs spawned", d.spr.animation == "a900" and d.spr.visible and root.get_child_count() == before + 3, str(root.get_child_count() - before))
+	th.check("no boxes in the death state", d.boxes().is_empty())
 	_step(d, 30)
-	_check("fading", d.spr.modulate.a < 1.0 and d.spr.modulate.a > 0.0 and not d.removed, str(d.spr.modulate.a))
+	th.check("fading", d.spr.modulate.a < 1.0 and d.spr.modulate.a > 0.0 and not d.removed, str(d.spr.modulate.a))
 	_step(d, 25)
-	_check("gone after 0.8 s", d.removed and not d.spr.visible)
+	th.check("gone after 0.8 s", d.removed and not d.spr.visible)
 	for i in 90:
 		await physics_frame
 	var left := root.get_children().filter(func(c): return c is FxSprite and is_instance_valid(c) and not c.is_queued_for_deletion())
-	_check("puffs free themselves", left.is_empty(), str(left.size()))
-	print("fails: ", fails)
-	quit(fails)
+	th.check("puffs free themselves", left.is_empty(), str(left.size()))
+	th.finish()
