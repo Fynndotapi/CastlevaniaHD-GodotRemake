@@ -1,12 +1,8 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/soma_water_test.gd
 # Soma in water (live Xenia log, docs/gimmicks/sluice.md "Soma in water"): walk 45, fall cap 240, jump rise ~140, air jump repeatable, no dive kick.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _mk(wet: bool) -> Player:
 	var h := StageHit.new()
@@ -29,7 +25,7 @@ func _init() -> void:
 	for i in 3: await physics_frame
 	var x0 := p.position.x
 	for i in 60: await physics_frame
-	_check("walk 45 px/s in water", absf((p.position.x - x0) - 45.0) < 3.0, str(p.position.x - x0))
+	th.check("walk 45 px/s in water", absf((p.position.x - x0) - 45.0) < 3.0, str(p.position.x - x0))
 	p.script_in = Vector3.ZERO
 	for i in 10: await physics_frame
 	# held jump rises ~140 px
@@ -39,7 +35,7 @@ func _init() -> void:
 	for i in 160:
 		await physics_frame
 		top = minf(top, p.position.y)
-	_check("held jump rises ~140 px", absf((y0 - top) - 143.0) < 12.0, str(y0 - top))
+	th.check("held jump rises ~140 px", absf((y0 - top) - 143.0) < 12.0, str(y0 - top))
 	p.script_in = Vector3.ZERO
 	for i in 200: await physics_frame
 	# repeated air jumps
@@ -53,7 +49,7 @@ func _init() -> void:
 		p.script_in = Vector3.ZERO
 		for i in 6: await physics_frame
 		if vy < -150.0: jumps += 1
-	_check("air jump repeatable in water", jumps >= 3, str(jumps))
+	th.check("air jump repeatable in water", jumps >= 3, str(jumps))
 	# jump out of the water: one double jump in the air before landing in water again (V 2026-10-24; +0x256 is 0 in water)
 	var wet := [true]
 	var o := _mk(false)
@@ -67,7 +63,7 @@ func _init() -> void:
 	for i in 3: await physics_frame   # still under the surface for a moment
 	wet[0] = false   # now above the surface
 	for i in 4: await physics_frame
-	_check("left the water with the double jump still free", not o.air_jump_used and not o.on_ground)
+	th.check("left the water with the double jump still free", not o.air_jump_used and not o.on_ground)
 	o.script_in = Vector3(0, 1, 0); await physics_frame
 	var vy1 := o.vel.y
 	o.script_in = Vector3.ZERO
@@ -75,20 +71,19 @@ func _init() -> void:
 	o.script_in = Vector3(0, 1, 0); await physics_frame
 	var vy2 := o.vel.y
 	o.script_in = Vector3.ZERO
-	_check("one double jump out of the water", vy1 < -150.0, "%.0f" % vy1)
-	_check("not a second one before water again", vy2 > -150.0, "%.0f" % vy2)
+	th.check("one double jump out of the water", vy1 < -150.0, "%.0f" % vy1)
+	th.check("not a second one before water again", vy2 > -150.0, "%.0f" % vy2)
 	var d := _mk(true)
 	await physics_frame
 	d.fy = FLOOR - 200.0; d.on_ground = false
 	d.vel.y = 0.0
 	for i in 120:
 		await physics_frame
-	_check("fall speed capped at 240", d.vel.y <= 240.5 or d.on_ground, str(d.vel.y))
+	th.check("fall speed capped at 240", d.vel.y <= 240.5 or d.on_ground, str(d.vel.y))
 	var land := _mk(false)
 	await physics_frame
 	land.script_in = Vector3(1, 0, 0)
 	var lx := land.position.x
 	for i in 60: await physics_frame
-	_check("walk 90 px/s out of water", absf((land.position.x - lx) - 90.0) < 4.0, str(land.position.x - lx))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("walk 90 px/s out of water", absf((land.position.x - lx) - 90.0) < 4.0, str(land.position.x - lx))
+	th.finish()

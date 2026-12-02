@@ -3,8 +3,8 @@
 # direction by more than pi/8, else the flat slide anim. Soma 0x17 / 0x18 = OPD 22 / 23, Julius 0x18 / 0x1b = OPD 21 / 29, Yoko 0x18 / 0x1b = OPD 20 / 21, Maria 0x1b.
 # Jonathan (and the others without a switch) always play the flat slide anim.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 var world: Node2D
 
 func _init() -> void:
@@ -14,8 +14,7 @@ func _init() -> void:
 	root.add_child(world)
 	for cid in [CharacterRegistry.SOMA, CharacterRegistry.JULIUS, CharacterRegistry.YOKO, CharacterRegistry.MARIA, CharacterRegistry.JONATHAN]:
 		await _run(cid)
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 # Map: floor tiles on row 30 (y 480) with solid below; tile x 10 / 11 = slope cells for the 45 deg cases, a tall step at x 20 (tiles 20.. solid up to row 28).
 func _stage() -> StageHit:
@@ -44,12 +43,6 @@ func _make(cid: int, stage: StageHit) -> Player:
 	kit.build(p, null, SaveData.new())
 	return p
 
-func _eq(name: String, got, want) -> void:
-	var ok: bool = got == want
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, ": got ", got, " want ", want)
-
 func _anim(p: Player, pos: Vector2, facing: int) -> String:
 	p.position = pos
 	p.fx = pos.x; p.fy = pos.y
@@ -71,21 +64,21 @@ func _run(cid: int) -> void:
 	var flat := String(p.spr.animation)
 	var has_switch: bool = Player.SLOPE_SLIDE_ANIM.has(nm)
 	var slope := "a%03d" % d.opd_of(int(Player.SLOPE_SLIDE_ANIM[nm])) if has_switch else flat
-	_eq(nm + ": flat floor, right: flat anim", _anim(p, Vector2(100, FLOOR), 1), flat)
-	_eq(nm + ": flat floor, left: flat anim", _anim(p, Vector2(100, FLOOR), -1), flat)
+	th.check_eq(nm + ": flat floor, right: flat anim", _anim(p, Vector2(100, FLOOR), 1), flat)
+	th.check_eq(nm + ": flat floor, left: flat anim", _anim(p, Vector2(100, FLOOR), -1), flat)
 	# "\" slope (tile x 10, 45 deg falling to the right): feet 12 px into the cell
 	_place(p, Vector2(164, FLOOR + 12))
-	_eq(nm + ": floor angle -45 deg on the falling slope", snappedf(p.floor_angle(), 0.01), snappedf(-PI / 4.0, 0.01))
-	_eq(nm + ": falling slope, facing right (downhill): slope anim", _anim(p, Vector2(164, FLOOR + 12), 1), slope)
-	_eq(nm + ": falling slope, facing left (uphill): flat anim", _anim(p, Vector2(164, FLOOR + 12), -1), flat)
+	th.check_eq(nm + ": floor angle -45 deg on the falling slope", snappedf(p.floor_angle(), 0.01), snappedf(-PI / 4.0, 0.01))
+	th.check_eq(nm + ": falling slope, facing right (downhill): slope anim", _anim(p, Vector2(164, FLOOR + 12), 1), slope)
+	th.check_eq(nm + ": falling slope, facing left (uphill): flat anim", _anim(p, Vector2(164, FLOOR + 12), -1), flat)
 	# "/" slope (tile x 11): the floor rises to the right, so facing left is downhill
-	_eq(nm + ": rising slope, facing left (downhill): slope anim", _anim(p, Vector2(180, FLOOR + 12), -1), slope)
-	_eq(nm + ": rising slope, facing right (uphill): flat anim", _anim(p, Vector2(180, FLOOR + 12), 1), flat)
+	th.check_eq(nm + ": rising slope, facing left (downhill): slope anim", _anim(p, Vector2(180, FLOOR + 12), -1), slope)
+	th.check_eq(nm + ": rising slope, facing right (uphill): flat anim", _anim(p, Vector2(180, FLOOR + 12), 1), flat)
 	# a step taller than 2 x width is no slope: angle 0
 	var pa := _anim(p, Vector2(320, FLOOR - 1), -1)
-	_eq(nm + ": tall step: angle 0, flat anim", [p.floor_angle(), pa], [0.0, flat])
+	th.check_eq(nm + ": tall step: angle 0, flat anim", [p.floor_angle(), pa], [0.0, flat])
 	if has_switch:
-		_eq(nm + ": slope anim differs from the flat one", slope != flat, true)
+		th.check_eq(nm + ": slope anim differs from the flat one", slope != flat, true)
 
 func _place(p: Player, pos: Vector2) -> bool:
 	p.position = pos

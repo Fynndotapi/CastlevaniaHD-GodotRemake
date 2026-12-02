@@ -1,10 +1,10 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/retro_subweapons_test.gd
 # Retro subweapons + Javelin (docs/RETRO_SUBWEAPONS.md): rows, equip masks, MP, counts by level, flight of each shot, fire-bomb pillars, Javelin stick / fade.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 const WALL_X := 640          # a wall column from x 640 (tile 40)
 const DT := 1.0 / 60.0
-var fails := 0
 var p: Player
 var sw: BelmontSubweapons
 var save: SaveData
@@ -64,8 +64,7 @@ func _init() -> void:
 	_guard_ends()
 	_javelin()
 	_equip_masks()
-	print("retro_subweapons_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()
 
 # ---------------------------------------------------------------- helpers
 func _throw(id: int, level := 1) -> Array:
@@ -113,57 +112,57 @@ func _dummy(x: float) -> Dummy:
 # ---------------------------------------------------------------- tests
 func _data() -> void:
 	var names := range(1563, 1568).map(func(i): return ItemCatalog.row(i).get("name", ""))
-	_eq("row names", names, ["Javelin", "R. Boomerang", "R. Fire Bomb", "R. Axe", "R. Dagger"])
-	_eq("MP costs (wiki: Javelin 10, Boomerang 12, Fire Bomb 12, Axe 10, Dagger 4)", range(1563, 1568).map(func(i): return int(BelmontSubweapons.cost_of(i))), [10, 12, 12, 10, 4])
-	_eq("known to the thrower", range(1563, 1568).all(func(i): return BelmontSubweapons.is_known(i)), true)
-	_eq("damage range o0a..o0c (Dagger 6..36, Axe 10..60, Boomerang / Fire Bomb 12..72, Javelin 12..72)", range(1563, 1568).map(func(i): return [int(ItemCatalog.row(i).o0a), int(ItemCatalog.row(i).o0c)]), [[12, 72], [12, 72], [12, 72], [10, 60], [6, 36]])
+	th.check_eq("row names", names, ["Javelin", "R. Boomerang", "R. Fire Bomb", "R. Axe", "R. Dagger"])
+	th.check_eq("MP costs (wiki: Javelin 10, Boomerang 12, Fire Bomb 12, Axe 10, Dagger 4)", range(1563, 1568).map(func(i): return int(BelmontSubweapons.cost_of(i))), [10, 12, 12, 10, 4])
+	th.check_eq("known to the thrower", range(1563, 1568).all(func(i): return BelmontSubweapons.is_known(i)), true)
+	th.check_eq("damage range o0a..o0c (Dagger 6..36, Axe 10..60, Boomerang / Fire Bomb 12..72, Javelin 12..72)", range(1563, 1568).map(func(i): return [int(ItemCatalog.row(i).o0a), int(ItemCatalog.row(i).o0c)]), [[12, 72], [12, 72], [12, 72], [10, 60], [6, 36]])
 
 func _equip_masks() -> void:
 	# o20 = 0x21c: char ids 3 (Jonathan), 4, 5 and 10 (Simon); not Maria / Yoko / Fuma (id 11) nor Soma / Alucard
 	for id in range(1563, 1568):
 		var d := ItemDef.of(id)
-		_eq("mask 0x21c on %d" % id, d.equip_mask(), 0x21c)
-		_eq("Jonathan, Simon may equip %d" % id, [d.can_equip(3), d.can_equip(10)], [true, true])
-		_eq("Fuma, Soma may not equip %d" % id, [d.can_equip(11), d.can_equip(1)], [false, false])
+		th.check_eq("mask 0x21c on %d" % id, d.equip_mask(), 0x21c)
+		th.check_eq("Jonathan, Simon may equip %d" % id, [d.can_equip(3), d.can_equip(10)], [true, true])
+		th.check_eq("Fuma, Soma may not equip %d" % id, [d.can_equip(11), d.can_equip(1)], [false, false])
 
 func _dagger() -> void:
-	_eq("dagger counts by level 1 / 4 / 5 / 8 / 9", [1, 4, 5, 8, 9].map(func(l): return BelmontRetroDagger.count_for(l)), [1, 1, 2, 2, 3])
+	th.check_eq("dagger counts by level 1 / 4 / 5 / 8 / 9", [1, 4, 5, 8, 9].map(func(l): return BelmontRetroDagger.count_for(l)), [1, 1, 2, 2, 3])
 	var s := _throw(BelmontSubweapons.RETRO_DAGGER)
-	_eq("one dagger at L1, MP 4", [s.size(), p.mp], [1, 196.0])
+	th.check_eq("one dagger at L1, MP 4", [s.size(), p.mp], [1, 196.0])
 	var d: BelmontRetroDagger = s[0]
 	var x0 := d.position.x
 	_run(60)
-	_near("dagger flies 300 px/s", d.position.x - x0, 300.0, 6.0)
+	th.check_near("dagger flies 300 px/s", d.position.x - x0, 300.0, 6.0)
 	_run(300)
-	_eq("dagger gone after 5 s", d.dead, true)
+	th.check_eq("dagger gone after 5 s", d.dead, true)
 	s = _throw(BelmontSubweapons.RETRO_DAGGER, 9)
-	_eq("three daggers at L9", s.size(), 3)
+	th.check_eq("three daggers at L9", s.size(), 3)
 	var xs := s.map(func(k): return k.position.x - sw.cast_origin().x)
-	_eq("spawn x offsets 8 / -4 / -12", xs, [8.0, -4.0, -12.0])
+	th.check_eq("spawn x offsets 8 / -4 / -12", xs, [8.0, -4.0, -12.0])
 	_clear()
 	s = _throw(BelmontSubweapons.RETRO_DAGGER)
 	var e := _dummy(s[0].position.x + 40.0)
 	_run(40)
-	_eq("a dagger is gone on an enemy hit, the hit lands", [s[0].dead, e.got.size() >= 1], [true, true])
+	th.check_eq("a dagger is gone on an enemy hit, the hit lands", [s[0].dead, e.got.size() >= 1], [true, true])
 
 func _axe() -> void:
 	var s := _throw(BelmontSubweapons.RETRO_AXE, 9)
-	_eq("three axes at L9", s.size(), 3)
-	_eq("launch velocities", s.map(func(a): return a.vel), [Vector2(60, -330), Vector2(100, -310), Vector2(140, -290)])
+	th.check_eq("three axes at L9", s.size(), 3)
+	th.check_eq("launch velocities", s.map(func(a): return a.vel), [Vector2(60, -330), Vector2(100, -310), Vector2(140, -290)])
 	var a: BelmontRetroAxe = s[0]
 	var y0 := a.position.y
 	var peak := y0
 	for i in 20:
 		_run(6)
 		peak = minf(peak, a.position.y)
-	_near("axe peak 330^2 / (2 x 640)", y0 - peak, 85.0, 4.0)
+	th.check_near("axe peak 330^2 / (2 x 640)", y0 - peak, 85.0, 4.0)
 	_run(300)
-	_eq("RA-T1 the axe ends on the floor tile (stopped, gone)", [a.dead, a.vel], [true, Vector2.ZERO])
+	th.check_eq("RA-T1 the axe ends on the floor tile (stopped, gone)", [a.dead, a.vel], [true, Vector2.ZERO])
 	var g := BelmontRetroAxe.new()
 	g._on_solid()
-	_eq("RA-T1 a guard region ends it: box off, removed on the next update", [g.ended, g.harmful, g.dead], [true, false, false])
+	th.check_eq("RA-T1 a guard region ends it: box off, removed on the next update", [g.ended, g.harmful, g.dead], [true, false, false])
 	g.step(DT)
-	_eq("RA-T1 removed next update", g.dead, true)
+	th.check_eq("RA-T1 removed next update", g.dead, true)
 
 func _boomerang_spin() -> void:
 	var s := _throw(BelmontSubweapons.RETRO_BOOMERANG)
@@ -172,24 +171,24 @@ func _boomerang_spin() -> void:
 	for i in 10:
 		_run(1)
 		seq.append(b.frame)
-	_eq("AT-P2-1 OUT frames 6 / 7 / 8, wrap to 6 at tick 8", [seq[1], seq[3], seq[6], seq[8]], [6, 7, 8, 6])
+	th.check_eq("AT-P2-1 OUT frames 6 / 7 / 8, wrap to 6 at tick 8", [seq[1], seq[3], seq[6], seq[8]], [6, 7, 8, 6])
 	_run(38 - 1)
-	_eq("AT-P2-1 OUT speed 1", b.spin, 1.0)
+	th.check_eq("AT-P2-1 OUT speed 1", b.spin, 1.0)
 	_run(12)   # past 0.8 s: ~0.15 s into TURN
-	_near("AT-P2-1 speed ~0.5 mid first half of TURN", b.spin, 0.5, 0.25)
+	th.check_near("AT-P2-1 speed ~0.5 mid first half of TURN", b.spin, 0.5, 0.25)
 	_run(24)
-	_eq("AT-P2-1 TURN second half speed <= 0", b.spin <= 0.0, true)
+	th.check_eq("AT-P2-1 TURN second half speed <= 0", b.spin <= 0.0, true)
 	_run(12)
-	_eq("AT-P2-1 BACK speed -1", b.spin, -1.0)
+	th.check_eq("AT-P2-1 BACK speed -1", b.spin, -1.0)
 	var bf := {}
 	for i in 30:
 		_run(1)
 		bf[b.frame] = true
-	_eq("AT-P2-1 BACK holds frame 6 (0.5 s)", bf.keys(), [6])
+	th.check_eq("AT-P2-1 BACK holds frame 6 (0.5 s)", bf.keys(), [6])
 	# AT-P2-2: no hurt region on retro shots (slot +0x48 never called for a player shot)
 	for sc in [BelmontRetroDagger, BelmontRetroAxe, BelmontRetroBoomerang, BelmontRetroFireBomb, BelmontRetroPillar, BelmontJavelin]:
 		var o = sc.new()
-		_eq("AT-P2-2 %s has no hurt region" % sc.get_global_name(), [o.has_method("take_player_hit"), o.has_method("hurt_rect"), o.has_method("struck")], [false, false, false])
+		th.check_eq("AT-P2-2 %s has no hurt region" % sc.get_global_name(), [o.has_method("take_player_hit"), o.has_method("hurt_rect"), o.has_method("struck")], [false, false, false])
 		o.free()
 
 func _boomerang() -> void:
@@ -198,27 +197,27 @@ func _boomerang() -> void:
 	var b: BelmontRetroBoomerang = s[0]
 	var x0 := b.position.x
 	_run(48)
-	_near("out 0.8 s at 120 px/s", b.position.x - x0, 96.0, 4.0)
+	th.check_near("out 0.8 s at 120 px/s", b.position.x - x0, 96.0, 4.0)
 	_run(36)
-	_near("after the 0.6 s brake it is back at 96 px", b.position.x - x0, 96.0, 6.0)
-	_near("vx -120", b.vel.x, -120.0, 1.5)
+	th.check_near("after the 0.6 s brake it is back at 96 px", b.position.x - x0, 96.0, 6.0)
+	th.check_near("vx -120", b.vel.x, -120.0, 1.5)
 	_run(200)
-	_eq("caught at the thrower", b.dead, true)
-	_eq("a boomerang pierces", BelmontRetroBoomerang.new().harmful, true)
+	th.check_eq("caught at the thrower", b.dead, true)
+	th.check_eq("a boomerang pierces", BelmontRetroBoomerang.new().harmful, true)
 	var bw := BelmontRetroBoomerang.new()
 	bw._on_tile(3)
-	_eq("RB-T1 a tile ends it", [bw.ended, bw.harmful, bw.vel], [true, false, Vector2.ZERO])
+	th.check_eq("RB-T1 a tile ends it", [bw.ended, bw.harmful, bw.vel], [true, false, Vector2.ZERO])
 	bw.step(DT)
-	_eq("RB-T1 gone next update", bw.dead, true)
+	th.check_eq("RB-T1 gone next update", bw.dead, true)
 	var bg := BelmontRetroBoomerang.new()
 	bg._on_solid()
-	_eq("RB-T1 a guard region ends it", bg.ended, true)
+	th.check_eq("RB-T1 a guard region ends it", bg.ended, true)
 
 func _fire_bomb() -> void:
-	_eq("pillar counts by level 1 / 2 / 3 / 5 / 6 / 9", [1, 2, 3, 5, 6, 9].map(func(l): return BelmontRetroFireBomb.pillar_count(l)), [1, 1, 2, 2, 3, 4])
+	th.check_eq("pillar counts by level 1 / 2 / 3 / 5 / 6 / 9", [1, 2, 3, 5, 6, 9].map(func(l): return BelmontRetroFireBomb.pillar_count(l)), [1, 1, 2, 2, 3, 4])
 	for lvl in [1, 5, 9]:
 		var s := _throw(BelmontSubweapons.RETRO_FIRE_BOMB, lvl)
-		_eq("bomb thrown, MP 12", [s.size(), p.mp], [1, 188.0])
+		th.check_eq("bomb thrown, MP 12", [s.size(), p.mp], [1, 188.0])
 		var pillars: Array = []
 		var lit_at: Array = []
 		var spots: Array = []
@@ -229,62 +228,62 @@ func _fire_bomb() -> void:
 					pillars.append(k)
 					lit_at.append(i)
 					spots.append(k.position)
-		_eq("pillars lit at level %d" % lvl, pillars.size(), BelmontRetroFireBomb.pillar_count(lvl))
-		_eq("pillars 0.5 s apart", lit_at.slice(1).map(func(v): return v - lit_at[lit_at.find(v) - 1] if lit_at.find(v) > 0 else 0), lit_at.slice(1).map(func(_v): return 31))
+		th.check_eq("pillars lit at level %d" % lvl, pillars.size(), BelmontRetroFireBomb.pillar_count(lvl))
+		th.check_eq("pillars 0.5 s apart", lit_at.slice(1).map(func(v): return v - lit_at[lit_at.find(v) - 1] if lit_at.find(v) > 0 else 0), lit_at.slice(1).map(func(_v): return 31))
 		for i in range(1, spots.size()):
-			_near("pillar spacing 14 at level %d" % lvl, spots[i].x - spots[i - 1].x, 14.0, 0.6)
-		_eq("the bomb is gone", s[0].dead, true)
-		_eq("pillars sit on the floor (y %s)" % [spots.map(func(v): return v.y)], spots.all(func(v): return absf(v.y - FLOOR) <= 6.0), true)
+			th.check_near("pillar spacing 14 at level %d" % lvl, spots[i].x - spots[i - 1].x, 14.0, 0.6)
+		th.check_eq("the bomb is gone", s[0].dead, true)
+		th.check_eq("pillars sit on the floor (y %s)" % [spots.map(func(v): return v.y)], spots.all(func(v): return absf(v.y - FLOOR) <= 6.0), true)
 
 func _guard_ends() -> void:
 	var fb := BelmontRetroFireBomb.new()
 	fb._on_solid()
-	_eq("RF-G1 a guard region puts the bomb out without a pillar", [fb.popping, fb.lit, fb.harmful], [true, false, false])
-	_eq("AT-P1-3 the pop = FCcommon anim 2 `fire small`, 16 ticks", [fb.part, fb._steps.size(), fb._steps.map(func(s): return int(s.dur))], ["fccommon", 4, [4, 4, 5, 3]])
+	th.check_eq("RF-G1 a guard region puts the bomb out without a pillar", [fb.popping, fb.lit, fb.harmful], [true, false, false])
+	th.check_eq("AT-P1-3 the pop = FCcommon anim 2 `fire small`, 16 ticks", [fb.part, fb._steps.size(), fb._steps.map(func(s): return int(s.dur))], ["fccommon", 4, [4, 4, 5, 3]])
 	var n := 0
 	while not fb.dead and n < 40:
 		fb.step(DT)
 		n += 1
-	_eq("AT-P1-3 the bomb is removed when the pop ends (16..18 ticks)", [fb.dead, n >= 16 and n <= 18], [true, true])
+	th.check_eq("AT-P1-3 the bomb is removed when the pop ends (16..18 ticks)", [fb.dead, n >= 16 and n <= 18], [true, true])
 	var pc := BelmontRetroPillar.new()
 	pc.dir = 1
 	pc._start()
 	var dur := 0
 	for st in pc._steps:
 		dur += int(st.dur)
-	_eq("AT-P1-3 pillar = FCcommon anim 5, 11 steps, 90 ticks, frames 12..16 twice + 12", [pc.part, pc._steps.size(), dur, pc._steps.map(func(s): return int(s.frame)).slice(0, 5)], ["fccommon", 11, 90, [12, 13, 14, 15, 16]])
-	_eq("AT-P1-3 pillar box = frame 12 box (-4, -16, 7, 17), layer 5", [pc._box, pc.z_index], [Rect2(-4, -16, 7, 17), DrawOrder.FRONT])
+	th.check_eq("AT-P1-3 pillar = FCcommon anim 5, 11 steps, 90 ticks, frames 12..16 twice + 12", [pc.part, pc._steps.size(), dur, pc._steps.map(func(s): return int(s.frame)).slice(0, 5)], ["fccommon", 11, 90, [12, 13, 14, 15, 16]])
+	th.check_eq("AT-P1-3 pillar box = frame 12 box (-4, -16, 7, 17), layer 5", [pc._box, pc.z_index], [Rect2(-4, -16, 7, 17), DrawOrder.FRONT])
 	n = 0
 	while not pc.dead and n < 200:
 		pc.step(DT)
 		n += 1
-	_eq("AT-P1-3 pillar removed when its anim ends (89..92 ticks)", [pc.dead, n >= 89 and n <= 92], [true, true])
+	th.check_eq("AT-P1-3 pillar removed when its anim ends (89..92 ticks)", [pc.dead, n >= 89 and n <= 92], [true, true])
 	var pl := BelmontRetroPillar.new()
 	pl.dir = -1
 	pl._start()
-	_eq("AT-P1-3 pillar thrown left is mirrored (box x mirrored, sprite flipped)", [pl.world_box().position.x, pl.spr.flip_h], [-3.0, true])
+	th.check_eq("AT-P1-3 pillar thrown left is mirrored (box x mirrored, sprite flipped)", [pl.world_box().position.x, pl.spr.flip_h], [-3.0, true])
 	var jv := BelmontJavelin.new()
 	jv._on_solid()
-	_eq("RJ-G1 a guard region ends the javelin", [jv.ended, jv.harmful], [true, false])
+	th.check_eq("RJ-G1 a guard region ends the javelin", [jv.ended, jv.harmful], [true, false])
 	jv.step(DT)
-	_eq("RJ-G1 gone next update", jv.dead, true)
+	th.check_eq("RJ-G1 gone next update", jv.dead, true)
 	var dg := BelmontRetroDagger.new()
 	dg._on_enemy(null)
-	_eq("RD-E1 an enemy hit stops the dagger, removed on the next update", [dg.ended, dg.vel, dg.dead], [true, Vector2.ZERO, false])
+	th.check_eq("RD-E1 an enemy hit stops the dagger, removed on the next update", [dg.ended, dg.vel, dg.dead], [true, Vector2.ZERO, false])
 	dg.step(DT)
-	_eq("RD-E1 removed next update", dg.dead, true)
+	th.check_eq("RD-E1 removed next update", dg.dead, true)
 
 func _javelin() -> void:
 	var s := _throw(BelmontSubweapons.JAVELIN)
 	var j: BelmontJavelin = s[0]
-	_eq("javelin frame 17 at L1, 18 at L9", j.frame, 17)
-	_eq("launch (350, -100)", j.vel, Vector2(350, -100))
+	th.check_eq("javelin frame 17 at L1, 18 at L9", j.frame, 17)
+	th.check_eq("launch (350, -100)", j.vel, Vector2(350, -100))
 	_run(6)
-	_eq("gravity 640", int(round(j.vel.y)), int(round(-100.0 + 640.0 * 0.1)))
+	th.check_eq("gravity 640", int(round(j.vel.y)), int(round(-100.0 + 640.0 * 0.1)))
 	_run(200)
-	_eq("javelin sticks in the wall / floor", j.state, BelmontJavelin.STUCK if not j.dead and j.state == BelmontJavelin.STUCK else j.state)
+	th.check_eq("javelin sticks in the wall / floor", j.state, BelmontJavelin.STUCK if not j.dead and j.state == BelmontJavelin.STUCK else j.state)
 	var s9 := _throw(BelmontSubweapons.JAVELIN, 9)
-	_eq("L9 uses frame 18", s9[0].frame, 18)
+	th.check_eq("L9 uses frame 18", s9[0].frame, 18)
 	_clear()
 	var s3 := _throw(BelmontSubweapons.JAVELIN)
 	var j3: BelmontJavelin = s3[0]
@@ -292,19 +291,10 @@ func _javelin() -> void:
 		_run(1)
 		if j3.state == BelmontJavelin.STUCK:
 			break
-	_eq("sticks on a tile contact", j3.state, BelmontJavelin.STUCK)
-	_eq("a stuck spear stays 0.5 s then fades 0.5 s", [j3.vel, j3.harmful], [Vector2.ZERO, true])
+	th.check_eq("sticks on a tile contact", j3.state, BelmontJavelin.STUCK)
+	th.check_eq("a stuck spear stays 0.5 s then fades 0.5 s", [j3.vel, j3.harmful], [Vector2.ZERO, true])
 	_run(31)
-	_eq("fading, no longer hurts", [j3.state, j3.harmful], [BelmontJavelin.FADE, false])
+	th.check_eq("fading, no longer hurts", [j3.state, j3.harmful], [BelmontJavelin.FADE, false])
 	_run(31)
-	_eq("gone after the fade", j3.dead, true)
+	th.check_eq("gone after the fade", j3.dead, true)
 
-func _near(name: String, got: float, want: float, tol: float) -> void:
-	if absf(got - want) > tol:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
-
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)

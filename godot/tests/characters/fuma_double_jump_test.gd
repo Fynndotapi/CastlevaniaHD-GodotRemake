@@ -6,8 +6,8 @@
 # Fuma: 0x20 = OPD 7 (4 frames x 2 ticks = one turn, table mode 2 = the host sprite loop flag) loops through 0xc and 0xd;
 # 0x22 = OPD 6 rakka (mode 0) plays once and holds frame 11. Soma / Jonathan: same flow, their 0x20 (mode 0) holds its last frame.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 var world: Node2D
 
 func _init() -> void:
@@ -16,16 +16,16 @@ func _init() -> void:
 	world = Node2D.new()
 	root.add_child(world)
 	var fdef: CharacterDef = CharacterRegistry.kit(CharacterRegistry.FUMA).player_def()
-	_eq("Fuma table modes: 0x20 loops (2), 0x22 holds (0)", [fdef.mode_of(0x20), fdef.mode_of(0x22)], [2, 0])
+	th.check_eq("Fuma table modes: 0x20 loops (2), 0x22 holds (0)", [fdef.mode_of(0x20), fdef.mode_of(0x22)], [2, 0])
 	# Fuma, tapped double jump
 	var r: Dictionary = await _run(CharacterRegistry.FUMA, false)
 	_flow("Fuma tap", r, "a007", "a006")
-	_eq("Fuma tap: spin loops (more than its 4 frames)", r.spin_frames > 4, true)
+	th.check_eq("Fuma tap: spin loops (more than its 4 frames)", r.spin_frames > 4, true)
 	print("Fuma tap: spin ", r.spin_ticks, " ticks = ", r.spin_ticks / 8.0, " turns")
 	# Fuma, double jump with A held
 	r = await _run(CharacterRegistry.FUMA, true)
 	_flow("Fuma held", r, "a007", "a006")
-	_eq("Fuma held: 0xc -> 0xd at vy >= -8, 0xd -> 0xf at vy >= 0", [r.damp_vy >= Player.FALL_VY, r.fall_vy >= 0.0], [true, true])
+	th.check_eq("Fuma held: 0xc -> 0xd at vy >= -8, 0xd -> 0xf at vy >= 0", [r.damp_vy >= Player.FALL_VY, r.fall_vy >= 0.0], [true, true])
 	print("Fuma held: spin ", r.spin_ticks, " ticks = ", r.spin_ticks / 8.0, " turns")
 	var fseq: Array = r.seq
 	# a long fall from height: rakka plays frame 12 (index 0), then frame 11 (index 1) and holds it
@@ -39,20 +39,19 @@ func _init() -> void:
 			fall.append(p.spr.frame)
 		if p.on_ground:
 			break
-	_eq("Fuma fall: frame 0 then frame 1, then holds (no restart)", fall, [0, 1])
+	th.check_eq("Fuma fall: frame 0 then frame 1, then holds (no restart)", fall, [0, 1])
 	p.queue_free()
 	# Soma and Jonathan: the same flow (shared core); only the 0xc -> 0xd change at vy >= -8 is new, the anims are theirs
 	for cid in [CharacterRegistry.SOMA, CharacterRegistry.JONATHAN]:
 		var d: CharacterDef = CharacterRegistry.kit(cid).player_def()
 		var dj := "a%03d" % d.opd_of(0x20)
 		var fl := "a%03d" % d.opd_of(0x22)
-		_eq("%s table modes 0x20 / 0x22 = 0 (play once, hold)" % d.key, [d.mode_of(0x20), d.mode_of(0x22)], [0, 0])
+		th.check_eq("%s table modes 0x20 / 0x22 = 0 (play once, hold)" % d.key, [d.mode_of(0x20), d.mode_of(0x22)], [0, 0])
 		for held in [false, true]:
 			r = await _run(cid, held)
 			_flow("%s %s" % [d.key, "held" if held else "tap"], r, dj, fl)
 			r.p.queue_free()
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 # One jump + double jump; returns per-frame (air state, anim, frame, vy) after the double-jump press.
 func _run(cid: int, held: bool) -> Dictionary:
@@ -123,19 +122,13 @@ func _run(cid: int, held: bool) -> Dictionary:
 
 func _flow(tag: String, r: Dictionary, dj: String, fl: String) -> void:
 	var st: Array = r.states
-	_eq(tag + ": first jump 0xb -> 0xd shows the fall at once (0x830ad6c8)", r.rise_anim, fl)
-	_eq(tag + ": air states 0xc -> 0xd -> 0xf (never 0xc -> 0xf)", st.slice(0, 3), [Player.Air.DOUBLE, Player.Air.DAMP, Player.Air.FALL])
+	th.check_eq(tag + ": first jump 0xb -> 0xd shows the fall at once (0x830ad6c8)", r.rise_anim, fl)
+	th.check_eq(tag + ": air states 0xc -> 0xd -> 0xf (never 0xc -> 0xf)", st.slice(0, 3), [Player.Air.DOUBLE, Player.Air.DAMP, Player.Air.FALL])
 	var ok := true
 	for row in r.rows:
 		if row[0] == Player.Air.DOUBLE or row[0] == Player.Air.DAMP:
 			ok = ok and row[1] == dj
 		elif row[0] == Player.Air.FALL:
 			ok = ok and row[1] == fl
-	_eq(tag + ": double jump anim through 0xc and 0xd, the fall only in 0xf", ok, true)
+	th.check_eq(tag + ": double jump anim through 0xc and 0xd, the fall only in 0xf", ok, true)
 
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
-	else:
-		print("PASS ", name)

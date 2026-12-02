@@ -2,8 +2,8 @@
 # Whip fix list 2026-11-15 (docs/attacks/weapon-type/whip-jonathan.md): W1 air lash anim only with down held, W2 air-down hold angle pi/4, W3 ground release
 # recovery anim, W4 air hold keeps the rising vy (damped).
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 var p: Player
 var atk: JonathanAttack
 var whip: BelmontHeldWhip
@@ -47,13 +47,13 @@ func _init() -> void:
 	atk.script_aim = Vector2.ZERO
 	p.down_input = false
 	atk.request(0)
-	_eq("W1: falling lash without down plays 0xbd", atk.body_anim(), "a%03d" % p.def.opd_of(0xbd))
+	th.check_eq("W1: falling lash without down plays 0xbd", atk.body_anim(), "a%03d" % p.def.opd_of(0xbd))
 	atk.cancel()
 	atk.cooldowns = [0.0, 0.0]
 	atk.script_aim = Vector2(0, 1)
 	p.down_input = true
 	atk.request(0)
-	_eq("W1: falling lash with down plays 0xc1", atk.body_anim(), "a%03d" % p.def.opd_of(0xc1))
+	th.check_eq("W1: falling lash with down plays 0xc1", atk.body_anim(), "a%03d" % p.def.opd_of(0xc1))
 	atk.cancel()
 	atk.script_aim = Vector2.ZERO
 	p.down_input = false
@@ -66,15 +66,15 @@ func _init() -> void:
 	p.down_input = true
 	whip.script_x = true
 	whip.begin()
-	_eq("W2: air-down pose", whip.pose_kind, BelmontHeldWhip.Pose.AIR_DOWN)
-	_eq("W2: link 13 at (36.77, 36.77) from the hand", [snappedf(whip.pos[13].x, 0.01), snappedf(whip.pos[13].y, 0.01)], [36.77, 36.77])
-	_eq("W2: hand (18, -25)", whip.hand(), Vector2(18, -25) * Vector2(p.facing, 1))
+	th.check_eq("W2: air-down pose", whip.pose_kind, BelmontHeldWhip.Pose.AIR_DOWN)
+	th.check_eq("W2: link 13 at (36.77, 36.77) from the hand", [snappedf(whip.pos[13].x, 0.01), snappedf(whip.pos[13].y, 0.01)], [36.77, 36.77])
+	th.check_eq("W2: hand (18, -25)", whip.hand(), Vector2(18, -25) * Vector2(p.facing, 1))
 	whip._end_hold()
 	p.down_input = false
 	# the plain air hold stays at angle 0
 	whip.script_x = true
 	whip.begin()
-	_eq("W2: plain air hold link 13 straight out", whip.pos[13], Vector2(52, 0))
+	th.check_eq("W2: plain air hold link 13 straight out", whip.pos[13], Vector2(52, 0))
 	whip._end_hold()
 
 	# --- W4: a hold entered from a jump keeps its rise (damped), then 0
@@ -85,15 +85,15 @@ func _init() -> void:
 	p.vel = Vector2(0, -200)
 	whip.script_x = true
 	whip.begin()
-	_eq("W4: vy kept at the hold start", p.vel.y, -200.0)
+	th.check_eq("W4: vy kept at the hold start", p.vel.y, -200.0)
 	await physics_frame
 	await physics_frame
-	_eq("W4: still rising a few frames later", p.vel.y < 0.0 and p.position.y < FLOOR - 100.0 - 1.0, true)
+	th.check_eq("W4: still rising a few frames later", p.vel.y < 0.0 and p.position.y < FLOOR - 100.0 - 1.0, true)
 	var n := 0
 	while p.vel.y < 0.0 and n < 300:
 		await physics_frame
 		n += 1
-	_eq("W4: the rise ends", p.vel.y >= 0.0 and n < 300, true)
+	th.check_eq("W4: the rise ends", p.vel.y >= 0.0 and n < 300, true)
 	whip.script_x = false
 	await physics_frame
 	n = 0
@@ -112,20 +112,20 @@ func _init() -> void:
 	atk.crouch = false
 	p.script_in = Vector3.ZERO
 	whip.begin()
-	_eq("W3: stand hold", whip.pose_kind, BelmontHeldWhip.Pose.STAND)
+	th.check_eq("W3: stand hold", whip.pose_kind, BelmontHeldWhip.Pose.STAND)
 	whip.script_x = false
 	await physics_frame
-	_eq("W3: stand release -> recovery 0xbf", atk.recovery, "a%03d" % p.def.opd_of(0xbf))
+	th.check_eq("W3: stand release -> recovery 0xbf", atk.recovery, "a%03d" % p.def.opd_of(0xbf))
 	atk.recovery = ""
 	whip.script_x = true
 	atk.crouch = true
 	p.script_in = Vector3(0, 0, 1)
 	await physics_frame
 	whip.begin()
-	_eq("W3: crouch hold", whip.pose_kind, BelmontHeldWhip.Pose.CROUCH)
+	th.check_eq("W3: crouch hold", whip.pose_kind, BelmontHeldWhip.Pose.CROUCH)
 	whip.script_x = false
 	await physics_frame
-	_eq("W3: crouch release -> recovery 0xc0", [atk.recovery, atk.recovery_crouch], ["a%03d" % p.def.opd_of(0xc0), true])
+	th.check_eq("W3: crouch release -> recovery 0xc0", [atk.recovery, atk.recovery_crouch], ["a%03d" % p.def.opd_of(0xc0), true])
 	atk.recovery = ""
 	atk.crouch = false
 	p.script_in = Vector3.ZERO
@@ -143,11 +143,6 @@ func _init() -> void:
 		await physics_frame
 		n += 1
 	await physics_frame
-	_eq("W3: landing with down held: hold ends, no recovery", [whip.active, atk.recovery], [false, ""])
-	print("jonathan_whip_fix_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check_eq("W3: landing with down held: hold ends, no recovery", [whip.active, atk.recovery], [false, ""])
+	th.finish()
 
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)

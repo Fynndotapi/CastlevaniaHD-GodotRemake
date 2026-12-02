@@ -3,9 +3,9 @@
 # streaks, marker, the six unit classes, arrows, wizard spell, witch fire), WA-AL19 / 19b Heaven's Sword + finisher flare, contact callbacks, objects freeing with their owner.
 # suite-timeout: 200
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 const WB := 51
-var fails := 0
 var p: Player
 var arts: WeaponArts
 var atk: AlucardAttack
@@ -24,11 +24,6 @@ class Dummy extends Node2D:
 	func receive_hit(power: float, _flags := 0) -> float:
 		got += 1
 		return power
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
 
 func _frames(n: int) -> void:
 	for i in n:
@@ -90,8 +85,7 @@ func _init() -> void:
 	await _shots()
 	await _heavens()
 	await _owner_removed()
-	print("weapon_arts_alucard_pass3_test: %d failure(s)" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 # --- WA-AL07b
 func _moon_rod() -> void:
@@ -108,21 +102,21 @@ func _moon_rod() -> void:
 	mr.moons[1].pos = Vector2(500, FLOOR - 30)
 	_dummy(Vector2(300, FLOOR - 10))
 	mr.contacts(atk)
-	_check("WA-AL07b: a crescent touching an enemy body ends (state 4)", mr.moons[0].state == 4 and mr.moons[1].state == 3, "%d %d" % [mr.moons[0].state, mr.moons[1].state])
+	th.check("WA-AL07b: a crescent touching an enemy body ends (state 4)", mr.moons[0].state == 4 and mr.moons[1].state == 3, "%d %d" % [mr.moons[0].state, mr.moons[1].state])
 	_clear_dummies()
 	_dummy(Vector2(500, FLOOR - 10), true)
 	mr.contacts(atk)
-	_check("WA-AL07b: a guard region ends a crescent too", mr.moons[1].state == 4)
+	th.check("WA-AL07b: a guard region ends a crescent too", mr.moons[1].state == 4)
 	_clear_dummies()
 	var sps := _of(ArtSparkle)
-	_check("WA-AL07b: end burst sparkles fade (fade flag, alpha < 1 after 0.25 s)", sps.size() >= 12 and sps.all(func(s): return s.fade))
+	th.check("WA-AL07b: end burst sparkles fade (fade flag, alpha < 1 after 0.25 s)", sps.size() >= 12 and sps.all(func(s): return s.fade))
 	await _frames(15)
 	var a := -1.0
 	for s in _of(ArtSparkle):
 		if s.part.pivot != null:
 			a = s.part.pivot.modulate.a
 			break
-	_check("sparkle alpha about 1 - age / 0.5", a > 0.3 and a < 0.8, str(a))
+	th.check("sparkle alpha about 1 - age / 0.5", a > 0.3 and a < 0.8, str(a))
 	mr.finish()
 	await _frames(40)
 
@@ -133,39 +127,39 @@ func _daybreak_main() -> void:
 	far.terrain = floor_hit
 	world.add_child(far)
 	await _frames(1)
-	_check("WA-AL09b: blade shown from the start (no fade-in), part at (20 f, -10)", far.part.pivot != null and far.part.pivot.modulate.a == 1.0 and far.part.pivot.position == Vector2(20, -10))
-	_check("WA-AL09b: probe range 100 px: a floor 164 px below the blade is not found", far.probe() == Vector2.INF)
+	th.check("WA-AL09b: blade shown from the start (no fade-in), part at (20 f, -10)", far.part.pivot != null and far.part.pivot.modulate.a == 1.0 and far.part.pivot.position == Vector2(20, -10))
+	th.check("WA-AL09b: probe range 100 px: a floor 164 px below the blade is not found", far.probe() == Vector2.INF)
 	await _frames(40)
-	_check("no spot -> state 5, removed at 0.3 s without a fade", far.state == 5 or far.dead, str(far.state))
+	th.check("no spot -> state 5, removed at 0.3 s without a fade", far.state == 5 or far.dead, str(far.state))
 	await _frames(20)
-	_check("state 5 object removed", not is_instance_valid(far) or far.dead)
+	th.check("state 5 object removed", not is_instance_valid(far) or far.dead)
 	var d9 := DaybreakArt.new()
 	d9.setup_art(1, Callable(), Vector2(320, FLOOR - 30), 12, Callable(arts, "register"))
 	d9.terrain = floor_hit
 	world.add_child(d9)
 	await _frames(1)
 	var sp := d9.probe()
-	_check("WA-AL09b: probe finds the floor within 100 px, ahead and down", sp != Vector2.INF and sp.y >= FLOOR and sp.y < FLOOR + 5 and sp.distance_to(d9.blade()) <= 100.0, str(sp))
-	_check("variant 12: six slots", d9.count == 6)
+	th.check("WA-AL09b: probe finds the floor within 100 px, ahead and down", sp != Vector2.INF and sp.y >= FLOOR and sp.y < FLOOR + 5 and sp.distance_to(d9.blade()) <= 100.0, str(sp))
+	th.check("variant 12: six slots", d9.count == 6)
 	await _frames(40)
-	_check("WA-AL09c: red ghosts of the blade in states 1..3 (every 0.3 s)", _of(BraunerGhost).size() >= 1)
-	_check("WA-AL09b: four stable reads -> state 3, spots snapped onto the surface", d9.state >= 3 and d9.spots.all(func(s): return s.spot.y == FLOOR - 1), str(d9.spots.map(func(s): return s.spot)))
+	th.check("WA-AL09c: red ghosts of the blade in states 1..3 (every 0.3 s)", _of(BraunerGhost).size() >= 1)
+	th.check("WA-AL09b: four stable reads -> state 3, spots snapped onto the surface", d9.state >= 3 and d9.spots.all(func(s): return s.spot.y == FLOOR - 1), str(d9.spots.map(func(s): return s.spot)))
 	await _frames(4)
 	var streaks := world.get_children().filter(func(o): return o is DaybreakArt.DaybreakStreak)
-	_check("WA-AL09d: streak heads (one per slot, 1/30 s apart) with line trails", streaks.size() >= 1 and _of(LineTrail).size() >= 1, str(streaks.size()))
+	th.check("WA-AL09d: streak heads (one per slot, 1/30 s apart) with line trails", streaks.size() >= 1 and _of(LineTrail).size() >= 1, str(streaks.size()))
 	if streaks.size() > 0:
 		var st: DaybreakArt.DaybreakStreak = streaks[0]
 		var end := st.from_pt + st.v0 * 0.5 + 0.5 * st.acc * 0.25
-		_check("streak lands on a spot at 0.5 s", d9.spots.any(func(s): return s.spot.distance_to(end) < 0.01))
+		th.check("streak lands on a spot at 0.5 s", d9.spots.any(func(s): return s.spot.distance_to(end) < 0.01))
 	await _frames(40)
-	_check("WA-AL09e: markers spawned in state 4", _of(DaybreakMarker).size() >= 1 or d9.state == 5)
+	th.check("WA-AL09e: markers spawned in state 4", _of(DaybreakMarker).size() >= 1 or d9.state == 5)
 	await _frames(30)
 	var units := _of(DaybreakSoldier)
 	var classes := units.map(func(u): return u.cls)
 	classes.sort()
-	_check("WA-AL09e: variant 12 summons the six classes, sub-variant 2", classes == [0, 1, 2, 3, 4, 5] and units.all(func(u): return u.sub == 2), str(classes))
+	th.check("WA-AL09e: variant 12 summons the six classes, sub-variant 2", classes == [0, 1, 2, 3, 4, 5] and units.all(func(u): return u.sub == 2), str(classes))
 	var pw := WeaponArts.art_power_of(9, atk.hand_power(0))
-	_check("sub-variant 2: power x 1.2", units.size() > 0 and units.all(func(u): return is_equal_approx(float((u.get_meta("snap") as Dictionary).power), float(int(pw * 1.2)))))
+	th.check("sub-variant 2: power x 1.2", units.size() > 0 and units.all(func(u): return is_equal_approx(float((u.get_meta("snap") as Dictionary).power), float(int(pw * 1.2)))))
 	for u in units:
 		u.finish()
 	await _frames(60)
@@ -185,50 +179,50 @@ func _unit(cls: int, at: Vector2, facing := 1, sub := 0) -> DaybreakSoldier:
 func _units() -> void:
 	var u := _unit(2, Vector2(200, FLOOR - 50))
 	await _frames(1)
-	_check("WA-AL09f: archer part at (0, -23), flipped for f > 0 (the art faces left)", u.part.pivot.position == Vector2(0, -23) and u.part.sprite.flip_h)
+	th.check("WA-AL09f: archer part at (0, -23), flipped for f > 0 (the art faces left)", u.part.pivot.position == Vector2(0, -23) and u.part.sprite.flip_h)
 	await _frames(40)
-	_check("WA-AL09f: gravity 500 + floor snap: stands on the floor", u.position.y >= FLOOR - 1.5 and u.position.y < FLOOR, str(u.position))
+	th.check("WA-AL09f: gravity 500 + floor snap: stands on the floor", u.position.y >= FLOOR - 1.5 and u.position.y < FLOOR, str(u.position))
 	await _frames(10)
 	var arrows := _of(DaybreakShot).filter(func(o): return o.kind == DaybreakShot.ARROW)
-	_check("WA-AL09g: one arrow at anim clock 0.65 s", arrows.size() == 1 and u.shots == 1, str(arrows.size()))
+	th.check("WA-AL09g: one arrow at anim clock 0.65 s", arrows.size() == 1 and u.shots == 1, str(arrows.size()))
 	if arrows.size() == 1:
-		_check("arrow from (19 f, -38), vx 500 f", absf(arrows[0].vel.x - 500.0) < 0.01, str(arrows[0].vel))
+		th.check("arrow from (19 f, -38), vx 500 f", absf(arrows[0].vel.x - 500.0) < 0.01, str(arrows[0].vel))
 	await _frames(120)
-	_check("WA-AL09g: two arrows, then the 0.5 s fade", is_instance_valid(u) and u.shots == 2 and u.fading, "%d %s" % [u.shots, u.fading])
+	th.check("WA-AL09g: two arrows, then the 0.5 s fade", is_instance_valid(u) and u.shots == 2 and u.fading, "%d %s" % [u.shots, u.fading])
 	await _frames(40)
-	_check("archer removed after the fade", not is_instance_valid(u) or u.dead)
+	th.check("archer removed after the fade", not is_instance_valid(u) or u.dead)
 	for o in _of(DaybreakShot):
 		o.finish()
 	# walker: palette row, part offset, walks, enemy contact ends it
 	var w := _unit(1, Vector2(300, FLOOR - 1), -1, 2)
 	await _frames(1)
-	_check("WA-AL09f: walker part at (4 f, -23), not flipped for f < 0", w.part.pivot.position == Vector2(-4, -23) and not w.part.sprite.flip_h)
+	th.check("WA-AL09f: walker part at (4 f, -23), not flipped for f < 0", w.part.pivot.position == Vector2(-4, -23) and not w.part.sprite.flip_h)
 	var wx := w.position.x
 	await _frames(30)
-	_check("walker 48 px/s toward f", absf((wx - w.position.x) - 24.0) < 3.0, str(wx - w.position.x))
+	th.check("walker 48 px/s toward f", absf((wx - w.position.x) - 24.0) < 3.0, str(wx - w.position.x))
 	_dummy(w.position + Vector2(-4, 0))
 	await _frames(2)
-	_check("WA-AL09f: a unit ends (fade) on its first enemy contact", w.fading)
+	th.check("WA-AL09f: a unit ends (fade) on its first enemy contact", w.fading)
 	_clear_dummies()
 	await _frames(35)
-	_check("faded walker removed", not is_instance_valid(w) or w.dead)
+	th.check("faded walker removed", not is_instance_valid(w) or w.dead)
 	# walker front probe: the wall at x 880
 	var w2 := _unit(0, Vector2(860, FLOOR - 1), 1)
 	await _frames(40)
-	_check("WA-AL09f: the front probe (10 f, -16) at a wall ends the walker", w2.fading or w2.dead, str(w2.position))
+	th.check("WA-AL09f: the front probe (10 f, -16) at a wall ends the walker", w2.fading or w2.dead, str(w2.position))
 	# wizard
 	var z := _unit(4, Vector2(300, FLOOR - 1), 1)
 	var tgt := _dummy(Vector2(500, FLOOR - 120))
 	await _frames(92)
 	var spells := _of(DaybreakShot).filter(func(o): return o.kind == DaybreakShot.SPELL)
-	_check("WA-AL09h: wizard casts two spells at 1.5 s", spells.size() == 2 and z.shots == 1, str(spells.size()))
+	th.check("WA-AL09h: wizard casts two spells at 1.5 s", spells.size() == 2 and z.shots == 1, str(spells.size()))
 	await _frames(70)
 	if spells.size() > 0 and is_instance_valid(spells[0]):
 		var sp: DaybreakShot = spells[0]
-		_check("spell homes toward the nearest enemy (450 px)", sp.target == tgt and sp.state >= 1 and sp.vel.length() > 0.0, "%s %s" % [sp.state, sp.vel])
+		th.check("spell homes toward the nearest enemy (450 px)", sp.target == tgt and sp.state >= 1 and sp.vel.length() > 0.0, "%s %s" % [sp.state, sp.vel])
 	await _frames(100)
-	_check("spell ends on its first enemy (stop + fade) or flew on", tgt.got >= 1, str(tgt.got))
-	_check("WA-AL09h: wizard fades at 4 s after two casts", z.shots == 2 and (z.fading or z.dead))
+	th.check("spell ends on its first enemy (stop + fade) or flew on", tgt.got >= 1, str(tgt.got))
+	th.check("WA-AL09h: wizard fades at 4 s after two casts", z.shots == 2 and (z.fading or z.dead))
 	_clear_dummies()
 	for o in _of(DaybreakShot):
 		o.finish()
@@ -237,13 +231,13 @@ func _units() -> void:
 	var wi := _unit(5, Vector2(300, FLOOR - 1), 1)
 	await _frames(185)
 	var fires := _of(DaybreakShot).filter(func(o): return o.kind == DaybreakShot.FIRE)
-	_check("WA-AL09h: witch makes one fire at 3.0 s, at (0, -64)", fires.size() == 1 and fires[0].position.distance_to(wi.position + Vector2(0, -64)) < 1.0, str(fires.size()))
+	th.check("WA-AL09h: witch makes one fire at 3.0 s, at (0, -64)", fires.size() == 1 and fires[0].position.distance_to(wi.position + Vector2(0, -64)) < 1.0, str(fires.size()))
 	await _frames(90)
-	_check("witch launches the fire at 4.46 s", fires.size() == 1 and is_instance_valid(fires[0]) and fires[0].state == 2 and fires[0].vel.x > 0.0)
+	th.check("witch launches the fire at 4.46 s", fires.size() == 1 and is_instance_valid(fires[0]) and fires[0].state == 2 and fires[0].vel.x > 0.0)
 	await _frames(20)
-	_check("fire puffs (p_x1dr00 anim 10, fade)", _of(ArtSparkle).any(func(s): return s.src_part == "boss_x1dr00" and s.fade))
+	th.check("fire puffs (p_x1dr00 anim 10, fade)", _of(ArtSparkle).any(func(s): return s.src_part == "boss_x1dr00" and s.fade))
 	await _frames(130)
-	_check("witch: anim 12 for 2.1 s then the fade", wi.fading or wi.dead)
+	th.check("witch: anim 12 for 2.1 s then the fade", wi.fading or wi.dead)
 	for o in _of(DaybreakShot):
 		o.finish()
 	await _frames(40)
@@ -257,7 +251,7 @@ func _shots() -> void:
 	await _frames(2)
 	_dummy(ar.position + Vector2(0, 20))
 	await _frames(2)
-	_check("WA-AL09g: arrow stops on an enemy (state 2, hit off)", ar.state == 2 and not ar.hit_on and ar.vel == Vector2.ZERO)
+	th.check("WA-AL09g: arrow stops on an enemy (state 2, hit off)", ar.state == 2 and not ar.hit_on and ar.vel == Vector2.ZERO)
 	_clear_dummies()
 	var ar2 := DaybreakShot.new()
 	ar2.setup_shot(DaybreakShot.ARROW, 1, Vector2(300, FLOOR - 40), Callable())
@@ -266,16 +260,16 @@ func _shots() -> void:
 	await _frames(2)
 	_dummy(ar2.position + Vector2(4, 20), true)
 	await _frames(2)
-	_check("arrow bounces off a guard region (-0.2 v, falls)", ar2.state == 1 and ar2.vel.x < 0.0 and absf(ar2.vel.x + 100.0) < 5.0, str(ar2.vel))
+	th.check("arrow bounces off a guard region (-0.2 v, falls)", ar2.state == 1 and ar2.vel.x < 0.0 and absf(ar2.vel.x + 100.0) < 5.0, str(ar2.vel))
 	_clear_dummies()
 	await _frames(40)
-	_check("both arrows removed after 0.5 s", (not is_instance_valid(ar) or ar.dead) and (not is_instance_valid(ar2) or ar2.dead))
+	th.check("both arrows removed after 0.5 s", (not is_instance_valid(ar) or ar.dead) and (not is_instance_valid(ar2) or ar2.dead))
 	var ar3 := DaybreakShot.new()
 	ar3.setup_shot(DaybreakShot.ARROW, 1, Vector2(840, FLOOR - 40), Callable())
 	ar3.terrain = floor_hit
 	arts.register(ar3)
 	await _frames(10)
-	_check("arrow hits the wall tile -> bounce", ar3.state == 1 or ar3.dead)
+	th.check("arrow hits the wall tile -> bounce", ar3.state == 1 or ar3.dead)
 	await _frames(40)
 
 # --- WA-AL19 / 19b
@@ -289,38 +283,38 @@ func _heavens() -> void:
 	arts.script_keys = 0
 	await _frames(1)
 	var hs: Array = WeaponCasts.live(atk).filter(func(o): return o is HeavensSwordArt)
-	_check("WA-AL19: Heaven's Sword (row 0x13) pushes HeavensSwordArt", arts.art_row == 0x13 and hs.size() == 1, str(arts.art_row))
+	th.check("WA-AL19: Heaven's Sword (row 0x13) pushes HeavensSwordArt", arts.art_row == 0x13 and hs.size() == 1, str(arts.art_row))
 	if hs.is_empty():
 		return
 	var o: HeavensSwordArt = hs[0]
-	_check("aim = start + (172 f, 0)", o.aim == o.start + Vector2(172, 0), str(o.aim - o.start))
-	_check("re-hit 0.01 s in the snapshot", is_equal_approx(float((o.get_meta("snap") as Dictionary).rehit_time), 0.01))
+	th.check("aim = start + (172 f, 0)", o.aim == o.start + Vector2(172, 0), str(o.aim - o.start))
+	th.check("re-hit 0.01 s in the snapshot", is_equal_approx(float((o.get_meta("snap") as Dictionary).rehit_time), 0.01))
 	await _frames(20)
-	_check("leader loops back: behind the start x at 0.35 s", o.leader().pos.x < o.start.x - 20.0, str(o.leader().pos - o.start))
-	_check("children along the path (one per 0.02667 s)", o.blades.size() >= 10, str(o.blades.size()))
-	_check("children: palette chain, alpha 0xbb, additive", o.blades.size() > 1 and o.blades[1].part.pivot != null and is_equal_approx(o.blades[1].part.pivot.modulate.a, 0xbb / 255.0))
-	_check("no box before the strike", o.hit_rects().is_empty())
+	th.check("leader loops back: behind the start x at 0.35 s", o.leader().pos.x < o.start.x - 20.0, str(o.leader().pos - o.start))
+	th.check("children along the path (one per 0.02667 s)", o.blades.size() >= 10, str(o.blades.size()))
+	th.check("children: palette chain, alpha 0xbb, additive", o.blades.size() > 1 and o.blades[1].part.pivot != null and is_equal_approx(o.blades[1].part.pivot.modulate.a, 0xbb / 255.0))
+	th.check("no box before the strike", o.hit_rects().is_empty())
 	await _frames(23)
-	_check("leader at start + (0, -64) after 0.7 s, about 26 children", o.leader().state >= 4 and o.leader().pos.distance_to(o.start + Vector2(0, -64)) < 0.5 and o.blades.size() >= 25 and o.blades.size() <= 28, "%s %d" % [o.leader().pos - o.start, o.blades.size()])
+	th.check("leader at start + (0, -64) after 0.7 s, about 26 children", o.leader().state >= 4 and o.leader().pos.distance_to(o.start + Vector2(0, -64)) < 0.5 and o.blades.size() >= 25 and o.blades.size() <= 28, "%s %d" % [o.leader().pos - o.start, o.blades.size()])
 	var d := _dummy(o.aim + Vector2(-40, 30))
 	await _frames(20)
-	_check("blades strike: boxes in flight (frame 5 box 0, 32 x 8)", o.blades.any(func(b): return b.state == 6) or o.blades.any(func(b): return b.state == 7))
+	th.check("blades strike: boxes in flight (frame 5 box 0, 32 x 8)", o.blades.any(func(b): return b.state == 6) or o.blades.any(func(b): return b.state == 7))
 	await _frames(15)
-	_check("blades pass through enemies (not stopped) and parked on the aim", o.blades.filter(func(b): return b.state == 7).all(func(b): return b.pos.distance_to(o.aim) < 0.01) and d.got >= 1 and not o.blades.any(func(b): return b.stopped), str(d.got))
+	th.check("blades pass through enemies (not stopped) and parked on the aim", o.blades.filter(func(b): return b.state == 7).all(func(b): return b.pos.distance_to(o.aim) < 0.01) and d.got >= 1 and not o.blades.any(func(b): return b.stopped), str(d.got))
 	await _frames(10)
 	var fl := _of(HeavensSwordFlare)
-	_check("WA-AL19b: finisher flare at the aim 0.6 s after the launch", fl.size() == 1 and fl[0].position == o.aim)
+	th.check("WA-AL19b: finisher flare at the aim 0.6 s after the launch", fl.size() == 1 and fl[0].position == o.aim)
 	if fl.size() == 1:
 		var r: Array = fl[0].hit_rects()
-		_check("flare box: a horizontal line 8 px tall, up to 256 wide, shrinking", r.size() == 1 and (r[0] as Rect2).size.y == 8.0 and (r[0] as Rect2).size.x <= 256.0 and (r[0] as Rect2).size.x > 100.0, str(r))
-	_check("all blades fade (state 8) after the finisher step", o.blades.all(func(b): return b.state == 8 or b.done))
+		th.check("flare box: a horizontal line 8 px tall, up to 256 wide, shrinking", r.size() == 1 and (r[0] as Rect2).size.y == 8.0 and (r[0] as Rect2).size.x <= 256.0 and (r[0] as Rect2).size.x > 100.0, str(r))
+	th.check("all blades fade (state 8) after the finisher step", o.blades.all(func(b): return b.state == 8 or b.done))
 	await _frames(30)
-	_check("flare removed at 0.4 s, blades gone, object freed", _of(HeavensSwordFlare).is_empty() and (not is_instance_valid(o) or o.dead))
+	th.check("flare removed at 0.4 s, blades gone, object freed", _of(HeavensSwordFlare).is_empty() and (not is_instance_valid(o) or o.dead))
 	_clear_dummies()
 	# wall clip: a wall 100 px ahead
 	var o2 := HeavensSwordArt.new()
 	o2.setup_art(1, Callable(), Vector2(800, FLOOR - 30), floor_hit)
-	_check("aim wall-clipped to hit - 20", o2.aim.x == 800.0 + (880.0 - 800.0) - 20.0, str(o2.aim))
+	th.check("aim wall-clipped to hit - 20", o2.aim.x == 800.0 + (880.0 - 800.0) - 20.0, str(o2.aim))
 	o2.free()
 	# guard stops a blade
 	var o3 := HeavensSwordArt.new()
@@ -330,10 +324,10 @@ func _heavens() -> void:
 	_dummy(o3.aim + Vector2(-60, 30), true)
 	await _frames(25)
 	o3.contacts(atk)
-	_check("a guard region stops the blades in flight (state 8, v x 0.1)", o3.blades.any(func(b): return b.stopped))
+	th.check("a guard region stops the blades in flight (state 8, v x 0.1)", o3.blades.any(func(b): return b.stopped))
 	_clear_dummies()
 	await _frames(120)
-	_check("o3 freed", not is_instance_valid(o3) or o3.dead)
+	th.check("o3 freed", not is_instance_valid(o3) or o3.dead)
 
 # --- every new object frees itself when its owner is removed
 func _owner_removed() -> void:
@@ -363,4 +357,4 @@ func _owner_removed() -> void:
 	await _frames(3)
 	owner_node.queue_free()
 	await _frames(3)
-	_check("WA-AL09 / 19: units, shots, marker, Heaven's Sword and flare free themselves when the owner is removed", made.all(func(o): return not is_instance_valid(o) or o.dead))
+	th.check("WA-AL09 / 19: units, shots, marker, Heaven's Sword and flare free themselves when the owner is removed", made.all(func(o): return not is_instance_valid(o) or o.dead))

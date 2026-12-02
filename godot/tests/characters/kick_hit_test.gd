@@ -1,16 +1,11 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/kick_hit_test.gd
 # Dive kick hit: the kick's attack box (OPD box 1 of anim 40 / 39) touching an enemy bounces Soma (vy -300, kick again, no double jump); a miss does not.
 extends SceneTree
+var th := TestHarness.new(self)
 class Dummy extends EnemyBase:   # fixed hurt box
 	var rect := Rect2()
 	func boxes() -> Array:
 		return [rect]
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
 
 func _init() -> void:
 	create_timer(60.0, true, true).timeout.connect(func() -> void:
@@ -43,24 +38,24 @@ func _init() -> void:
 	p.script_in = Vector3(0, 1, 1); await physics_frame   # straight down kick
 	p.script_in = Vector3.ZERO
 	await physics_frame
-	_check("kick anim 40 (straight)", p.spr.animation == &"a040", str(p.spr.animation))
+	th.check("kick anim 40 (straight)", p.spr.animation == &"a040", str(p.spr.animation))
 	var ar = p.attack_rect()
-	_check("kick frame has an attack box", ar != null, str(ar))
+	th.check("kick frame has an attack box", ar != null, str(ar))
 	for i in 10: await physics_frame
-	_check("no target: still kicking", p.air == Player.Air.KICK)
+	th.check("no target: still kicking", p.air == Player.Air.KICK)
 	# put a target on the kick box
 	ar = p.attack_rect()
 	z.rect = Rect2(ar.position.x, ar.position.y + 8.0, ar.size.x, ar.size.y)
 	var hp0 := z.hp
 	await physics_frame
 	await physics_frame
-	_check("hit -> bounce, rise state", p.air == Player.Air.RISE and p.vel.y < -200.0, str(p.air) + " " + str(p.vel.y))
-	_check("kick hit counted", p.kick_hits == 1, str(p.kick_hits))
+	th.check("hit -> bounce, rise state", p.air == Player.Air.RISE and p.vel.y < -200.0, str(p.air) + " " + str(p.vel.y))
+	th.check("kick hit counted", p.kick_hits == 1, str(p.kick_hits))
 	var lost := hp0 - z.hp
-	_check("kick damages the enemy", lost > 0.0, str(lost) + " power " + str(p.kick_power()))
+	th.check("kick damages the enemy", lost > 0.0, str(lost) + " power " + str(p.kick_power()))
 	for i in 3: await physics_frame
-	_check("one hit, not every frame", is_equal_approx(hp0 - z.hp, lost), str(hp0 - z.hp))
-	_check("power = int(0.25 STR + 1)", p.kick_power() == float(int(0.25 * p.attack.strength + 1.0)), str(p.kick_power()))
+	th.check("one hit, not every frame", is_equal_approx(hp0 - z.hp, lost), str(hp0 - z.hp))
+	th.check("power = int(0.25 STR + 1)", p.kick_power() == float(int(0.25 * p.attack.strength + 1.0)), str(p.kick_power()))
 	z.rect = Rect2(-1000, 0, 10, 10)
 	# the Axe Knight's thrown axe is a bounce target too (V 2026-10-25)
 	p.position.y -= 80.0; p.vel = Vector2.ZERO; p.air_jump_used = true
@@ -74,50 +69,49 @@ func _init() -> void:
 		var st := StageObjects.new()
 		st.bones.append(ax)
 		p.attack.stage = st
-		_check("kick box on the axe counts as a hit", p._kick_touches())
+		th.check("kick box on the axe counts as a hit", p._kick_touches())
 		ax.position = Vector2(-2000, 0)
-		_check("axe away: no hit", not p._kick_touches())
+		th.check("axe away: no hit", not p._kick_touches())
 		# every breakable shot is a bounce target and takes the hit (V 2026-10-30: the Man-eating Plant's seeds)
 		var sb := EnemySeedBall.make(ar.get_center(), 1, 0.0, 5.0)
 		root.add_child(sb)
 		sb.position = ar.get_center()
 		st.bones.clear()
 		st.bones.append(sb)
-		_check("kick box on a plant seed counts as a hit", p._kick_touches())
-		_check("the seed bursts", sb.dead)
+		th.check("kick box on a plant seed counts as a hit", p._kick_touches())
+		th.check("the seed bursts", sb.dead)
 		# the bounce reads the real region flag bit 8 of each shot (SHOT_FLAGS.md): a shot without it is no target
 		var ms := EnemyMermanShot.new()
 		root.add_child(ms)
 		ms.position = ar.get_center()
 		st.bones.clear()
 		st.bones.append(ms)
-		_check("merman spit (flags %x, no bit 8): kick box on it is no hit" % ms.flags, not p._kick_touches())
+		th.check("merman spit (flags %x, no bit 8): kick box on it is no hit" % ms.flags, not p._kick_touches())
 		ms.flags = 0x40000009
-		_check("same shot with bit 8: counts as a hit (flag test, no class list)", p._kick_touches())
+		th.check("same shot with bit 8: counts as a hit (flag test, no class list)", p._kick_touches())
 		ms.queue_free()
 		var fb := EnemyFireball.new()
 		root.add_child(fb)
 		fb.position = ar.get_center() - Vector2(10, 0)
 		st.bones.clear()
 		st.bones.append(fb)
-		_check("Bone Pillar fireball (bit 8 by the owner rule): kick box on it counts as a hit", p._kick_touches())
-		_check("the fireball is stopped by the hit", fb.broken and not fb.harmful)
+		th.check("Bone Pillar fireball (bit 8 by the owner rule): kick box on it counts as a hit", p._kick_touches())
+		th.check("the fireball is stopped by the hit", fb.broken and not fb.harmful)
 		var gb := EnemyGunmanBullet.new()
 		root.add_child(gb)
 		gb.position = ar.get_center()
 		st.bones.clear()
 		st.bones.append(gb)
-		_check("gunman bullet (no bit 8): no hit", not p._kick_touches())
+		th.check("gunman bullet (no bit 8): no hit", not p._kick_touches())
 		var cb := EnemyCreatureBall.launch(ar.get_center(), Vector2.RIGHT, 5.0)
 		root.add_child(cb)
 		cb.position = ar.get_center()
 		st.bones.clear()
 		st.bones.append(cb)
-		_check("Creature cannonball (ctor ORs 0x20108): kick box on it counts as a hit", p._kick_touches())
-		_check("the cannonball detonates", cb.blasting)
+		th.check("Creature cannonball (ctor ORs 0x20108): kick box on it counts as a hit", p._kick_touches())
+		th.check("the cannonball detonates", cb.blasting)
 		var rn := GimmickRotateNeedle.new()
-		_check("hazard flags 0x30081 / 0x30101 carry neither 0x8 nor 0x10", (rn.flags & 0x18) == 0 and (GimmickFirePillar.new().flags & 0x18) == 0)
+		th.check("hazard flags 0x30081 / 0x30101 carry neither 0x8 nor 0x10", (rn.flags & 0x18) == 0 and (GimmickFirePillar.new().flags & 0x18) == 0)
 	else:
-		_check("second kick started", false, str(p.air))
-	print("FAILS=", fails)
-	quit(1 if fails > 0 else 0)
+		th.check("second kick started", false, str(p.air))
+	th.finish()

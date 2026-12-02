@@ -1,11 +1,11 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/weapon_art_axe_reach_test.gd
 # M6/02 bug report "axe art misses": Soma's row-4 axe spin hop and its end swing (the slam after 0.6 s) against targets in front at several distances and behind (docs/attacks/art/weapon-art-04-axe-spin.md).
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 const D := BelmontCommands.DOWN
 const R := BelmontCommands.RIGHT
 const X := BelmontCommands.X
-var fails := 0
 var p: Player
 var arts: WeaponArts
 var atk: SomaAttack
@@ -21,11 +21,6 @@ class Dummy extends Node2D:
 	func receive_hit(power: float, _flags := 0) -> float:
 		got.append([test.frame, power])
 		return power
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
 
 func _word(w: int) -> void:
 	arts.script_keys = w
@@ -72,7 +67,7 @@ func _init() -> void:
 	await _word(R)
 	await _word(R | X)
 	arts.script_keys = 0
-	_check("art row 4 started", arts.running >= 0 and arts.art_row == 4)
+	th.check("art row 4 started", arts.running >= 0 and arts.art_row == 4)
 	var start := frame
 	var shown_slam := 0
 	var lunge := false
@@ -92,10 +87,10 @@ func _init() -> void:
 		print("dx %d: hits %s" % [dx, str(d.got)])
 	var front: Array = (dummies[40] as Dummy).got
 	var tf := float(front[0][0] - start) / 60.0 if not front.is_empty() else -1.0
-	_check("M6/02 slam: a skeleton 40 px in front (as in the RPCS3 clip) is hit once by the end swing (arc box ticks 26-30 / floor slam ticks 30-53, t >= 0.55 s)", front.size() == 1 and tf >= 0.55, "%s t %.3f" % [str(front), tf])
-	_check("M6/02 slam: the floor slam box reaches 60 px (dx 60 hit), not 80", not (dummies[60] as Dummy).got.is_empty() and (dummies[80] as Dummy).got.is_empty() and (dummies[100] as Dummy).got.is_empty())
-	_check("M6/02 slam: the axe object stays drawn (mode 2) through the slam", shown_slam >= 20, str(shown_slam))
-	_check("M6/02 slam: body anim 0x91 goes on from the air swing's tick (lunge at once)", lunge)
-	_check("M6/02 slam: the art lasts to the body anim end (~0.6 + 0.68 s)", last_running > 70 and last_running < 85, str(last_running))
-	_check("nothing 40 px or more behind is hit", (dummies[-40] as Dummy).got.is_empty() and (dummies[-60] as Dummy).got.is_empty())
-	quit(1 if fails > 0 else 0)
+	th.check("M6/02 slam: a skeleton 40 px in front (as in the RPCS3 clip) is hit once by the end swing (arc box ticks 26-30 / floor slam ticks 30-53, t >= 0.55 s)", front.size() == 1 and tf >= 0.55, "%s t %.3f" % [str(front), tf])
+	th.check("M6/02 slam: the floor slam box reaches 60 px (dx 60 hit), not 80", not (dummies[60] as Dummy).got.is_empty() and (dummies[80] as Dummy).got.is_empty() and (dummies[100] as Dummy).got.is_empty())
+	th.check("M6/02 slam: the axe object stays drawn (mode 2) through the slam", shown_slam >= 20, str(shown_slam))
+	th.check("M6/02 slam: body anim 0x91 goes on from the air swing's tick (lunge at once)", lunge)
+	th.check("M6/02 slam: the art lasts to the body anim end (~0.6 + 0.68 s)", last_running > 70 and last_running < 85, str(last_running))
+	th.check("nothing 40 px or more behind is hit", (dummies[-40] as Dummy).got.is_empty() and (dummies[-60] as Dummy).got.is_empty())
+	th.finish()

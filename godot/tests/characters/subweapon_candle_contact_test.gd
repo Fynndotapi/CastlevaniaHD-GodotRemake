@@ -2,10 +2,10 @@
 # BS-I-1 (docs/characters/jonathan.md): a candle sends the shot message 2 (0x823c5098), so the shot's flag-8 slot runs as on an enemy: Knife / Kunai /
 # R. Dagger end on the candle, Paper Airplane drops, the piercing classes break both candles and fly on; no use-counter points.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 const WALL_X := 640          # a wall column from x 640 (tile 40)
 const DT := 1.0 / 60.0
-var fails := 0
 var p: Player
 var sw: BelmontSubweapons
 var save: SaveData
@@ -64,8 +64,7 @@ func _init() -> void:
 	_case(BelmontSubweapons.SHURIKEN, "enemy")
 	for id in [BelmontSubweapons.CROSS, BelmontSubweapons.WRECKING_BALL, BelmontSubweapons.GRENADE, BelmontSubweapons.HOLY_WATER, BelmontSubweapons.RETRO_AXE, BelmontSubweapons.RETRO_BOOMERANG, BelmontSubweapons.JAVELIN]:
 		_case(id, "flies")
-	print("subweapon_candle_contact_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()
 
 func _candle(x: float, y: float) -> StageObjects.Candle:
 	var c := StageObjects.Candle.new()
@@ -80,7 +79,7 @@ func _case(id: int, want: String) -> void:
 	_clear()
 	var s := _throw(id)
 	if s.is_empty():
-		_eq(name + " thrown", false, true)
+		th.check_eq(name + " thrown", false, true)
 		return
 	var shot: Node2D = s[0]
 	for o in s.slice(1):   # one object at a time: the multi-object classes would break the second candle with their other objects
@@ -95,26 +94,26 @@ func _case(id: int, want: String) -> void:
 			break
 		_run(1)
 		n += 1
-	_eq(name + " has a hit box", shot.hit_rects().is_empty(), false)
+	th.check_eq(name + " has a hit box", shot.hit_rects().is_empty(), false)
 	var cnt0: int = save.subweapon_counter(3, id)
 	var rc: Rect2 = shot.hit_rects()[0]
 	var a := _candle(rc.get_center().x - 8, rc.get_center().y)
 	var b := _candle(rc.end.x + 40 if want != "flies" else rc.get_center().x + 8, rc.get_center().y)
 	sw.stage.candles = [a, b]
 	_run(40 if want != "flies" else 1)
-	_eq(name + " breaks the first candle", a.broken, true)
-	_eq(name + " use counter unchanged", save.subweapon_counter(3, id), cnt0)
+	th.check_eq(name + " breaks the first candle", a.broken, true)
+	th.check_eq(name + " use counter unchanged", save.subweapon_counter(3, id), cnt0)
 	match want:
 		"ends":
-			_eq(name + " ends on the candle (second unbroken)", b.broken, false)
+			th.check_eq(name + " ends on the candle (second unbroken)", b.broken, false)
 		"drops":
-			_eq(name + " second candle unbroken", b.broken, false)
-			_eq(name + " drops (hit off)", shot.harmful, false)
+			th.check_eq(name + " second candle unbroken", b.broken, false)
+			th.check_eq(name + " drops (hit off)", shot.harmful, false)
 		"enemy":
-			_eq(name + " takes its enemy reaction (stuck, hit off)", shot.harmful, false)
+			th.check_eq(name + " takes its enemy reaction (stuck, hit off)", shot.harmful, false)
 		"flies":
-			_eq(name + " breaks the second candle too", b.broken, true)
-			_eq(name + " flies on (still harmful)", is_instance_valid(shot) and not shot.dead and shot.harmful, true)
+			th.check_eq(name + " breaks the second candle too", b.broken, true)
+			th.check_eq(name + " flies on (still harmful)", is_instance_valid(shot) and not shot.dead and shot.harmful, true)
 	sw.stage.candles = []
 	a.queue_free()
 	b.queue_free()
@@ -149,15 +148,6 @@ func _dummy(x: float) -> Dummy:
 	return d
 
 # ---------------------------------------------------------------- data
-func _near(name: String, got: float, want: float, tol: float) -> void:
-	if absf(got - want) > tol:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
-
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
 func _throw(id: int, level := 1) -> Array:
 	_clear()
 	save.set_equip(3, 8, id)

@@ -3,16 +3,11 @@
 # (a) every art object, with its owner removed after 0.25 s, ends and frees itself and leaves nothing scripted in the world;
 # (b) the whole art through a real Soma (command + hand weapon): the player removed 0.25 s in, nothing of the art is left 5 s later.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 const D := BelmontCommands.DOWN
 const R := BelmontCommands.RIGHT
 const X := BelmontCommands.X
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
 
 func _init() -> void:
 	create_timer(600.0, true, true).timeout.connect(func() -> void:
@@ -43,13 +38,13 @@ func _run() -> void:
 		root.add_child(o)
 		for i in 5:   # the Iai flash lives 0.15 s
 			await physics_frame
-		_check(name + ": alive while the owner is there", is_instance_valid(o) and not o.dead)
+		th.check(name + ": alive while the owner is there", is_instance_valid(o) and not o.dead)
 		owner_node.queue_free()
 		var n := 0
 		while n < 600 and not _left(before).is_empty():   # 10 s
 			await physics_frame
 			n += 1
-		_check(name + ": freed itself and its children after the owner left", _left(before).is_empty(), "frames " + str(n) + " left " + str(_left(before).map(func(c): return c.get_script().resource_path)))
+		th.check(name + ": freed itself and its children after the owner left", _left(before).is_empty(), "frames " + str(n) + " left " + str(_left(before).map(func(c): return c.get_script().resource_path)))
 		for c in _left(before):
 			c.queue_free()
 		await physics_frame
@@ -58,8 +53,7 @@ func _run() -> void:
 	for item in items:
 		for facing in [1, -1]:
 			await _player_case(item, items[item] + " f" + str(facing), facing)
-	print("weapon_arts_soma_free_test: %d failure(s)" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 func _player_case(item: int, label: String, facing: int) -> void:
 	var before := root.get_child_count()
@@ -96,7 +90,7 @@ func _player_case(item: int, label: String, facing: int) -> void:
 	arts.script_keys = 0
 	for i in 15:   # 0.25 s into the art
 		await physics_frame
-	_check(label + ": the art is running", arts.running >= 0, "running " + str(arts.running))
+	th.check(label + ": the art is running", arts.running >= 0, "running " + str(arts.running))
 	var live: Array = WeaponCasts.live(atk)
 	for o in live:
 		if is_instance_valid(o) and "terrain" in o:
@@ -104,7 +98,7 @@ func _player_case(item: int, label: String, facing: int) -> void:
 	world.queue_free()   # owner (and the objects parented to the stage / world) removed
 	for i in 360:   # 6 s
 		await physics_frame
-	_check(label + ": nothing scripted left 6 s after the owner was removed", _left(before).is_empty(), str(_left(before).map(func(c): return c.get_script().resource_path)))
+	th.check(label + ": nothing scripted left 6 s after the owner was removed", _left(before).is_empty(), str(_left(before).map(func(c): return c.get_script().resource_path)))
 	for c in _left(before):
 		c.queue_free()
 	await physics_frame

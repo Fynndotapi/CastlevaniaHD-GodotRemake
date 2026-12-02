@@ -3,8 +3,8 @@
 # special rows (Tonfa 0x4b, Takemitsu 0xe, Blue Knuckles 0x39 cast, Bare Knuckles 0x79 lock), spells in the air (only Summon / Tetra Spirit, no pose, 1 s slot
 # cooldown) and Mist (15 MP at the press, host init 0x82445d78 -> personalskillset row 0 o08; 0.2 s re-use). Values: CHARACTERS.md "Alucard weapon rows", CHARACTER_PHYSICS.md "Alucard". Prints PASS/FAIL per check.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 
 class Dummy extends Node2D:
 	var hp := 1000.0
@@ -95,7 +95,7 @@ func _init() -> void:
 	for c in cases:
 		_swing(p, atk, c[0], c[1])
 		_eq("Alucart %s %s: body OPD" % [c[0], c[1]], p.def.opd_of(atk.body_id), c[2])
-		_ok("Alucart %s %s: weapon %s" % [c[0], c[1], c[3]], _wname(atk) == c[3], _wname(atk))
+		th.check("Alucart %s %s: weapon %s" % [c[0], c[1], c[3]], _wname(atk) == c[3], _wname(atk))
 	_swing(p, atk, "crouch")
 	_eq("crouch recovery 0x84 -> OPD 53", atk.recovery_ids[1], 53)
 	_swing(p, atk, "fall")
@@ -103,13 +103,13 @@ func _init() -> void:
 	# --- SS01 set: Saber (row 42, rec+0x40 = 6)
 	_weapon(atk, 42)
 	_swing(p, atk, "stand")
-	_ok("Saber stand: SS01_TACHI", _wname(atk) == "SS01_TACHI", _wname(atk))
+	th.check("Saber stand: SS01_TACHI", _wname(atk) == "SS01_TACHI", _wname(atk))
 	_swing(p, atk, "fall", down)
-	_ok("Saber falling down: SS01_J_SHITA", _wname(atk) == "SS01_J_SHITA", _wname(atk))
+	th.check("Saber falling down: SS01_J_SHITA", _wname(atk) == "SS01_J_SHITA", _wname(atk))
 	# --- Takemitsu (row 0xe, 4 anims): falling with down = J_DOWN (index 3), body never NANAME / J_SHITA
 	_weapon(atk, 14)
 	_swing(p, atk, "fall", down)
-	_ok("Takemitsu falling: SS11_J_DOWN", _wname(atk) == "SS11_J_DOWN", _wname(atk))
+	th.check("Takemitsu falling: SS11_J_DOWN", _wname(atk) == "SS11_J_DOWN", _wname(atk))
 	_eq("Takemitsu falling down keeps body 0x7c", atk.body_id, 0x7c)
 	_swing(p, atk, "crouch", diag)
 	_eq("Takemitsu crouch diag keeps body 0x7a", atk.body_id, 0x7a)
@@ -117,17 +117,17 @@ func _init() -> void:
 	_weapon(atk, 0x4b)
 	_swing(p, atk, "stand")
 	_eq("Tonfa stand body 0x49 -> OPD 79", p.def.opd_of(atk.body_id), 79)
-	_ok("Tonfa stand weapon SS0E_TACHI", _wname(atk) == "SS0E_TACHI", _wname(atk))
+	th.check("Tonfa stand weapon SS0E_TACHI", _wname(atk) == "SS0E_TACHI", _wname(atk))
 	_swing(p, atk, "fall", down)
 	_eq("Tonfa falling down body 0x52 -> OPD 85", p.def.opd_of(atk.body_id), 85)
-	_ok("Tonfa falling down weapon SS0E_J_SHITA", _wname(atk) == "SS0E_J_SHITA", _wname(atk))
+	th.check("Tonfa falling down weapon SS0E_J_SHITA", _wname(atk) == "SS0E_J_SHITA", _wname(atk))
 	# --- Baselard (row 0x6f, type 2): fist body, knife strokes
 	_weapon(atk, 0x6f)
 	_swing(p, atk, "stand")
 	_eq("Baselard stand body 0xa3", atk.body_id, 0xa3)
 	_swing(p, atk, "fall", none)
 	_eq("knife falls with 0xa5", atk.body_id, 0xa5)
-	_ok("Baselard falling weapon SS0C_J_UP", _wname(atk) == "SS0C_J_UP", _wname(atk))
+	th.check("Baselard falling weapon SS0C_J_UP", _wname(atk) == "SS0C_J_UP", _wname(atk))
 	# --- Bare Knuckles (row 0x79): fist anims + 5-frame lock
 	_weapon(atk, 0x79)
 	_swing(p, atk, "stand")
@@ -142,7 +142,7 @@ func _init() -> void:
 	_eq("one cast object", atk.casts.size(), 1)
 	var bk: AlucardBlueKnuckles = atk.casts[0]
 	_near("cast starts at the feet - 8 (BK-P1 start offset added to the feet point)", bk.position.y, p.position.y - 8.0, 0.01)
-	_ok("second press refused by the cooldown", not atk.request(0))
+	th.check("second press refused by the cooldown", not atk.request(0))
 	var top := 0.0
 	var out := 0.0
 	for i in 12:
@@ -152,13 +152,13 @@ func _init() -> void:
 			out = maxf(out, bk.offset.x * p.facing)
 	_near("uppercut rises about 50 px (semi-implicit steps: 55 px analytic minus the first-step lag, BK-P1)", -top, 50.4, 2.0)
 	_near("uppercut reaches about 25 px forward (semi-implicit steps, BK-P1)", out, 25.0, 2.0)
-	_ok("uppercut hit the dummy", d.got.size() >= 1, str(d.got))
+	th.check("uppercut hit the dummy", d.got.size() >= 1, str(d.got))
 	for i in 30: await physics_frame
-	_ok("cast gone after the trail (0.2 + 0.3 s)", not is_instance_valid(bk) or bk.dead)
+	th.check("cast gone after the trail (0.2 + 0.3 s)", not is_instance_valid(bk) or bk.dead)
 	atk.cancel()
 	atk.cooldowns = [0.0, 0.0]
 	_swing(p, atk, "fall")
-	_ok("Blue Knuckles in the air: cast only, no swing", not atk.attacking and atk.casts.size() == 1)
+	th.check("Blue Knuckles in the air: cast only, no swing", not atk.attacking and atk.casts.size() == 1)
 	atk.cancel()
 	for c in atk.casts:
 		c.queue_free()
@@ -177,18 +177,18 @@ func _init() -> void:
 	p.soul = sp
 	p.mp = 100.0
 	p.on_ground = false; p.air = Player.Air.FALL
-	_ok("Hellfire refused in the air", not sp.request(SomaSouls.SLOT_B + 1))
+	th.check("Hellfire refused in the air", not sp.request(SomaSouls.SLOT_B + 1))
 	_near("no MP paid for it", p.mp, 100.0, 0.01)
-	_ok("Summon Spirit accepted in the air", sp.request(SomaSouls.SLOT_B))
-	_ok("no cast pose in the air", not sp.casting)
+	th.check("Summon Spirit accepted in the air", sp.request(SomaSouls.SLOT_B))
+	th.check("no cast pose in the air", not sp.casting)
 	_eq("spirit pushed", sp.shots.size(), 1)
 	_near("B slot cooldown 1 s", sp.cooldowns[0], 1.0, 0.001)
-	_ok("second air cast refused", not sp.request(SomaSouls.SLOT_B))
+	th.check("second air cast refused", not sp.request(SomaSouls.SLOT_B))
 	p.on_ground = true; p.air = Player.Air.NONE
-	_ok("cooldown also refuses on the ground", not sp.request(SomaSouls.SLOT_B))
+	th.check("cooldown also refuses on the ground", not sp.request(SomaSouls.SLOT_B))
 	for i in 62: await physics_frame
 	p.on_ground = true; p.air = Player.Air.NONE
-	_ok("after 1 s the slot casts again", sp.request(SomaSouls.SLOT_B))
+	th.check("after 1 s the slot casts again", sp.request(SomaSouls.SLOT_B))
 	for s in sp.shots:
 		s.queue_free()
 	sp.cancel()
@@ -200,30 +200,24 @@ func _init() -> void:
 	p.mp = 50.0
 	mist.script_press = true
 	await physics_frame
-	_ok("mist entered", mist.busy())
+	th.check("mist entered", mist.busy())
 	_near("mist costs 15 MP", p.mp, 35.0, 0.1)
 	while mist.busy():
 		await physics_frame
 	mist.script_press = true
 	await physics_frame
-	_ok("re-press within 0.2 s refused", not mist.busy())
+	th.check("re-press within 0.2 s refused", not mist.busy())
 	for i in 13: await physics_frame
 	mist.script_press = true
 	await physics_frame
-	_ok("re-press after 0.2 s accepted", mist.busy())
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("re-press after 0.2 s accepted", mist.busy())
+	th.finish()
 
 func _eq(name: String, got: int, want: int) -> void:
-	_ok(name, got == want, "got %d want %d" % [got, want])
+	th.check(name, got == want, "got %d want %d" % [got, want])
 
 func _near(name: String, got: float, want: float, tol: float) -> void:
-	_ok(name, absf(got - want) <= tol, "got %.4f want %.4f" % [got, want])
-
-func _ok(name: String, ok: bool, info := "") -> void:
-	print("%s %s %s" % ["PASS" if ok else "FAIL", name, info])
-	if not ok:
-		fails += 1
+	th.check(name, absf(got - want) <= tol, "got %.4f want %.4f" % [got, want])
 
 func _wname(atk: AlucardAttack) -> String:   # OPD anim name of the running stroke (OpdLoader names them a000..)
 	var data = JSON.parse_string(FileAccess.get_file_as_string(atk.weapon_dir + "/object.json"))

@@ -2,12 +2,7 @@
 # Swing cancel rules (V-OBSERVED): a swing runs its 68 ticks through landing, jump / walk input and floor loss;
 # only back-dash and hurt cancel it.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _wait(ticks: int) -> void:
 	await create_timer(ticks / 60.0, true, true).timeout
@@ -40,33 +35,33 @@ func _init() -> void:
 	# 1. air swing -> lands mid-swing -> still running to the end
 	p.fy = 440.0; p.on_ground = false; p.vel.y = 0.0
 	await physics_frame
-	_check("airborne before swing", not p.on_ground)
+	th.check("airborne before swing", not p.on_ground)
 	a.request()
-	_check("air swing started", a.attacking and a.air)
+	th.check("air swing started", a.attacking and a.air)
 	await _until(func(): return p.on_ground or not a.attacking)
-	_check("landed mid-swing, swing still running", p.on_ground and a.attacking and a.tick < SomaAttack.BODY_TICKS, "tick %s" % a.tick)
+	th.check("landed mid-swing, swing still running", p.on_ground and a.attacking and a.tick < SomaAttack.BODY_TICKS, "tick %s" % a.tick)
 	await _wait(2)
-	_check("landed air swing plays the stand swing anim (V 2026-10-26: the jump pose stayed on the floor)", a.attacking and p.cur_anim == "a054", p.cur_anim)
+	th.check("landed air swing plays the stand swing anim (V 2026-10-26: the jump pose stayed on the floor)", a.attacking and p.cur_anim == "a054", p.cur_anim)
 	var x0 := p.fx
 	p.script_in = Vector3(-1, 0, 0)   # axe locks movement after landing (V-OBSERVED)
 	await _wait(10)
-	_check("axe: landed swing blocks walking", a.attacking and is_equal_approx(p.fx, x0), "%s -> %s" % [x0, p.fx])
+	th.check("axe: landed swing blocks walking", a.attacking and is_equal_approx(p.fx, x0), "%s -> %s" % [x0, p.fx])
 	await _until(func(): return not a.attacking)
 	await _wait(10)
-	_check("axe: walking works after the swing", p.fx < x0 - 1.0, "%s -> %s" % [x0, p.fx])
+	th.check("axe: walking works after the swing", p.fx < x0 - 1.0, "%s -> %s" % [x0, p.fx])
 	p.script_in = Vector3.ZERO
 	await _wait(5)
-	_check("air swing ran its full 68 ticks", a.tick >= SomaAttack.BODY_TICKS, "tick %s" % a.tick)
+	th.check("air swing ran its full 68 ticks", a.tick >= SomaAttack.BODY_TICKS, "tick %s" % a.tick)
 	await _wait(5)
 	# 2. ground swing + jump / walk input -> not cancelled
 	a.request()
 	await _wait(5)
 	p.script_in = Vector3(1, 1, 0)
 	await _wait(20)
-	_check("ground swing survives jump + walk input", a.attacking and p.on_ground and p.cur_anim == "a054", "%s %s" % [p.on_ground, p.cur_anim])
+	th.check("ground swing survives jump + walk input", a.attacking and p.on_ground and p.cur_anim == "a054", "%s %s" % [p.on_ground, p.cur_anim])
 	p.script_in = Vector3.ZERO
 	await _until(func(): return not a.attacking)
-	_check("ground swing ran its full 68 ticks", a.tick >= SomaAttack.BODY_TICKS, "tick %s" % a.tick)
+	th.check("ground swing ran its full 68 ticks", a.tick >= SomaAttack.BODY_TICKS, "tick %s" % a.tick)
 	await _wait(5)
 	# 3. floor lost mid ground swing -> keeps running
 	p.fx = 470.0; p.fy = 480.0
@@ -75,9 +70,9 @@ func _init() -> void:
 	await _wait(3)
 	p.fx = 500.0   # floor gone under the feet
 	await _wait(3)
-	_check("floor lost: falling, swing still running", not p.on_ground and a.attacking, "%s %s" % [p.on_ground, a.attacking])
+	th.check("floor lost: falling, swing still running", not p.on_ground and a.attacking, "%s %s" % [p.on_ground, a.attacking])
 	await _until(func(): return not a.attacking)
-	_check("falling swing ran its full 68 ticks", a.tick >= SomaAttack.BODY_TICKS, "tick %s" % a.tick)
+	th.check("falling swing ran its full 68 ticks", a.tick >= SomaAttack.BODY_TICKS, "tick %s" % a.tick)
 	p.fx = 200.0; p.fy = 480.0; p.vel.y = 0.0; p.on_ground = true
 	await _wait(10)
 	# 4. back-dash cancels
@@ -86,14 +81,13 @@ func _init() -> void:
 	p.script_dash = true
 	await _wait(2)
 	p.script_dash = false
-	_check("back-dash cancels the swing", not a.attacking and a.tick < SomaAttack.BODY_TICKS, "tick %s" % a.tick)
+	th.check("back-dash cancels the swing", not a.attacking and a.tick < SomaAttack.BODY_TICKS, "tick %s" % a.tick)
 	await _wait(40)
 	# 5. hurt cancels
 	a.request()
 	await _wait(10)
 	p.hurt_t = 0.3
 	await _wait(2)
-	_check("hurt cancels the swing", not a.attacking and a.tick < SomaAttack.BODY_TICKS, "tick %s" % a.tick)
+	th.check("hurt cancels the swing", not a.attacking and a.tick < SomaAttack.BODY_TICKS, "tick %s" % a.tick)
 	p.hurt_t = 0.0
-	print("DONE fails=%d" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

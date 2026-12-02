@@ -2,12 +2,7 @@
 # CC-R-1..3 (docs/characters/soma.md "Sonnet fix list (candle contact, weapons, 2026-11-27)"): thrown weapons stop without a spark on a candle (+0x94
 # 0x82580eb0), with one on a shield (+0x90) or a wall; firearms the same; the +0x94-blr objects break the candle and are unchanged.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 class PlayerStub extends Node2D:
 	var mp := 100.0
@@ -91,14 +86,12 @@ func _walk(a: SomaAttack, o: Node2D) -> void:
 func _init() -> void:
 	if not FileAccess.file_exists(ProjectSettings.globalize_path("res://").path_join("../assets/json/weaponset_named.json")):
 		ItemCatalog.json_dir = "C:/Users/V/Source/ReCastlevaniaHD/assets/json"
-	SePlayer.enabled = false
-	GameInput.setup()
+	await th.setup()
 	await _thrown_cases()
 	await _wall()
 	await _firearms()
 	await _no_reaction()
-	print("candle_contact_soma_weapons_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 # CC-R-1
 func _thrown_cases() -> void:
@@ -115,9 +108,9 @@ func _thrown_cases() -> void:
 		world.add_child(c)
 		a.stage.candles = [c]
 		_walk(a, o)
-		_check(nm + " candle: broken, object ended, no spark", c.broken and o.state == 1 and _sparks(world) == 0, str([c.broken, o.state, _sparks(world)]))
+		th.check(nm + " candle: broken, object ended, no spark", c.broken and o.state == 1 and _sparks(world) == 0, str([c.broken, o.state, _sparks(world)]))
 		o.step(1.0 / 60.0)
-		_check(nm + " candle: freed on the next update", o.dead)
+		th.check(nm + " candle: freed on the next update", o.dead)
 		world.queue_free()
 		# against a raised Axe Knight shield
 		var target := Node2D.new()
@@ -132,9 +125,9 @@ func _thrown_cases() -> void:
 		o2.position = k.shield_rect().get_center()
 		w2.add_child(o2)
 		o2.set_physics_process(false)
-		_check(nm + " the knight's shield is up and first", k.shield_up() and k.hurt_shapes()[0] == k.shield_rect())
+		th.check(nm + " the knight's shield is up and first", k.shield_up() and k.hurt_shapes()[0] == k.shield_rect())
 		_walk(a2, o2)
-		_check(nm + " shield: ended with one spark", o2.state == 1 and _sparks(w2) == 1, str([o2.state, _sparks(w2)]))
+		th.check(nm + " shield: ended with one spark", o2.state == 1 and _sparks(w2) == 1, str([o2.state, _sparks(w2)]))
 		w2.queue_free()
 		k.queue_free()
 		target.queue_free()
@@ -157,7 +150,7 @@ func _wall() -> void:
 		if o.state != 0:
 			break
 		o.step(1.0 / 60.0)
-	_check("Tomahawk into a wall: ended with one spark", o.state == 1 and _sparks(world) == 1, str([o.state, _sparks(world), o.position]))
+	th.check("Tomahawk into a wall: ended with one spark", o.state == 1 and _sparks(world) == 1, str([o.state, _sparks(world), o.position]))
 	world.queue_free()
 	await physics_frame
 
@@ -175,7 +168,7 @@ func _firearms() -> void:
 	world.add_child(c)
 	a.stage.candles = [c]
 	WeaponFirearm.hits(a)
-	_check("gun bullet: candle broken, ended, no spark", c.broken and s.state == 1 and _sparks(world) == 0, str([c.broken, s.state, _sparks(world)]))
+	th.check("gun bullet: candle broken, ended, no spark", c.broken and s.state == 1 and _sparks(world) == 0, str([c.broken, s.state, _sparks(world)]))
 	world.queue_free()
 	var r2 := _mk(0x44)
 	var w2: Node2D = r2[0]
@@ -190,9 +183,9 @@ func _firearms() -> void:
 	w2.add_child(c2)
 	a2.stage.candles = [c2]
 	WeaponFirearm.hits(a2)
-	_check("rocket: candle broken, explosion pending", c2.broken and rk.state == 1, str([c2.broken, rk.state]))
+	th.check("rocket: candle broken, explosion pending", c2.broken and rk.state == 1, str([c2.broken, rk.state]))
 	rk.step(1.0 / 60.0)
-	_check("rocket: main burst built", rk.bursts.size() == 1 + WeaponRocketBurst.EXTRA and (rk.bursts[0] as WeaponRocketBurst).delay == 0.0)
+	th.check("rocket: main burst built", rk.bursts.size() == 1 + WeaponRocketBurst.EXTRA and (rk.bursts[0] as WeaponRocketBurst).delay == 0.0)
 	var main: WeaponRocketBurst = rk.bursts[0]
 	for b in rk.bursts:
 		b.set_physics_process(false)
@@ -202,7 +195,7 @@ func _firearms() -> void:
 	a2.stage.candles = [c3]
 	a2.set_meta("fshots", [main])
 	WeaponFirearm.hits(a2)
-	_check("burst: second candle broken, burst stays alive", c3.broken and not main.dead and main.state == 1, str([c3.broken, main.state]))
+	th.check("burst: second candle broken, burst stays alive", c3.broken and not main.dead and main.state == 1, str([c3.broken, main.state]))
 	w2.queue_free()
 	await physics_frame
 
@@ -212,13 +205,13 @@ func _no_reaction() -> void:
 	for pair in [["ClaimhSolaisArt", ClaimhSolaisArt], ["GungnerArt", GungnerArt], ["DeathScytheArt", DeathScytheArt], ["IaiFlashArt", IaiFlashArt],
 			["MasamuneArt", MasamuneArt], ["WeaponSlash", WeaponSlash], ["WeaponNunchaku", WeaponNunchaku], ["WeaponNebula", WeaponNebula]]:
 		var o: Node2D = pair[1].new()
-		_check(pair[0] + " has no contact slot", not (o.has_method("on_candle") or o.has_method("on_hit") or o.has_method("struck")))
+		th.check(pair[0] + " has no contact slot", not (o.has_method("on_candle") or o.has_method("on_hit") or o.has_method("struck")))
 		o.position = Vector2(108, 114)
 		var before := [o.get("dead"), o.get("state"), o.get("phase"), o.get("vx"), o.position]
 		var c := _candle(box)
 		c.take_hit(1.0, null)   # the walk breaks it; then the object gets its message-2 slot (CharacterSpells.candle_contact)
 		CharacterSpells.candle_contact(o, c)
-		_check(pair[0] + " breaks the candle and is unchanged", c.broken and before == [o.get("dead"), o.get("state"), o.get("phase"), o.get("vx"), o.position])
+		th.check(pair[0] + " breaks the candle and is unchanged", c.broken and before == [o.get("dead"), o.get("state"), o.get("phase"), o.get("vx"), o.position])
 		o.free()
 		c.free()
 	await physics_frame

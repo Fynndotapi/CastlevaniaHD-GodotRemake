@@ -2,21 +2,15 @@
 # Regression (V 2026-10-28): a held whip that lands must show the stand hold on its LAST frame; it used to replay the whole stand lash from frame 0
 # (BelmontArts did not forward take_seek_end to the held whip). Needs --fixed-fps 60 so the sprite advances like the physics frames.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
-
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-	print("PASS " if got == want else "FAIL ", name, " ", got)
 
 func _init() -> void:
 	GameInput.setup()
 	MenuInput.setup()
 	for ch in [3, 4, 5]:   # Jonathan, Julius, Richter share the Belmont held whip
 		await _one(ch)
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func _one(ch: int) -> void:
 	var kit := CharacterRegistry.kit(ch)
@@ -53,10 +47,10 @@ func _one(ch: int) -> void:
 	while not (p.on_ground and whip.active) and n < 300:
 		await physics_frame
 		n += 1
-	_eq("%s: the held whip is active on the floor after the fall" % def.key, [p.on_ground, whip.active], [true, true])
+	th.check_eq("%s: the held whip is active on the floor after the fall" % def.key, [p.on_ground, whip.active], [true, true])
 	await physics_frame
 	await physics_frame
 	var frames := p.spr.sprite_frames.get_frame_count(p.spr.animation)
-	_eq("%s: landed hold starts on the last frame of its anim, not a replayed lash" % def.key, p.spr.frame >= frames - 1, true)
+	th.check_eq("%s: landed hold starts on the last frame of its anim, not a replayed lash" % def.key, p.spr.frame >= frames - 1, true)
 	world.queue_free()
 	await physics_frame

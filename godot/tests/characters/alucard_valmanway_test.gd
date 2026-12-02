@@ -2,13 +2,8 @@
 # Alucard + Valmanway (row 0x11): the cast row runs in place while a direction is held (no swing state, no rooting, cooldown 0.2 s, slash chain
 # spawned), and plays the rooting body anim 0x7d (0.5 s) when he stands still (dllAlucard 0x83012070 args 1 / 1 from the walk / run Updates, Enter 0x83011ab8).
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
-
 func _init() -> void:
 	GameInput.setup()
 	if not FileAccess.file_exists(ProjectSettings.globalize_path("res://").path_join("../assets/json/soulset_named.json")):
@@ -39,24 +34,23 @@ func _init() -> void:
 	p.script_in = Vector3(1, 0, 0)
 	a.script_aim = Vector2(1, 0)
 	var s0 := a.slashes.size()
-	_check("running: Valmanway accepted", a.request(0))
-	_check("running: no swing state, not rooted", not a.attacking and p._input_vec().x == 1.0)
-	_check("running: cooldown 0.2 s and a slash chain started", absf(a.cooldowns[0] - 0.2) < 0.001 and a.slashes.size() == s0 + 1)
-	_check("running: a second press inside the cooldown is refused", not a.request(0))
+	th.check("running: Valmanway accepted", a.request(0))
+	th.check("running: no swing state, not rooted", not a.attacking and p._input_vec().x == 1.0)
+	th.check("running: cooldown 0.2 s and a slash chain started", absf(a.cooldowns[0] - 0.2) < 0.001 and a.slashes.size() == s0 + 1)
+	th.check("running: a second press inside the cooldown is refused", not a.request(0))
 	for i in 15:
 		await physics_frame
-	_check("running: spam works again after the cooldown", a.request(0) and not a.attacking)
+	th.check("running: spam works again after the cooldown", a.request(0) and not a.attacking)
 	# standing still: the Enter plays body 0x7d and roots him
 	a.cooldowns = [0.0, 0.0]
 	a.script_aim = Vector2.ZERO
 	p.script_in = Vector3.ZERO
 	for i in 30:
 		await physics_frame
-	_check("standing: accepted, swing state with body 0x7d, rooted", a.request(0) and a.attacking and a.body_anim() == "a%03d" % maxi(p.def.opd_of(0x7d), 0))
+	th.check("standing: accepted, swing state with body 0x7d, rooted", a.request(0) and a.attacking and a.body_anim() == "a%03d" % maxi(p.def.opd_of(0x7d), 0))
 	var t := 0.0
 	while a.attacking and t < 3.0:
 		await physics_frame
 		t += 1.0 / 60.0
-	_check("standing: rooted for the 0x7d anim (about 0.5 s)", t > 0.4 and t < 0.6, str(t))
-	print("alucard_valmanway_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check("standing: rooted for the 0x7d anim (about 0.5 s)", t > 0.4 and t < 0.6, str(t))
+	th.finish()

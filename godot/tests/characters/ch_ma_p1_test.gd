@@ -1,18 +1,14 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/ch_ma_p1_test.gd
 # CH-P1-1 damage number layout (pitch 7, right-aligned, life 1 s, S = 1.5 max(z,1)/z, rise factors, player follow / stacking), Mist cost 15 (AL M2/22).
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 class Body extends Node2D:
 	func body_rect() -> Rect2:
 		return Rect2(position + Vector2(-10, -60), Vector2(20, 60))
 
 func _eq(name: String, got, want) -> void:
-	if str(got) != str(want):
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
-	else:
-		print("PASS ", name)
+	th.check_eq(name, str(got), str(want))
 
 func _xs(n: DamageNumber) -> Array:
 	return n.get_children().map(func(c): return snappedf((c as Sprite2D).position.x, 0.01))
@@ -54,5 +50,4 @@ func _init() -> void:
 	# Mist cost
 	var def = load("res://characters/alucard/alucard.tres")
 	_eq("Mist cost 15", def.personal_skill_cost, 15.0)
-	print("ALL PASS" if fails == 0 else "%d FAIL" % fails)
-	quit(fails)
+	th.finish()

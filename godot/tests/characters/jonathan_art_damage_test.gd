@@ -2,13 +2,13 @@
 # Roadmap M2/07 J8: the martial arts hurt (docs/JONATHAN.md 5 "Art damage"): power = int(o1c % of the best hand's weapon attack), element flags from o0c,
 # knock-back class from o08, re-hit o26 / 59.94 s per target, the body frame's box 1 (Uppercut), Sonic Strike's body-sized box during its dash.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
 const U := BelmontCommands.UP
 const D := BelmontCommands.DOWN
 const Y := BelmontCommands.Y
 const F := BelmontCommands.FWD
 const B := BelmontCommands.BACK
-var fails := 0
 var p: Player
 var arts: BelmontArts
 var atk: JonathanAttack
@@ -60,23 +60,23 @@ func _init() -> void:
 	# --- the numbers: Vampire Killer ATK 3 + 57/108 (Knife level 1 from the start gear), then 60 (all level 9)
 	var w1 := 3.0 + 57.0 / 108.0
 	var w0 := w1 + (w1 / 64.0 + 0.25) * 5.0
-	_eq("start gear: lash power", is_equal_approx(atk.hand_power(0), w0), true)
-	_eq("empty Y hand has no attack", atk.hand_power(1), 0.0)
-	_eq("Uppercut 200 % at the start ATK", arts.art_damage(0), float(int(2.0 * w0)))
+	th.check_eq("start gear: lash power", is_equal_approx(atk.hand_power(0), w0), true)
+	th.check_eq("empty Y hand has no attack", atk.hand_power(1), 0.0)
+	th.check_eq("Uppercut 200 % at the start ATK", arts.art_damage(0), float(int(2.0 * w0)))
 	for i in 12:
 		save.set_count(1551 + i, 1)
 		save.set_subweapon_counter(3, 1551 + i, int(SaveData.LEVEL_THRESHOLDS[7]))
 	var lash := 60.0 + (60.0 / 64.0 + 0.25) * 5.0
-	_eq("all level 9: lash power 66.09", is_equal_approx(atk.power(), lash), true)
-	_eq("Uppercut = 2 x lash power", arts.art_damage(0), float(int(2.0 * lash)))
-	_eq("Danger Knee 150 %", arts.art_damage(4), float(int(1.5 * lash)))
-	_eq("Sonic Strike 150 %", arts.art_damage(5), float(int(1.5 * lash)))
-	_eq("Forward Roll 0 %", arts.art_damage(8), 0.0)
+	th.check_eq("all level 9: lash power 66.09", is_equal_approx(atk.power(), lash), true)
+	th.check_eq("Uppercut = 2 x lash power", arts.art_damage(0), float(int(2.0 * lash)))
+	th.check_eq("Danger Knee 150 %", arts.art_damage(4), float(int(1.5 * lash)))
+	th.check_eq("Sonic Strike 150 %", arts.art_damage(5), float(int(1.5 * lash)))
+	th.check_eq("Forward Roll 0 %", arts.art_damage(8), 0.0)
 	# --- flags, re-hit time
-	_eq("Uppercut flags: body 4 | element 1 (0x40) | knock-back 0x20000", arts.art_flags(0), 4 | 0x40 | 0x20000)
-	_eq("Sonic Strike flags: body 4 | element 0 (0x20) | knock-back", arts.art_flags(5), 4 | 0x20 | 0x20000)
-	_eq("Danger Knee flags", arts.art_flags(4), 4 | 0x40 | 0x20000)
-	_near("re-hit 30 frames / 59.94 s", arts.art_rehit(0), 30.0 / 59.94, 0.001)
+	th.check_eq("Uppercut flags: body 4 | element 1 (0x40) | knock-back 0x20000", arts.art_flags(0), 4 | 0x40 | 0x20000)
+	th.check_eq("Sonic Strike flags: body 4 | element 0 (0x20) | knock-back", arts.art_flags(5), 4 | 0x20 | 0x20000)
+	th.check_eq("Danger Knee flags", arts.art_flags(4), 4 | 0x40 | 0x20000)
+	th.check_near("re-hit 30 frames / 59.94 s", arts.art_rehit(0), 30.0 / 59.94, 0.001)
 	# --- Uppercut hits a target above the fist, once per 0.5 s
 	var d := Dummy.new()
 	d.test = self
@@ -88,11 +88,11 @@ func _init() -> void:
 	arts.script_keys = 0
 	for i in 60:
 		await _tick()
-	_eq("Uppercut starts and hits", d.got.size() >= 1, true)
-	_eq("first hit: power int(2 x lash), art flags", [d.got[0][1], d.got[0][2]], [float(int(2.0 * lash)), 4 | 0x40 | 0x20000])
+	th.check_eq("Uppercut starts and hits", d.got.size() >= 1, true)
+	th.check_eq("first hit: power int(2 x lash), art flags", [d.got[0][1], d.got[0][2]], [float(int(2.0 * lash)), 4 | 0x40 | 0x20000])
 	if d.got.size() >= 2:
-		_eq("re-hit gap >= 30 frames", d.got[1][0] - d.got[0][0] >= 29, true)
-	_eq("hits are spaced by the re-hit time (at most 2 in the 0.5 s rise)", d.got.size() <= 2, true)
+		th.check_eq("re-hit gap >= 30 frames", d.got[1][0] - d.got[0][0] >= 29, true)
+	th.check_eq("hits are spaced by the re-hit time (at most 2 in the 0.5 s rise)", d.got.size() <= 2, true)
 	await _land()
 	# --- Forward Roll hurts nothing
 	d.got.clear()
@@ -103,7 +103,7 @@ func _init() -> void:
 	arts.script_keys = 0
 	for i in 40:
 		await _tick()
-	_eq("Forward Roll started and did no damage", [arts.art_id() == 8 or arts.running == -1, d.got.size()], [true, 0])
+	th.check_eq("Forward Roll started and did no damage", [arts.art_id() == 8 or arts.running == -1, d.got.size()], [true, 0])
 	# --- Sonic Strike: no box in the wind-up, a body-sized box from the dash start for 0.2669 s
 	await _wait_idle()
 	d.got.clear()
@@ -113,13 +113,13 @@ func _init() -> void:
 	d.position = Vector2(1000, FLOOR)   # out of reach: only the boxes are checked
 	await _input([U, U | B, B, B | D, D, D | F, F, F | Y])
 	arts.script_keys = 0
-	_eq("Sonic Strike running, wind-up", [arts.art_id(), arts.phase], [5, 0])
-	_eq("no attack box in the wind-up", arts.art_boxes().size(), 0)
+	th.check_eq("Sonic Strike running, wind-up", [arts.art_id(), arts.phase], [5, 0])
+	th.check_eq("no attack box in the wind-up", arts.art_boxes().size(), 0)
 	var n := 0
 	while arts.phase == 0 and n < 120:
 		await _tick()
 		n += 1
-	_eq("dash started", arts.phase >= 1, true)
+	th.check_eq("dash started", arts.phase >= 1, true)
 	var box_frames := 0
 	var covers := true
 	n = 0
@@ -130,10 +130,9 @@ func _init() -> void:
 			covers = covers and bs[0] == p.body_rect()
 		await _tick()
 		n += 1
-	_eq("body-sized box for ~0.2669 s (16 frames)", absi(box_frames - 16) <= 2, true)
-	_eq("the box is the body rect", covers, true)
-	print("jonathan_art_damage_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check_eq("body-sized box for ~0.2669 s (16 frames)", absi(box_frames - 16) <= 2, true)
+	th.check_eq("the box is the body rect", covers, true)
+	th.finish()
 
 func _tick() -> void:
 	await physics_frame
@@ -162,12 +161,3 @@ func _land() -> void:
 		n += 1
 	p.land = 0
 
-func _near(name: String, got: float, want: float, tol: float) -> void:
-	if absf(got - want) > tol:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
-
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)

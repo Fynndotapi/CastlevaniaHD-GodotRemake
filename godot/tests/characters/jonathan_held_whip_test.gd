@@ -2,8 +2,8 @@
 # Roadmap M2/07 J2: Jonathan's held whip (state 0x2b, host effect 10, docs/JONATHAN.md 3): X kept down through a lash starts it, 14 links 4 px apart from the hand,
 # direction pushes, limp after 1.87 s, 4 x 4 link boxes with power / 6 and the 0.4004 s re-hit, standing still, release rules.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 var p: Player
 var atk: JonathanAttack
 var whip: BelmontHeldWhip
@@ -56,102 +56,102 @@ func _init() -> void:
 	p.hp = 300.0
 	await physics_frame
 	await physics_frame
-	_eq("skill chain: the whip is the player's skill", p.skill, whip)
-	_eq("idle: not held", [whip.active, whip.busy(), whip.pose()], [false, false, ""])
+	th.check_eq("skill chain: the whip is the player's skill", p.skill, whip)
+	th.check_eq("idle: not held", [whip.active, whip.busy(), whip.pose()], [false, false, ""])
 
 	# --- X released before the lash ends: no hold
 	whip.script_x = true
-	_eq("lash accepted", atk.request(0), true)
+	th.check_eq("lash accepted", atk.request(0), true)
 	await _frames(10)
 	whip.script_x = false
 	await _frames(80)
-	_eq("X released during the lash: no held whip", [whip.active, atk.attacking], [false, false])
+	th.check_eq("X released during the lash: no held whip", [whip.active, atk.attacking], [false, false])
 
 	# --- X kept down: the lash ends in the held whip (stand)
 	whip.script_x = true
 	atk.cooldowns = [0.0, 0.0]
 	atk.request(0)
 	await _frames(15)
-	_eq("still lashing at tick ~15", [atk.attacking, whip.active], [true, false])
+	th.check_eq("still lashing at tick ~15", [atk.attacking, whip.active], [true, false])
 	await _frames(60)
-	_eq("lash over, X down: held whip, stand pose anim 0xbb", [atk.attacking, whip.active, whip.busy(), whip.pose()], [false, true, true, "a%03d" % p.def.opd_of(0xbb)])
-	_eq("14 links", whip.pos.size(), 14)
+	th.check_eq("lash over, X down: held whip, stand pose anim 0xbb", [atk.attacking, whip.active, whip.busy(), whip.pose()], [false, true, true, "a%03d" % p.def.opd_of(0xbb)])
+	th.check_eq("14 links", whip.pos.size(), 14)
 	var spaced := true
 	for i in range(1, 14):
 		spaced = spaced and is_equal_approx((whip.pos[i] as Vector2).distance_to(whip.pos[i - 1]), 4.0)
-	_eq("links 4 px apart from the hand anchor, rope starts out forward (MEASURED)", [spaced, whip.pos[0]], [true, Vector2.ZERO])
-	_eq("hand at (25, -37) from the feet", whip.hand(), Vector2(25, -37))
-	_eq("no attack accepted while held", atk.request(0), false)
+	th.check_eq("links 4 px apart from the hand anchor, rope starts out forward (MEASURED)", [spaced, whip.pos[0]], [true, Vector2.ZERO])
+	th.check_eq("hand at (25, -37) from the feet", whip.hand(), Vector2(25, -37))
+	th.check_eq("no attack accepted while held", atk.request(0), false)
 	# --- stands still: walking / jumping do nothing
 	p.script_in = Vector3(1, 1, 0)
 	var x0 := p.position.x
 	await _frames(12)
-	_eq("held whip stands still (no walk, no jump)", [p.position.x, p.position.y, p.on_ground], [x0, float(FLOOR), true])
+	th.check_eq("held whip stands still (no walk, no jump)", [p.position.x, p.position.y, p.on_ground], [x0, float(FLOOR), true])
 	p.script_in = Vector3.ZERO
 
 	# --- the rope hangs limp after 1.87 s
 	await _frames(120)
-	_eq("limp: straight down", [whip.pos[13], whip.pos[1]], [Vector2(0, 52), Vector2(0, 4)])
+	th.check_eq("limp: straight down", [whip.pos[13], whip.pos[1]], [Vector2(0, 52), Vector2(0, 4)])
 	# --- direction push: a right press swings the lower links further than the upper ones
 	whip.script_dirs = BelmontHeldWhip.BIT_RIGHT
 	await _frames(1)
 	await _frames(2)
 	var x13: float = whip.pos[13].x
 	var x3: float = whip.pos[3].x
-	_eq("right press: the tip swings right, further than link 3", x13 > x3 and x3 > 0.0, true)
+	th.check_eq("right press: the tip swings right, further than link 3", x13 > x3 and x3 > 0.0, true)
 	var ok := true
 	for i in range(1, 14):
 		ok = ok and absf((whip.pos[i] as Vector2).distance_to(whip.pos[i - 1]) - 4.0) < 0.01
-	_eq("rope keeps 4 px between links", ok, true)
+	th.check_eq("rope keeps 4 px between links", ok, true)
 	# a held (not new) direction does not push again
 	var t_before := whip.timer
 	await _frames(1)
-	_eq("held direction is not a new press", whip.timer > t_before, true)
+	th.check_eq("held direction is not a new press", whip.timer > t_before, true)
 	whip.script_dirs = 0
 	await _frames(1)
 	var before_left: float = whip.pos[13].x
 	whip.script_dirs = BelmontHeldWhip.BIT_LEFT
 	await _frames(8)
-	_eq("left press pulls the tip back left", whip.pos[13].x < before_left, true)
+	th.check_eq("left press pulls the tip back left", whip.pos[13].x < before_left, true)
 	whip.script_dirs = 0
 	whip.script_dirs = BelmontHeldWhip.BIT_UP
 	await _frames(1)
-	_eq("a press resets the swing timer", whip.timer < 0.05, true)
+	th.check_eq("a press resets the swing timer", whip.timer < 0.05, true)
 	whip.script_dirs = 0
 	# --- limp: 1.87 s without a press lays the rope straight again
 	await _frames(100)
-	_eq("1.6 s later: rope still moving", whip.timer < 1.87 and (whip.pos[13] as Vector2).x != 0.0, true)
+	th.check_eq("1.6 s later: rope still moving", whip.timer < 1.87 and (whip.pos[13] as Vector2).x != 0.0, true)
 	await _frames(20)
-	_eq("1.87 s without a press: limp, straight down", [whip.pos[13], whip.pos[1]], [Vector2(0, 52), Vector2(0, 4)])
+	th.check_eq("1.87 s without a press: limp, straight down", [whip.pos[13], whip.pos[1]], [Vector2(0, 52), Vector2(0, 4)])
 	# Up press from limp (MEASURED): link i jumps up by min(8 x i, 48) px
 	whip.script_dirs = BelmontHeldWhip.BIT_UP
 	await _frames(1)
-	_eq("up press from limp: link 1 flung to y -4, folded tip at +4", [absf(whip.pos[1].y + 4.0) < 0.3, absf(whip.pos[13].y - 4.0) < 0.5], [true, true])
+	th.check_eq("up press from limp: link 1 flung to y -4, folded tip at +4", [absf(whip.pos[1].y + 4.0) < 0.3, absf(whip.pos[13].y - 4.0) < 0.5], [true, true])
 	whip.script_dirs = 0
 	await _frames(140)
 
 	# --- damage: link boxes 4 x 4, power / 6, re-hit 0.4004 s
 	var bs := whip.link_boxes()
-	_eq("14 link boxes 4 x 4 at the hand", [bs.size(), bs[0], bs[13]], [14, Rect2(p.position + Vector2(25, -37) - Vector2(2, 2), Vector2(4, 4)), Rect2(p.position + Vector2(25, -37 + 52) - Vector2(2, 2), Vector2(4, 4))])
+	th.check_eq("14 link boxes 4 x 4 at the hand", [bs.size(), bs[0], bs[13]], [14, Rect2(p.position + Vector2(25, -37) - Vector2(2, 2), Vector2(4, 4)), Rect2(p.position + Vector2(25, -37 + 52) - Vector2(2, 2), Vector2(4, 4))])
 	dummy.position = Vector2(345, FLOOR)
 	dummy.got.clear()
 	atk.rehit_chain.clear()
 	whip.done.clear()
 	await _frames(1)
-	_eq("first frame: one hit with power / 6", [dummy.got.size(), is_equal_approx(dummy.got[0] if dummy.got.size() > 0 else 0.0, atk.power() / 6.0)], [1, true])
+	th.check_eq("first frame: one hit with power / 6", [dummy.got.size(), is_equal_approx(dummy.got[0] if dummy.got.size() > 0 else 0.0, atk.power() / 6.0)], [1, true])
 	await _frames(20)
-	_eq("no second hit before 0.4004 s", dummy.got.size(), 1)
+	th.check_eq("no second hit before 0.4004 s", dummy.got.size(), 1)
 	await _frames(8)
-	_eq("second hit after 0.4004 s (24 frames)", dummy.got.size(), 2)
-	_eq("link hit flags = 0x80000001 | element bits 0x40 | 0x80, never 0x20000", dummy.got_flags[0] if dummy.got_flags.size() > 0 else -1, 0x800000c1)
-	_eq("link power is not the lash power", atk.power() / 6.0 < atk.power(), true)
+	th.check_eq("second hit after 0.4004 s (24 frames)", dummy.got.size(), 2)
+	th.check_eq("link hit flags = 0x80000001 | element bits 0x40 | 0x80, never 0x20000", dummy.got_flags[0] if dummy.got_flags.size() > 0 else -1, 0x800000c1)
+	th.check_eq("link power is not the lash power", atk.power() / 6.0 < atk.power(), true)
 	dummy.position = Vector2(700, FLOOR)
 
 	# --- release: back to idle on the floor
 	whip.script_x = false
 	await _frames(1)
-	_eq("X released: not held, idle", [whip.active, whip.pose(), p.on_ground], [false, "", true])
-	_eq("rope hidden", whip._layer.visible, false)
+	th.check_eq("X released: not held, idle", [whip.active, whip.pose(), p.on_ground], [false, "", true])
+	th.check_eq("rope hidden", whip._layer.visible, false)
 
 	# --- crouch hold: hand y -21, crouch anim 0xbc
 	p.script_in = Vector3(0, 0, 1)
@@ -162,7 +162,7 @@ func _init() -> void:
 	atk.cooldowns = [0.0, 0.0]
 	atk.request(0)
 	await _frames(100)
-	_eq("crouch lash ends in a crouch hold", [whip.active, whip.pose(), whip.hand()], [true, "a%03d" % p.def.opd_of(0xbc), Vector2(25, -21)])
+	th.check_eq("crouch lash ends in a crouch hold", [whip.active, whip.pose(), whip.hand()], [true, "a%03d" % p.def.opd_of(0xbc), Vector2(25, -21)])
 	whip.script_x = false
 	p.script_in = Vector3.ZERO
 	p.down_input = false
@@ -175,32 +175,32 @@ func _init() -> void:
 	atk.cooldowns = [0.0, 0.0]
 	atk.request(0)
 	await _frames(100)
-	_eq("stand hold again", [whip.active, whip.pose()], [true, "a%03d" % p.def.opd_of(0xbb)])
+	th.check_eq("stand hold again", [whip.active, whip.pose()], [true, "a%03d" % p.def.opd_of(0xbb)])
 	p.on_ground = false
 	p.air = Player.Air.FALL
 	p.vel = Vector2.ZERO
 	await _frames(2)
-	_eq("floor lost in the stand hold: air hold anim 0xbd", [whip.active, whip.pose()], [true, "a%03d" % p.def.opd_of(0xbd)])
+	th.check_eq("floor lost in the stand hold: air hold anim 0xbd", [whip.active, whip.pose()], [true, "a%03d" % p.def.opd_of(0xbd)])
 	# the arrows still steer the flight in the air hold (V, Xenia 2026-10-26)
 	var ax0 := p.position.x
 	p.script_in = Vector3(1, 0, 0)
 	await _frames(4)
-	_eq("air hold: right arrow steers the flight", p.position.x > ax0 + 1.0 and whip.active, true)
+	th.check_eq("air hold: right arrow steers the flight", p.position.x > ax0 + 1.0 and whip.active, true)
 	p.script_in = Vector3.ZERO
 	var n := 0
 	while not p.on_ground and n < 200:
 		await physics_frame
 		n += 1
 	await _frames(2)
-	_eq("landing: stationary, no leftover air drift", [p.air_mvx, p.vel.x], [0.0, 0.0])
-	_eq("landing without down: the hold goes on on the floor", [whip.active, p.on_ground, whip.pose()], [true, true, "a%03d" % p.def.opd_of(0xbb)])
+	th.check_eq("landing: stationary, no leftover air drift", [p.air_mvx, p.vel.x], [0.0, 0.0])
+	th.check_eq("landing without down: the hold goes on on the floor", [whip.active, p.on_ground, whip.pose()], [true, true, "a%03d" % p.def.opd_of(0xbb)])
 	# release in the air -> fall
 	p.on_ground = false
 	p.air = Player.Air.FALL
 	await _frames(2)
 	whip.script_x = false
 	await _frames(1)
-	_eq("X released in the air: fall", [whip.active, int(p.air)], [false, int(Player.Air.FALL)])
+	th.check_eq("X released in the air: fall", [whip.active, int(p.air)], [false, int(Player.Air.FALL)])
 	n = 0
 	while not p.on_ground and n < 200:
 		await physics_frame
@@ -220,7 +220,7 @@ func _init() -> void:
 		await physics_frame
 		n += 1
 	await _frames(2)
-	_eq("landing with down held: the hold ends", whip.active, false)
+	th.check_eq("landing with down held: the hold ends", whip.active, false)
 	p.script_in = Vector3.ZERO
 	whip.script_x = false
 
@@ -230,18 +230,13 @@ func _init() -> void:
 	atk.cooldowns = [0.0, 0.0]
 	atk.request(0)
 	await _frames(100)
-	_eq("held again", whip.active, true)
+	th.check_eq("held again", whip.active, true)
 	p.hurt_t = 0.2
 	await _frames(1)
-	_eq("hurt: the hold ends", whip.active, false)
-	print("jonathan_held_whip_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check_eq("hurt: the hold ends", whip.active, false)
+	th.finish()
 
 func _frames(n: int) -> void:
 	for i in n:
 		await physics_frame
 
-func _eq(name: String, got, want) -> void:
-	if got != want:
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)

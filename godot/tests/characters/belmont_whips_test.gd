@@ -3,13 +3,8 @@
 # (attacking false, weapon hidden) and a second lash can start; a held-whip rope (Richter, Julius) and the Julius swing rope stop and free themselves when the player is removed
 # (no node of the character outlives it, none is left under the root).
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _mk(char_id: int) -> Array:
 	var kit := CharacterRegistry.kit(char_id)
@@ -62,15 +57,15 @@ func _init() -> void:
 			var tag := "%s stance %d" % [who[1], st]
 			if "cooldowns" in atk:
 				atk.cooldowns = [0.0, 0.0]
-			_eq(tag + ": the lash starts", atk.request(0), true)
+			th.check_eq(tag + ": the lash starts", atk.request(0), true)
 			await physics_frame
-			_eq(tag + ": attacking, weapon shown", [atk.attacking, atk.spr.visible], [true, true])
+			th.check_eq(tag + ": attacking, weapon shown", [atk.attacking, atk.spr.visible], [true, true])
 			var n := 0
 			while atk.attacking and n < 400:
 				await physics_frame
 				n += 1
-			_eq(tag + ": the lash ends by itself within 400 frames", [atk.attacking, n < 400], [false, true])
-			_eq(tag + ": weapon hidden after the end", atk.spr.visible, false)
+			th.check_eq(tag + ": the lash ends by itself within 400 frames", [atk.attacking, n < 400], [false, true])
+			th.check_eq(tag + ": weapon hidden after the end", atk.spr.visible, false)
 			var nodes := []
 			_all(w[0], nodes)
 			var world: Node = w[0]
@@ -81,7 +76,7 @@ func _init() -> void:
 			for x in nodes:
 				if is_instance_valid(x):
 					left += 1
-			_eq(tag + ": every node of the character is freed with it", left, 0)
+			th.check_eq(tag + ": every node of the character is freed with it", left, 0)
 	# held rope (state 0x2a / 0x27) + Julius swing rope: removed with the owner
 	for who in [[5, "Richter"], [4, "Julius"]]:
 		var w := _mk(who[0])
@@ -92,13 +87,13 @@ func _init() -> void:
 		whip.script_x = true
 		whip.begin()
 		await physics_frame
-		_eq(who[1] + ": the held whip is running", whip.active, true)
+		th.check_eq(who[1] + ": the held whip is running", whip.active, true)
 		if who[0] == 4:
 			whip._end_hold()
 			var sw := (whip as JuliusHeldWhip).swing
 			sw.begin(Vector2(p.fx, p.fy - 60.0))
 			await physics_frame
-			_eq("Julius: the swing is running", sw.phase == JuliusSwing.Phase.SWING, true)
+			th.check_eq("Julius: the swing is running", sw.phase == JuliusSwing.Phase.SWING, true)
 		var nodes := []
 		_all(w[0], nodes)
 		(w[0] as Node).queue_free()
@@ -108,11 +103,10 @@ func _init() -> void:
 		for x in nodes:
 			if is_instance_valid(x):
 				left += 1
-		_eq(who[1] + ": rope / swing nodes freed with the owner", left, 0)
+		th.check_eq(who[1] + ": rope / swing nodes freed with the owner", left, 0)
 	var names := []
 	for c in root.get_children():
 		if c.name != &"SePlayer":   # the shared sound player is created on the first cue and stays
 			names.append(c.name)
-	_eq("nothing is left under the root " + str(names), names.size(), before)
-	print("belmont_whips_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails > 0 else 0)
+	th.check_eq("nothing is left under the root " + str(names), names.size(), before)
+	th.finish()

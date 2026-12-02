@@ -3,12 +3,7 @@
 # ends and frees itself (by its own life: the fireball 60 s, the Shotel 60 s straight on, the Kaiser / Rapier flurry: removed at once by its host slot, WA-AL11d) and leaves nothing in the world (docs/attacks/art/weapon-art-alucard.md).
 # suite-timeout: 400   (about 133 s alone: the fireball / Shotel cases wait for the 60 s shot life)
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	create_timer(900.0, true, true).timeout.connect(func() -> void:
@@ -46,15 +41,14 @@ func _run() -> void:
 		root.add_child(o)
 		for i in 15:
 			await physics_frame
-		_check(name + ": alive while the owner is there", is_instance_valid(o) and not o.dead)
+		th.check(name + ": alive while the owner is there", is_instance_valid(o) and not o.dead)
 		owner_node.queue_free()
 		var n := 0
 		while n < 4500 and not _left(before).is_empty():   # 75 s: the 60 s lives end
 			await physics_frame
 			n += 1
-		_check(name + ": freed itself and its children after the owner left", _left(before).is_empty(), "frames " + str(n) + " left " + str(_left(before).map(func(c): return c.get_script().resource_path)))
+		th.check(name + ": freed itself and its children after the owner left", _left(before).is_empty(), "frames " + str(n) + " left " + str(_left(before).map(func(c): return c.get_script().resource_path)))
 		for c in _left(before):
 			c.queue_free()
 		await physics_frame
-	print("weapon_arts_alucard_free2_test: %d failure(s)" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

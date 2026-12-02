@@ -3,13 +3,8 @@
 # never leaves the hold; Jonathan keeps both), SK-1b the Sliding Kick turns into the Somersault on a wall touching its facing side (no hit / jump byte needed),
 # BA-T1 the arts trail records nothing while the player is dead.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _mk(x: float, wall_tx := -1) -> Array:
 	var kit := CharacterRegistry.kit(5)
@@ -46,8 +41,8 @@ func _init() -> void:
 	await physics_frame
 	var arts := p.skill as BelmontArts
 	var whip := arts.inner as BelmontHeldWhip
-	_eq("Richter switches: air_down_pose false, landing_down_exits false", [whip.air_down_pose, whip.landing_down_exits], [false, false])
-	_eq("Jonathan defaults keep both", [BelmontHeldWhip.new().air_down_pose, BelmontHeldWhip.new().landing_down_exits], [true, true])
+	th.check_eq("Richter switches: air_down_pose false, landing_down_exits false", [whip.air_down_pose, whip.landing_down_exits], [false, false])
+	th.check_eq("Jonathan defaults keep both", [BelmontHeldWhip.new().air_down_pose, BelmontHeldWhip.new().landing_down_exits], [true, true])
 	p.fy = FLOOR - 60
 	p.on_ground = false
 	p.vel = Vector2.ZERO
@@ -55,14 +50,14 @@ func _init() -> void:
 	await physics_frame
 	whip.script_x = true
 	whip.begin()
-	_eq("air hold with down held: Pose.AIR (no air-down pose), anim 0xbd", [whip.pose_kind == BelmontHeldWhip.Pose.AIR, whip.anim_ids[whip.pose_kind]], [true, 0xbd])
-	_eq("start rope not at pi/4: link 1 straight forward", whip.pos[1].normalized().is_equal_approx(Vector2.RIGHT), true)
+	th.check_eq("air hold with down held: Pose.AIR (no air-down pose), anim 0xbd", [whip.pose_kind == BelmontHeldWhip.Pose.AIR, whip.anim_ids[whip.pose_kind]], [true, 0xbd])
+	th.check_eq("start rope not at pi/4: link 1 straight forward", whip.pos[1].normalized().is_equal_approx(Vector2.RIGHT), true)
 	var n := 0
 	while not p.on_ground and n < 120:
 		await physics_frame
 		n += 1
 	await physics_frame
-	_eq("landing with down held: the hold goes on as the stand hold", [whip.active, whip.pose_kind == BelmontHeldWhip.Pose.STAND], [true, true])
+	th.check_eq("landing with down held: the hold goes on as the stand hold", [whip.active, whip.pose_kind == BelmontHeldWhip.Pose.STAND], [true, true])
 	# the same with Jonathan's switches
 	whip.air_down_pose = true
 	whip.landing_down_exits = true
@@ -72,13 +67,13 @@ func _init() -> void:
 	p.vel = Vector2.ZERO
 	await physics_frame
 	whip.begin()
-	_eq("Jonathan switches: air-down pose taken", whip.pose_kind == BelmontHeldWhip.Pose.AIR_DOWN, true)
+	th.check_eq("Jonathan switches: air-down pose taken", whip.pose_kind == BelmontHeldWhip.Pose.AIR_DOWN, true)
 	n = 0
 	while not p.on_ground and n < 120:
 		await physics_frame
 		n += 1
 	await physics_frame
-	_eq("Jonathan switches: landing with down held leaves the hold", whip.active, false)
+	th.check_eq("Jonathan switches: landing with down held leaves the hold", whip.active, false)
 	whip.script_x = false
 	p.script_in = Vector3.ZERO
 	# --- SK-1b: wall in front -> Somersault with neither a hit nor the held jump byte
@@ -94,10 +89,10 @@ func _init() -> void:
 	p2.script_in.y = 1.0
 	arts2.script_jump = true
 	await physics_frame
-	_eq("Sliding Kick started next to a wall", arts2.art_id() == 9 or arts2.art_id() == 6, true)
+	th.check_eq("Sliding Kick started next to a wall", arts2.art_id() == 9 or arts2.art_id() == 6, true)
 	await physics_frame
 	await physics_frame
-	_eq("wall on the facing side: Somersault (art 6), half speed, no invulnerability", [arts2.art_id(), arts2.invulnerable()], [6, false])
+	th.check_eq("wall on the facing side: Somersault (art 6), half speed, no invulnerability", [arts2.art_id(), arts2.invulnerable()], [6, false])
 	p2.script_in.y = 0.0
 	# no wall: stays a Sliding Kick (richter_test covers the hit rule)
 	var c := _mk(400.0)
@@ -114,7 +109,7 @@ func _init() -> void:
 	await physics_frame
 	await physics_frame
 	await physics_frame
-	_eq("no wall: stays the Sliding Kick", arts3.art_id(), 9)
+	th.check_eq("no wall: stays the Sliding Kick", arts3.art_id(), 9)
 	# --- BA-T1: no samples while dead
 	arts3._trail_on()
 	await physics_frame
@@ -122,39 +117,38 @@ func _init() -> void:
 	p3.dead = true
 	for i in 6:
 		arts3._trail_record()
-	_eq("dead: the trail records nothing", arts3.trail.samples.size(), before)
+	th.check_eq("dead: the trail records nothing", arts3.trail.samples.size(), before)
 	p3.dead = false
 	arts3._trail_record()
-	_eq("alive again: it records", arts3.trail.samples.size() >= before, true)
+	th.check_eq("alive again: it records", arts3.trail.samples.size() >= before, true)
 	# --- BA-T1: the Cape of Invisibility fade (effect 0x23, +-1.5 / s) gates the arts trail at 1.0
-	_eq("no cape: fade 0", p3.invis_fade, 0.0)
+	th.check_eq("no cape: fade 0", p3.invis_fade, 0.0)
 	p3.equip_stat = {0x23: 1}
 	for i in 30:
 		p3._invis_step(1.0 / 60.0)
-	_eq("cape worn 0.5 s: fade 0.75", absf(p3.invis_fade - 0.75) < 0.001, true)
+	th.check_eq("cape worn 0.5 s: fade 0.75", absf(p3.invis_fade - 0.75) < 0.001, true)
 	before = arts3.trail.samples.size()
 	for i in 4:
 		p3._invis_step(1.0 / 60.0)
 	for i in 30:
 		p3._invis_step(1.0 / 60.0)
-	_eq("cape worn: fade clamps at 1.0", p3.invis_fade, 1.0)
+	th.check_eq("cape worn: fade clamps at 1.0", p3.invis_fade, 1.0)
 	arts3._trail_record()
-	_eq("fade 1.0: the arts trail records nothing", arts3.trail.samples.size(), before)
+	th.check_eq("fade 1.0: the arts trail records nothing", arts3.trail.samples.size(), before)
 	p3.equip_stat = {}
 	p3._invis_step(0.2)
-	_eq("cape off 0.2 s: fade 0.7", absf(p3.invis_fade - 0.7) < 0.001, true)
+	th.check_eq("cape off 0.2 s: fade 0.7", absf(p3.invis_fade - 0.7) < 0.001, true)
 	arts3._trail_record()
-	_eq("fade below 1.0: it records again", arts3.trail.samples.size() > before, true)
+	th.check_eq("fade below 1.0: it records again", arts3.trail.samples.size() > before, true)
 	# --- BA-L1: the art touch-down SE by floor kind (3 = water at the feet point -> SE_PL_LAND_4, else SE_PL_LAND_1)
 	p3.on_ground = true
-	_eq("dry floor: SE_PL_LAND_1 (8)", p3.art_landing_se(), 8)
+	th.check_eq("dry floor: SE_PL_LAND_1 (8)", p3.art_landing_se(), 8)
 	var wet_pts: Array = []
 	p3.in_water_at = func(q: Vector2) -> bool:
 		wet_pts.append(q)
 		return true
-	_eq("water at the feet: SE_PL_LAND_4 (0xb)", p3.art_landing_se(), 0xb)
-	_eq("water test point = body-rect centre x, feet y", wet_pts[0], p3.beam_feet_point())
+	th.check_eq("water at the feet: SE_PL_LAND_4 (0xb)", p3.art_landing_se(), 0xb)
+	th.check_eq("water test point = body-rect centre x, feet y", wet_pts[0], p3.beam_feet_point())
 	p3.on_ground = false
-	_eq("floor kind needs the floor: LAND_1 in the air", p3.art_landing_se(), 8)
-	print("richter_attack_fix_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check_eq("floor kind needs the floor: LAND_1 in the air", p3.art_landing_se(), 8)
+	th.finish()

@@ -2,13 +2,8 @@
 # Souls gap pass fix list (soma.md "Sonnet fix list (souls gap pass, 2026-11-21)"): SO-G1 the shared shell terrain mover (ShellMover) on the DLC walker souls (slope, ledge -> airborne,
 # wall stop at r2 + 1), SO-G2 the guardian driver ends with a freed owner, SO-G3 the familiar search roll is exactly 1 in 100, SO-G4 the shell target search, SO-G5 frame-box modes, SO-G6 trails.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
 
 class Mv extends SomaDllShot:   # a body-mover object that only moves by its velocity
 	func _update(dt: float) -> void:
@@ -56,21 +51,21 @@ func _g1() -> void:
 				m.step(DT)
 			var gap: float = (960.0 - m.position.x) if dir > 0 else (m.position.x - 976.0)   # right wall starts at x 960, the one on the left side of the hall is x < 976 (tile 60 spans 960..975)
 			var reach: float = rc.z + 1.0
-			_check("G1 rect r2 %d dir %d: stops with the side probe out of the wall" % [int(rc.z), dir], gap >= reach - 1.5 and gap <= reach + 1.5, "gap %.1f" % gap)
+			th.check("G1 rect r2 %d dir %d: stops with the side probe out of the wall" % [int(rc.z), dir], gap >= reach - 1.5 and gap <= reach + 1.5, "gap %.1f" % gap)
 			m.queue_free()
 	# ledge: the floor ends at x 640 -> airborne the next frames, falls
 	for tx in range(40, 60):
 		h.set_grid_type(tx, 21, 0)
 	var m2 := _mv(h, Vector2(560, 335), Vector2(120, 0), Vector4(0, 0, 8, -16))
 	m2.step(DT)
-	_check("G1 on the floor: airborne false", not m2.airborne and absf(m2.position.y - 335.0) < 2.0, "y %.1f" % m2.position.y)
+	th.check("G1 on the floor: airborne false", not m2.airborne and absf(m2.position.y - 335.0) < 2.0, "y %.1f" % m2.position.y)
 	var went_air := false
 	for i in 120:
 		m2.step(DT)
 		if m2.position.x > 640.0 and m2.airborne:
 			went_air = true
 			break
-	_check("G1 past the ledge: airborne true", went_air, "x %.1f" % m2.position.x)
+	th.check("G1 past the ledge: airborne true", went_air, "x %.1f" % m2.position.x)
 	m2.queue_free()
 	# slope: a 1:1 floor slope (0x41) along tiles 30..35 row 20 on the floor row: the object keeps contact all the way up
 	var h2 := _room()
@@ -90,14 +85,14 @@ func _g1() -> void:
 			if not m3.airborne:
 				contact += 1
 		y_min = minf(y_min, m3.position.y)
-	_check("G1 slope: the walker keeps the floor under it while crossing", total > 0 and contact >= total - 2, "%d / %d, min y %.1f" % [contact, total, y_min])
+	th.check("G1 slope: the walker keeps the floor under it while crossing", total > 0 and contact >= total - 2, "%d / %d, min y %.1f" % [contact, total, y_min])
 	m3.queue_free()
 	# the real walkers carry the rects of the doc
 	var rects := {SomaSoulHunchback: Vector4(0, 0, 6, -8), SomaSoulFlower: Vector4(0, 0, 6, -8), SomaSoulGyropyre: Vector4(0, 0, 8, -16), SomaSoulLeopard: Vector4(0, 0, 8, -16), SomaSoulCount: Vector4(0, 0, 12, -24)}
 	for cls in rects:
 		var s = cls.new()
 		s.setup_soul(1, 1, 10.0)
-		_check("G1 %s: body mover + rect" % cls.get_global_name(), s.body_mover and s.body_rect == rects[cls])
+		th.check("G1 %s: body mover + rect" % cls.get_global_name(), s.body_mover and s.body_rect == rects[cls])
 		s.free()
 
 func _g2() -> void:
@@ -115,7 +110,7 @@ func _g2() -> void:
 	g.frame(DT, true)
 	owner_n.free()
 	g.frame(DT, false)
-	_check("G2 a freed owner: the guardian frees itself, no error", g.is_queued_for_deletion())
+	th.check("G2 a freed owner: the guardian frees itself, no error", g.is_queued_for_deletion())
 	var g2 := SomaGuardian.new()
 	world.add_child(g2)
 	var o2 := OwnerStub.new()
@@ -123,7 +118,7 @@ func _g2() -> void:
 	g2.setup(o2, world, so)
 	o2.free()
 	g2._state_frame(DT, key)
-	_check("G2 the state driver path ends too", g2.is_queued_for_deletion())
+	th.check("G2 the state driver path ends too", g2.is_queued_for_deletion())
 	await process_frame
 	world.queue_free()
 
@@ -134,21 +129,21 @@ func _g3() -> void:
 	for i in 100000:
 		if f.search_roll():
 			n += 1
-	_check("G3 familiar search fires 1000 +- 3 sigma over 100000 updates", n >= 905 and n <= 1095, "n %d" % n)
+	th.check("G3 familiar search fires 1000 +- 3 sigma over 100000 updates", n >= 905 and n <= 1095, "n %d" % n)
 	var b := SomaSoulBat.new()
 	b.rng.seed = 7
 	var nb := 0
 	for i in 100000:
 		if b.search_roll():
 			nb += 1
-	_check("G3 bat search fires 1000 +- 3 sigma", nb >= 905 and nb <= 1095, "n %d" % nb)
+	th.check("G3 bat search fires 1000 +- 3 sigma", nb >= 905 and nb <= 1095, "n %d" % nb)
 	var gh := SomaSoulGhost.new()
 	gh.rng.seed = 9
 	var ng := 0
 	for i in 100000:
 		if gh.search_roll():
 			ng += 1
-	_check("G3 ghost search fires 1000 +- 3 sigma", ng >= 905 and ng <= 1095, "n %d" % ng)
+	th.check("G3 ghost search fires 1000 +- 3 sigma", ng >= 905 and ng <= 1095, "n %d" % ng)
 
 class En extends Node2D:   # a stub enemy: a hurt rect + aim point
 	var removed := false
@@ -184,22 +179,22 @@ func _g4() -> void:
 	# a 40 px wide rect, centre 300 px away, edge 285 px away: found by a range 300 search (circles meet the hurt rect)
 	var wide := _en(Rect2(c + Vector2(285, -10), Vector2(40, 20)))
 	list4 = [wide]
-	_check("G4 hurt rect edge at 285 is found by range 300", sh.shell_search(c, 300.0) == wide)
-	_check("G4 range 280: not found", sh.shell_search(c, 280.0) == null)
+	th.check("G4 hurt rect edge at 285 is found by range 300", sh.shell_search(c, 300.0) == wide)
+	th.check("G4 range 280: not found", sh.shell_search(c, 280.0) == null)
 	# order: first enemy in list order wins inside one ring
 	var a := _en(Rect2(c + Vector2(100, -5), Vector2(10, 10)))
 	var b := _en(Rect2(c + Vector2(101, -5), Vector2(10, 10)))
 	list4 = [b, a]
-	_check("G4 two enemies in the same ring: list order", sh.shell_search(c, 160.0) == b)
+	th.check("G4 two enemies in the same ring: list order", sh.shell_search(c, 160.0) == b)
 	list4 = [a, b]
-	_check("G4 two enemies in the same ring: list order (swapped)", sh.shell_search(c, 160.0) == a)
+	th.check("G4 two enemies in the same ring: list order (swapped)", sh.shell_search(c, 160.0) == a)
 	# a dead enemy in ring 1 and a living one in ring 3 -> no result
 	var dead_e := _en(Rect2(c + Vector2(10, -5), Vector2(10, 10)), 0.0)
 	var far := _en(Rect2(c + Vector2(40, -5), Vector2(10, 10)))
 	list4 = [far, dead_e]
-	_check("G4 a dead enemy in an inner ring blocks the larger circles", sh.shell_search(c, 160.0) == null)
+	th.check("G4 a dead enemy in an inner ring blocks the larger circles", sh.shell_search(c, 160.0) == null)
 	list4 = [far]
-	_check("G4 without the dead one the living is found", sh.shell_search(c, 160.0) == far)
+	th.check("G4 without the dead one the living is found", sh.shell_search(c, 160.0) == far)
 	# a breakable enemy shot in the ring hands back its owner; a dead owner blocks
 	var own := _en(Rect2(c + Vector2(500, -5), Vector2(10, 10)))
 	var bs := BrShot.new()
@@ -207,12 +202,12 @@ func _g4() -> void:
 	root.add_child(bs)
 	sh.shot_owners = func(): return [{"node": bs, "owner": own}]
 	list4 = [far]
-	_check("G4 a breakable shot in an inner ring gives its owner", sh.shell_search(c, 160.0) == own)
+	th.check("G4 a breakable shot in an inner ring gives its owner", sh.shell_search(c, 160.0) == own)
 	own.hp = 0.0
-	_check("G4 a breakable shot of a dead owner: no result", sh.shell_search(c, 160.0) == null)
+	th.check("G4 a breakable shot of a dead owner: no result", sh.shell_search(c, 160.0) == null)
 	own.hp = 10.0
 	bs.dead = true
-	_check("G4 a broken shot is skipped", sh.shell_search(c, 160.0) == far)
+	th.check("G4 a broken shot is skipped", sh.shell_search(c, 160.0) == far)
 	sh.shot_owners = Callable()
 	# latency: armed in update N, reports in N + 2
 	list4 = [a]
@@ -222,7 +217,7 @@ func _g4() -> void:
 		var e := sh.search_tick(c, 160.0)
 		got.append(e != null)
 		sh.step(DT)
-	_check("G4 a search armed in update N reports in update N + 2", got == [false, false, true, false], str(got))
+	th.check("G4 a search armed in update N reports in update N + 2", got == [false, false, true, false], str(got))
 	# room test
 	var h := _room()
 	sh.stage_hit = h
@@ -239,11 +234,11 @@ func _g4() -> void:
 		var pb := Vector2(xb * 16 + 8, 200)
 		var en := _en(Rect2(pb - Vector2(5, 5), Vector2(10, 10)))
 		list4 = [en]
-		_check("G4 familiar with the enemy in another room than the owner: no result", sh.shell_search(pb, 160.0, pa) == null)
-		_check("G4 Killer Fish (no room test): found", sh.shell_search(pb, 160.0) == en)
-		_check("G4 same room as the owner: found", sh.shell_search(pb, 160.0, pb) == en)
+		th.check("G4 familiar with the enemy in another room than the owner: no result", sh.shell_search(pb, 160.0, pa) == null)
+		th.check("G4 Killer Fish (no room test): found", sh.shell_search(pb, 160.0) == en)
+		th.check("G4 same room as the owner: found", sh.shell_search(pb, 160.0, pb) == en)
 	else:
-		_check("G4 room test: two rooms found in the hit map", false)
+		th.check("G4 room test: two rooms found in the hit map", false)
 	sh.queue_free()
 
 func _boxed(cls, lv := 1):
@@ -263,7 +258,7 @@ func _g5() -> void:
 	fh.rot = PI * 0.5
 	fh._redraw()
 	var b1: Array = fh.box_shapes()
-	_check("G5 Fish Head (SCALED) turned: still an axis-aligned Rect2 of the same size", not b0.is_empty() and b1.size() == b0.size() and b1[0] is Rect2 and b1[0].size.is_equal_approx(b0[0].size), str(b1))
+	th.check("G5 Fish Head (SCALED) turned: still an axis-aligned Rect2 of the same size", not b0.is_empty() and b1.size() == b0.size() and b1[0] is Rect2 and b1[0].size.is_equal_approx(b0[0].size), str(b1))
 	var kf = _boxed(SomaSoulKillerFish)
 	kf.position = Vector2(300, 300)
 	kf.state = 3
@@ -281,7 +276,7 @@ func _g5() -> void:
 			want.append(kf.position + (c - kf.position).rotated(-PI * 0.5))
 		for i in 4:
 			ok = ok and k1[0].pts[i].is_equal_approx(want[i])
-	_check("G5 Killer Fish (QUAD) turned: a HitQuad of the rot-0 corners turned", ok, str(k1))
+	th.check("G5 Killer Fish (QUAD) turned: a HitQuad of the rot-0 corners turned", ok, str(k1))
 	var pl = _boxed(SomaSoulHunchback)
 	pl.position = Vector2(300, 300)
 	pl.frame = pl.frame
@@ -290,8 +285,8 @@ func _g5() -> void:
 	pl.scl = 2.0
 	pl.rot = 0.7
 	var p2: Array = pl.box_shapes()
-	_check("G5 a PLAIN soul keeps its scl 1, rot 0 box", not p1.is_empty() and p2[0] is Rect2 and p2[0] == p1[0], str(p2))
-	_check("G5 box modes of the doc: Killer Fish / Slogra / Black Knight / Decapiclops / Peepillary / Katana QUAD, Fish Head / Ryukotsuki SCALED",
+	th.check("G5 a PLAIN soul keeps its scl 1, rot 0 box", not p1.is_empty() and p2[0] is Rect2 and p2[0] == p1[0], str(p2))
+	th.check("G5 box modes of the doc: Killer Fish / Slogra / Black Knight / Decapiclops / Peepillary / Katana QUAD, Fish Head / Ryukotsuki SCALED",
 		kf.box_mode == SomaDllShot.BoxMode.QUAD and SomaSoulSlogra.new().box_mode == SomaDllShot.BoxMode.QUAD and SomaSoulBlackKnight.new().box_mode == SomaDllShot.BoxMode.QUAD
 		and SomaSoulDecapiclops.new().box_mode == SomaDllShot.BoxMode.QUAD and SomaSoulPeepillary.new().box_mode == SomaDllShot.BoxMode.QUAD and SomaSoulKatana.new().box_mode == SomaDllShot.BoxMode.QUAD
 		and fh.box_mode == SomaDllShot.BoxMode.SCALED and SomaSoulRyukotsuki.new().box_mode == SomaDllShot.BoxMode.SCALED)
@@ -305,13 +300,13 @@ func _g6() -> void:
 	kf.set_physics_process(false)
 	for i in 50:
 		kf.step(DT)
-	_check("G6 Killer Fish level 9 running: one trail node (AfterimageTrail, colour 0xffffff40)", kf.state == 2 and kf.trail_count() == 1 and kf.dtrail != null and kf.dtrail.colour == Color8(255, 255, 255, 0x40), "state %d" % kf.state)
+	th.check("G6 Killer Fish level 9 running: one trail node (AfterimageTrail, colour 0xffffff40)", kf.state == 2 and kf.trail_count() == 1 and kf.dtrail != null and kf.dtrail.colour == Color8(255, 255, 255, 0x40), "state %d" % kf.state)
 	var gc = kf.dtrail.ghost_colour(0.5)
-	_check("G6 a ghost at f = 0.5 has alpha 0x40 / 255 x 0.5, rgb kept", absf(gc.a - 64.0 / 255.0 * 0.5) < 1e-4 and gc.r == 1.0)
+	th.check("G6 a ghost at f = 0.5 has alpha 0x40 / 255 x 0.5, rgb kept", absf(gc.a - 64.0 / 255.0 * 0.5) < 1e-4 and gc.r == 1.0)
 	var tr = kf.dtrail
 	kf.free()
 	await process_frame
-	_check("G6 freeing the Killer Fish mid-run frees its trail at once", not is_instance_valid(tr))
+	th.check("G6 freeing the Killer Fish mid-run frees its trail at once", not is_instance_valid(tr))
 	var k2 = SomaSoulKillerFish.new()
 	k2.setup_soul(9, 1, 10.0)
 	k2.water_at = func(_p): return true
@@ -324,11 +319,11 @@ func _g6() -> void:
 	k2.dtrail.stop()
 	for i in 17:
 		k2.step(DT)
-	_check("G6 after the release the ghosts are drawn until they expire (0.3 s)", is_instance_valid(t2) and not t2.samples.is_empty() or is_instance_valid(t2))
+	th.check("G6 after the release the ghosts are drawn until they expire (0.3 s)", is_instance_valid(t2) and not t2.samples.is_empty() or is_instance_valid(t2))
 	for i in 8:
 		k2.step(DT)
 	await process_frame
-	_check("G6 0.3 s after the release the trail node is gone", not is_instance_valid(t2) or t2.is_queued_for_deletion())
+	th.check("G6 0.3 s after the release the trail node is gone", not is_instance_valid(t2) or t2.is_queued_for_deletion())
 	k2.queue_free()
 
 func _init() -> void:
@@ -342,5 +337,4 @@ func _init() -> void:
 	_g4()
 	_g5()
 	await _g6()
-	print("soma_souls_gap_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.finish()

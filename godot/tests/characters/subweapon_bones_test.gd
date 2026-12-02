@@ -2,7 +2,7 @@
 # Shared fix 2 remainder (rule 9): a subweapon touching a breakable enemy shot (stage.bones, flag 8) breaks it and gets the +0x94 reaction of an enemy hit:
 # the Knife ends, the Boomerang (empty +0x94) flies on.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 class Brk extends Node2D:
 	var dead := false
@@ -12,11 +12,6 @@ class Brk extends Node2D:
 	func take_player_hit(_p: float, _f: int, _from: Vector2, _k := false) -> float:
 		got += 1
 		return 0.0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _init() -> void:
 	var world := Node2D.new()
@@ -42,8 +37,7 @@ func _init() -> void:
 	host._add_shot(bo)
 	await physics_frame
 	await physics_frame
-	_eq("breakable shots took the hits", [b1.got > 0, b2.got > 0], [true, true])
-	_eq("Knife ends on the breakable shot", not is_instance_valid(k) or k.dead or not k.harmful, true)
-	_eq("Boomerang pierces it", is_instance_valid(bo) and not bo.dead and bo.harmful, true)
-	print("subweapon_bones_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+	th.check_eq("breakable shots took the hits", [b1.got > 0, b2.got > 0], [true, true])
+	th.check_eq("Knife ends on the breakable shot", not is_instance_valid(k) or k.dead or not k.harmful, true)
+	th.check_eq("Boomerang pierces it", is_instance_valid(bo) and not bo.dead and bo.harmful, true)
+	th.finish()

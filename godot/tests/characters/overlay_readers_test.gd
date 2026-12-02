@@ -3,15 +3,10 @@
 # the Summon Skeleton bone react to a tile contact only at a room change ahead or an overlay cell (0x823c2230); the Skeleton Gunman bullet runs the
 # forward pre-check 0x82482ac0.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
 const WALL_X := 30          # tile column of the 1-cell wall (px 480..496)
 const FLOOR_Y := 20         # tile row of the 1-cell platform (px 320..336)
-
-func _check(n: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + n + " " + info)
-	if not ok:
-		fails += 1
 
 ## 80 x 60 map in room 1. kind "none", "wall" (column WALL_X solid), "floor" (row FLOOR_Y solid), "wall0" / "floor0" (thick, solid, room 0),
 ## "split" (open air, room 2 from column WALL_X on).
@@ -61,8 +56,7 @@ func _init() -> void:
 	_gunman(world)
 	world.queue_free()
 	await physics_frame
-	print("overlay_readers_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
 # AL-I-12
 func _throw_axe(world: Node2D, h: StageHit) -> EnemyAxe:
@@ -83,11 +77,11 @@ func _throw_axe(world: Node2D, h: StageHit) -> EnemyAxe:
 
 func _axe(world: Node2D) -> void:
 	var a := _throw_axe(world, _map("wall"))
-	_check("axe flies through a same-room 1-cell wall", a.contacts == 0 and a.position.x > 520.0, str([a.contacts, a.position]))
+	th.check("axe flies through a same-room 1-cell wall", a.contacts == 0 and a.position.x > 520.0, str([a.contacts, a.position]))
 	var b := _throw_axe(world, _overlay_wall())
-	_check("axe bounces on an overlay cell", b.contacts > 0 and b.position.x < 500.0, str([b.contacts, b.position]))
+	th.check("axe bounces on an overlay cell", b.contacts > 0 and b.position.x < 500.0, str([b.contacts, b.position]))
 	var c := _throw_axe(world, _map("wall0"))
-	_check("axe bounces on a room-0 wall", c.contacts > 0 and c.position.x < 500.0, str([c.contacts, c.position]))
+	th.check("axe bounces on a room-0 wall", c.contacts > 0 and c.position.x < 500.0, str([c.contacts, c.position]))
 	for n in [a, b, c]:
 		n.free()
 
@@ -108,9 +102,9 @@ func _drop_bone(world: Node2D, h: StageHit) -> EnemyBone:
 
 func _bone(world: Node2D) -> void:
 	var a := _drop_bone(world, _map("floor"))
-	_check("bone falls through a same-room 1-cell platform", a.bounces == 0 and a.position.y > 360.0, str([a.bounces, a.position]))
+	th.check("bone falls through a same-room 1-cell platform", a.bounces == 0 and a.position.y > 360.0, str([a.bounces, a.position]))
 	var b := _drop_bone(world, _map("floor0"))
-	_check("bone bounces on a room-0 floor", b.bounces > 0 and b.position.y < 345.0, str([b.bounces, b.position]))
+	th.check("bone bounces on a room-0 floor", b.bounces > 0 and b.position.y < 345.0, str([b.bounces, b.position]))
 	a.free()
 	b.free()
 
@@ -136,13 +130,13 @@ func _fly_bolt(world: Node2D, h: StageHit, to_x: float) -> YokoShot:
 
 func _bolt(world: Node2D) -> void:
 	var a := _fly_bolt(world, _map("wall"), 520.0)
-	_check("bolt flies through a same-room solid wall", a.state == 2 and a.position.x > 520.0, str([a.state, a.position]))
+	th.check("bolt flies through a same-room solid wall", a.state == 2 and a.position.x > 520.0, str([a.state, a.position]))
 	var b := _fly_bolt(world, _map("wall0"), 520.0)
-	_check("bolt ends in a room-0 wall (state 4)", b.state == 4 and b.position.x < 500.0, str([b.state, b.position]))
+	th.check("bolt ends in a room-0 wall (state 4)", b.state == 4 and b.position.x < 500.0, str([b.state, b.position]))
 	var c := _fly_bolt(world, _map("split"), 520.0)
-	_check("bolt: another room 50 px ahead in open air does not end it", c.state == 2 and c.position.x > 520.0, str([c.state, c.position]))
+	th.check("bolt: another room 50 px ahead in open air does not end it", c.state == 2 and c.position.x > 520.0, str([c.state, c.position]))
 	var d := _fly_bolt(world, _overlay_wall(), 520.0)
-	_check("bolt ends on an overlay cell", d.state == 4, str([d.state, d.position]))
+	th.check("bolt ends on an overlay cell", d.state == 4, str([d.state, d.position]))
 	for n in [a, b, c, d]:
 		n.free()
 
@@ -163,9 +157,9 @@ func _drop_summon_bone(world: Node2D, h: StageHit) -> CharlotteSummonShot:
 
 func _summon_bone(world: Node2D) -> void:
 	var a := _drop_summon_bone(world, _map("floor"))
-	_check("Summon Skeleton bone falls through a same-room platform", a.bounces == 0 and a.position.y > 360.0, str([a.bounces, a.position]))
+	th.check("Summon Skeleton bone falls through a same-room platform", a.bounces == 0 and a.position.y > 360.0, str([a.bounces, a.position]))
 	var b := _drop_summon_bone(world, _map("floor0"))
-	_check("Summon Skeleton bone bounces on a room-0 floor", b.bounces > 0 and b.position.y < 345.0, str([b.bounces, b.position]))
+	th.check("Summon Skeleton bone bounces on a room-0 floor", b.bounces > 0 and b.position.y < 345.0, str([b.bounces, b.position]))
 	a.free()
 	b.free()
 
@@ -183,11 +177,11 @@ func _fire_bullet(world: Node2D, h: StageHit) -> EnemyGunmanBullet:
 
 func _gunman(world: Node2D) -> void:
 	var a := _fire_bullet(world, _map("wall"))
-	_check("enemy gunman bullet flies through a same-room 1-cell wall", not a.dead and a.position.x > 520.0, str([a.dead, a.position]))
+	th.check("enemy gunman bullet flies through a same-room 1-cell wall", not a.dead and a.position.x > 520.0, str([a.dead, a.position]))
 	var b := _fire_bullet(world, _map("wall0"))
-	_check("enemy gunman bullet ends on a room-0 wall", b.dead and b.position.x < 500.0, str([b.dead, b.position]))
+	th.check("enemy gunman bullet ends on a room-0 wall", b.dead and b.position.x < 500.0, str([b.dead, b.position]))
 	var c := _fire_bullet(world, _map("split"))
-	_check("enemy gunman bullet: crossing open air into another room does not remove it", not c.dead and c.position.x > 520.0, str([c.dead, c.position]))
+	th.check("enemy gunman bullet: crossing open air into another room does not remove it", not c.dead and c.position.x > 520.0, str([c.dead, c.position]))
 	for n in [a, b, c]:
 		if is_instance_valid(n):
 			n.queue_free()

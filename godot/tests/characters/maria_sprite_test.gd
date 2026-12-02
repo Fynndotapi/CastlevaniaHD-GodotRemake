@@ -1,11 +1,7 @@
 # Headless test: godot --headless --path godot --script res://tests/characters/maria_sprite_test.gd
 # Maria's OPD frames are canvas-origin (pivot 16, 26): without use_pivot / sprite_origin her sprite hung 48 px below the feet (underground).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	GameInput.setup()
@@ -24,6 +20,5 @@ func _init() -> void:
 		p._place_sprite()
 		var tex: Texture2D = p.spr.sprite_frames.get_frame_texture(a, 0)
 		var bottom: float = p.spr.position.y + p.spr.offset.y + tex.get_size().y
-		_check("%s: sprite bottom on the feet line" % a, absf(bottom) <= 0.5, str(bottom))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+		th.check("%s: sprite bottom on the feet line" % a, absf(bottom) <= 0.5, str(bottom))
+	th.finish()

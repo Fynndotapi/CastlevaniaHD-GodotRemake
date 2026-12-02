@@ -2,12 +2,7 @@
 # SO-G13 (soma.md): per-soul stat test of every class 3 / 4 / 6 enchant soul row: value = o22 + (o24 - o22) (e - 1) / (cap - 1) (e = the level effective for the cap, 0x823cace0),
 # added to the stat offset the o0e id selects (class 3: 0x24..0x2a -> +0x1c / 0x20 INT / 0x24 / 0x28 MND / 0x2c LCK / 0x08 / 0x0c; class 4: 0x2b / 0x2c -> +0x60 / +0x64; class 6: resist array).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _want_off(cls: int, sid: int) -> int:
 	if cls == 3:
@@ -52,8 +47,7 @@ func _init() -> void:
 				print("  mismatch row %d class %d L%d off 0x%x: want %.3f got %s" % [i, cls, lv, off, want, str(st)])
 			if cls == 3 and lo == 1.0 and hi == 9.0 and cap == 9 and lv != 12:
 				by_stat[off] = by_stat.get(off, 0) + 1
-	_check("G13 every class 3 / 4 / 6 enchant row (%d level samples) gives the exact stat" % rows, rows > 0 and bad == 0, "bad %d" % bad)
+	th.check("G13 every class 3 / 4 / 6 enchant row (%d level samples) gives the exact stat" % rows, rows > 0 and bad == 0, "bad %d" % bad)
 	for off in [0x20, 0x28, 0x2c]:
-		_check("G13 a class 3 row for stat offset 0x%x exists with +1 / +5 / +9 at L1 / 5 / 9" % off, by_stat.get(off, 0) >= 3, str(by_stat))
-	print("soma_enchant_stats_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+		th.check("G13 a class 3 row for stat offset 0x%x exists with +1 / +5 / +9 at L1 / 5 / 9" % off, by_stat.get(off, 0) >= 3, str(by_stat))
+	th.finish()

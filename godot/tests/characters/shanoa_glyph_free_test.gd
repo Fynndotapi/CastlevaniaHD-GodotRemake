@@ -4,15 +4,9 @@
 # 0.15 s into the cast, and every node the cast made (shots, sparks, crystals, tip chunks, shards, bursts, wisps, flashes, streaks, tip sparkles, Magnes ring / link) is gone within the
 # exe life named below (and none is left after 11 s).
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR_ROW := 15
-var fails := 0
 var checks := 0
-
-func _eq(n: String, a, b) -> void:
-	checks += 1
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 ## Stand-in owner: the casts read its body centre while it exists (`follow`); freeing it is "Shanoa removed".
 class OwnerStub extends Node2D:
@@ -142,7 +136,7 @@ func _init() -> void:
 			world.add_child(owner)
 			var make: Callable = c[2]
 			var took := await _run(world, owner, func(w, o): make.call(w, o, lv, h), 0, float(c[1]))
-			_eq("%s level %d: every node of the cast is gone within %.1f s of the cast (took %.2f s)" % [c[0], lv, float(c[1]), took], [world.get_child_count(), took <= float(c[1])], [0, true])
+			th.check_eq("%s level %d: every node of the cast is gone within %.1f s of the cast (took %.2f s)" % [c[0], lv, float(c[1]), took], [world.get_child_count(), took <= float(c[1])], [0, true])
 			world.queue_free()
 			await physics_frame
 	# Magnes: the search ring and the link field are children of the skill, which goes with Shanoa
@@ -165,12 +159,11 @@ func _init() -> void:
 		ctrl.add_child(node)
 		for i in 9:
 			await physics_frame
-		_eq("Magnes %s exists before the owner goes" % variant, is_instance_valid(node), true)
+		th.check_eq("Magnes %s exists before the owner goes" % variant, is_instance_valid(node), true)
 		owner.free()
 		await physics_frame
 		await physics_frame
-		_eq("Magnes %s is freed with Shanoa" % variant, is_instance_valid(node), false)
+		th.check_eq("Magnes %s is freed with Shanoa" % variant, is_instance_valid(node), false)
 		world.queue_free()
 		await physics_frame
-	print("shanoa_glyph_free_test: ", "OK" if fails == 0 else "%d FAILED" % fails, " (", checks, " checks)")
-	quit(fails)
+	th.finish()

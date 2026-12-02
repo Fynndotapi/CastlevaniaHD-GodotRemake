@@ -2,7 +2,7 @@
 # Player ailment status look (PLAYER_AILMENTS.md 6, object 0x8222c8f8): additive body copy, poison ff00ff / curse ffff00, life 1.5 s with a
 # 0.2 / hold / 0.2 fade, four rotating corner colours; re-created while the ailment lasts, freed with the ailment or the player.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	GameInput.setup()
@@ -114,12 +114,8 @@ func _init() -> void:
 	await physics_frame
 	await physics_frame
 	_eq("CI-1 Cape off: the status look appears again", pc.ailments.look != null, true)
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()
 
-func _eq(label: String, got, want) -> void:
-	if str(got) != str(want):
-		fails += 1
-		print("FAIL ", label, " got=", got, " want=", want)
-	else:
-		print("ok   ", label)
+func _eq(name: String, got, want) -> void:
+	th.check_eq(name, str(got), str(want))
+

@@ -3,13 +3,8 @@
 # PC-O3 Minotaur rock, PC-O4 Amalaric Sniper arrow (enemy and Soma's soul). Row 10 (y 160..175) is room 5; cell 10 is a wall; behind it
 # either air of room 5 (the shot passes) or walls of room 0 (the contact counts).
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + " " + info)
-	if not ok:
-		fails += 1
 
 func _grid(behind_wall: bool, wall_type := 3) -> StageHit:
 	var sh := StageHit.new()
@@ -59,18 +54,18 @@ func _initialize() -> void:
 	SePlayer.enabled = false
 	# PC-O1
 	var b1: YokoShot = await _bolt_run(_grid(false), 150)
-	_check("PC-O1 bolt into a wall of its own room with air behind flies on", b1.state != 4 and b1.position.x > 176.0, "state %d x %.1f" % [b1.state, b1.position.x])
+	th.check("PC-O1 bolt into a wall of its own room with air behind flies on", b1.state != 4 and b1.position.x > 176.0, "state %d x %.1f" % [b1.state, b1.position.x])
 	var b2: YokoShot = await _bolt_run(_grid(true), 150)
-	_check("PC-O1 the same wall with room 0 behind stops the bolt (state 4)", b2.state == 4, "state %d x %.1f" % [b2.state, b2.position.x])
+	th.check("PC-O1 the same wall with room 0 behind stops the bolt (state 4)", b2.state == 4, "state %d x %.1f" % [b2.state, b2.position.x])
 	# PC-O2
 	var s1: CharlotteSummonShot = await _bone(_grid(false))
 	for i in 30:
 		s1.step(DT)
-	_check("PC-O2 bone into a one-cell wall of its own room above air passes it", s1.bounces == 0 and s1.position.x > 176.0, "bounces %d x %.1f" % [s1.bounces, s1.position.x])
+	th.check("PC-O2 bone into a one-cell wall of its own room above air passes it", s1.bounces == 0 and s1.position.x > 176.0, "bounces %d x %.1f" % [s1.bounces, s1.position.x])
 	var s2: CharlotteSummonShot = await _bone(_grid(true))
 	for i in 30:
 		s2.step(DT)
-	_check("PC-O2 with room 0 behind the wall the bone bounces", s2.bounces >= 1, "bounces %d" % s2.bounces)
+	th.check("PC-O2 with room 0 behind the wall the bone bounces", s2.bounces >= 1, "bounces %d" % s2.bounces)
 	# PC-O3
 	var r1 := EnemyMinoShot.new()
 	r1.launch(Vector2(120, 168), Vector2(300, -5), 10.0)
@@ -79,7 +74,7 @@ func _initialize() -> void:
 	await physics_frame
 	for i in 30:
 		r1.step()
-	_check("PC-O3 rock sideways into a one-cell wall of its own room passes", r1.bounces == 0, "bounces %d x %.1f" % [r1.bounces, r1.position.x])
+	th.check("PC-O3 rock sideways into a one-cell wall of its own room passes", r1.bounces == 0, "bounces %d x %.1f" % [r1.bounces, r1.position.x])
 	var r2 := EnemyMinoShot.new()
 	r2.launch(Vector2(120, 168), Vector2(300, -5), 10.0)
 	r2.stage_hit = _grid(true)
@@ -87,7 +82,7 @@ func _initialize() -> void:
 	await physics_frame
 	for i in 30:
 		r2.step()
-	_check("PC-O3 a wall backed by room 0 bounces the rock", r2.bounces >= 1, "bounces %d" % r2.bounces)
+	th.check("PC-O3 a wall backed by room 0 bounces the rock", r2.bounces >= 1, "bounces %d" % r2.bounces)
 	# PC-O4 enemy arrow
 	for case in [[false, 3, false, "type 3 wall, air of the launch room behind: keeps flying"], [true, 3, true, "type 3 wall backed by room 0: knocked away"],
 			[true, 2, true, "type 2 wall backed by room 0: knocked away"], [false, 0x43, false, "a slope cell: keeps flying"]]:
@@ -103,7 +98,7 @@ func _initialize() -> void:
 		var ok: bool = a.knocked == case[2]
 		if case[2]:
 			ok = ok and a.vel.x == -120.0 and not a.harmful
-		_check("PC-O4 enemy arrow " + case[3], ok, "knocked %s vel %s" % [str(a.knocked), str(a.vel)])
+		th.check("PC-O4 enemy arrow " + case[3], ok, "knocked %s vel %s" % [str(a.knocked), str(a.vel)])
 	# PC-O4 soul arrow
 	for case in [[false, 3, false, "air of the launch room behind: keeps flying"], [true, 3, true, "wall backed by room 0: knocked away"], [false, 0x43, false, "slope cell: keeps flying"]]:
 		var sa := SomaSoulSniper.Arrow.new()
@@ -117,6 +112,5 @@ func _initialize() -> void:
 		var ok: bool = sa.knocked == case[2]
 		if case[2]:
 			ok = ok and sa.vel.x == -120.0 and not sa.harmful
-		_check("PC-O4 soul arrow " + case[3], ok, "knocked %s" % str(sa.knocked))
-	print("FAILS ", fails)
-	quit(1 if fails > 0 else 0)
+		th.check("PC-O4 soul arrow " + case[3], ok, "knocked %s" % str(sa.knocked))
+	th.finish()

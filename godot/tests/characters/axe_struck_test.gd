@@ -2,12 +2,7 @@
 # AT-P2-4 (docs/attacks/subweapon/axe.md "Player axe struck by guards and enemy shots"): the player axe (Jonathan subweapon / Soma Axe Knight soul)
 # is reversed (harmless, gravity on, n += 1) by an enemy guard region or by the attack box of an enemy shot; an enemy body or a partner's shot does nothing.
 extends SceneTree
-var fails := 0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
+var th := TestHarness.new(self)
 
 class ShotStub extends Node2D:   # an enemy shot: harmful, one box
 	var harmful := true
@@ -53,12 +48,12 @@ func _init() -> void:
 	shot.rect = box
 	st.bones = [shot]
 	sp._physics_process(1.0 / 60.0)
-	_eq("enemy shot: harmless", ax.harmful, false)
-	_eq("enemy shot: gravity on", ax.grav, true)
-	_eq("enemy shot: n += 1", ax.n, 1)
-	_eq("enemy shot: velocity reversed", ax.vel, -v0)
+	th.check_eq("enemy shot: harmless", ax.harmful, false)
+	th.check_eq("enemy shot: gravity on", ax.grav, true)
+	th.check_eq("enemy shot: n += 1", ax.n, 1)
+	th.check_eq("enemy shot: velocity reversed", ax.vel, -v0)
 	sp._physics_process(1.0 / 60.0)
-	_eq("enemy shot: only once", ax.n, 1)
+	th.check_eq("enemy shot: only once", ax.n, 1)
 	# 2. a stub enemy with guard_boxes does the same
 	sp.shots.clear()
 	ax = _axe(sp, at)
@@ -68,7 +63,7 @@ func _init() -> void:
 	root.add_child(g)
 	sp.enemies = [g]
 	sp._physics_process(1.0 / 60.0)
-	_eq("guard: reversed + harmless + gravity", [ax.harmful, ax.grav, ax.n], [false, true, 1])
+	th.check_eq("guard: reversed + harmless + gravity", [ax.harmful, ax.grav, ax.n], [false, true, 1])
 	# 3. an enemy body without guard leaves it harmful
 	sp.shots.clear()
 	ax = _axe(sp, at)
@@ -77,7 +72,7 @@ func _init() -> void:
 	root.add_child(b)
 	sp.enemies = [b]
 	sp._physics_process(1.0 / 60.0)
-	_eq("body without guard: still harmful", [ax.harmful, ax.n], [true, 0])
+	th.check_eq("body without guard: still harmful", [ax.harmful, ax.n], [true, 0])
 	# 4. a co-op partner's shot (net shot) and another player axe do not touch it
 	sp.enemies = []
 	var partner := ShotStub.new()
@@ -87,14 +82,14 @@ func _init() -> void:
 	st.bones = [partner, other]
 	sp.shots = [ax]
 	sp._physics_process(1.0 / 60.0)
-	_eq("partner shot / other player axe: untouched", [ax.harmful, ax.n], [true, 0])
+	th.check_eq("partner shot / other player axe: untouched", [ax.harmful, ax.n], [true, 0])
 	# 5. a shot that does not overlap does nothing
 	st.net_shots.clear()
 	var far := ShotStub.new()
 	far.rect = Rect2(Vector2(900, 900), Vector2(10, 10))
 	st.bones = [far]
 	sp._physics_process(1.0 / 60.0)
-	_eq("far shot: untouched", ax.harmful, true)
+	th.check_eq("far shot: untouched", ax.harmful, true)
 	# BS-I-2: knock direction = the attacking region's vector (not the contact direction)
 	var ek := EnemyAxe.new()
 	root.add_child(ek)
@@ -102,9 +97,8 @@ func _init() -> void:
 		ek.position = Vector2(0, 0); ek.harmful = true; ek.dead = false; ek.vel = Vector2(-70, -200)
 		ek.hit_from = Vector2(0, -20); ek.hit_knock = case[0]; ek.hit_vec = case[1]
 		ek.take_player_hit(1.0, 0, Vector2.ZERO)
-		_eq("knock %s vec %s" % [case[0], case[1]], ek.vel, case[2])
+		th.check_eq("knock %s vec %s" % [case[0], case[1]], ek.vel, case[2])
 	ek.harmful = true; ek.vel = Vector2(-70, -200); ek.hit_knock = 100.0; ek.hit_vec = Vector2(1, 0)
 	ek.on_guarded()
-	_eq("on_guarded still reverses", ek.vel, Vector2(70, 200))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check_eq("on_guarded still reverses", ek.vel, Vector2(70, 200))
+	th.finish()

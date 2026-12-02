@@ -4,7 +4,7 @@
 # next frame on a probe), guard regions; FU-H3 flags_of(1569) = 0x22100; FU-F1 pulse flags 0x80000922 (no 0x20000); FU-R1 pulse re-hit one frame;
 # FU-B1 breakable shots (rule 9): pulse / star end, bomb bursts, drum / spark fly on.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 class FCandle extends Node2D:
 	var broken := false
@@ -19,11 +19,6 @@ class Brk extends Node2D:
 	func take_player_hit(_p: float, _f: int, _from: Vector2, _k := false) -> float:
 		got += 1
 		return 0.0
-
-func _eq(n: String, a, b) -> void:
-	if a != b:
-		fails += 1
-		print("FAIL ", n, ": ", a, " != ", b)
 
 func _grid() -> StageHit:
 	var h := StageHit.new()
@@ -57,75 +52,75 @@ func _init() -> void:
 	pu.setup_fuma(1, 5.0, Vector2(130, 400))
 	_wire(pu, h)
 	_run(pu, 3)
-	_eq("pulse flies free before the wall", _gone(pu), false)
+	th.check_eq("pulse flies free before the wall", _gone(pu), false)
 	_run(pu, 8)
-	_eq("pulse ends at the wall (x >= 160)", _gone(pu), true)
+	th.check_eq("pulse ends at the wall (x >= 160)", _gone(pu), true)
 	var pg := FumaPulse.new()
 	pg.setup_fuma(1, 5.0, Vector2(50, 400))
 	_wire(pg, h)
 	pg._on_solid()
-	_eq("pulse ends on a guard region", _gone(pg), true)
+	th.check_eq("pulse ends on a guard region", _gone(pg), true)
 	var pe := FumaPulse.new()
 	pe.setup_fuma(1, 5.0, Vector2(50, 400))
 	_wire(pe, h)
 	pe.on_hit(null)
-	_eq("pulse ends on a body", _gone(pe), true)
+	th.check_eq("pulse ends on a body", _gone(pe), true)
 	var pl := FumaPulse.new()
 	pl.setup_fuma(1, 5.0, Vector2(50, 400))
 	_wire(pl, h)
 	_run(pl, 27)
-	_eq("pulse lives 0.46 s (not yet at 27 frames)", _gone(pl), false)
+	th.check_eq("pulse lives 0.46 s (not yet at 27 frames)", _gone(pl), false)
 	_run(pl, 5)
-	_eq("pulse gone after 0.46 s", _gone(pl), true)
-	_eq("FU-R1 pulse re-hit = 1 / 59.94 s", FumaPulse.REHIT, 1.0 / 59.94)
+	th.check_eq("pulse gone after 0.46 s", _gone(pl), true)
+	th.check_eq("FU-R1 pulse re-hit = 1 / 59.94 s", FumaPulse.REHIT, 1.0 / 59.94)
 	# --- FU-S1: star ends on a wall tile, a guard region, a body
 	var st := FumaStar.new()
 	st.setup_fuma(0, 1, 1, 3.0, Vector2(140, 400), 0)
 	_wire(st, h)
 	_run(st, 3)
-	_eq("star flies free before the wall", _gone(st), false)
+	th.check_eq("star flies free before the wall", _gone(st), false)
 	_run(st, 6)
-	_eq("star ends at the wall", _gone(st), true)
+	th.check_eq("star ends at the wall", _gone(st), true)
 	var sg := FumaStar.new()
 	sg.setup_fuma(0, 1, 1, 3.0, Vector2(50, 400), 1)
 	_wire(sg, h)
 	sg._on_solid()
-	_eq("star ends on a guard region", _gone(sg), true)
+	th.check_eq("star ends on a guard region", _gone(sg), true)
 	var sf := FumaStar.new()
 	sf.setup_fuma(0, 1, -1, 3.0, Vector2(300, 400), 0)
 	_wire(sf, h)
 	_run(sf, 60)
-	_eq("star facing left ends after 1.0 s", _gone(sf), true)
+	th.check_eq("star facing left ends after 1.0 s", _gone(sf), true)
 	# --- FU-D1: the drum passes tiles and bodies, ends on a guard region; level 9 = scale 2.0 and the box 28 x 28 about the shot point
 	var d1 := FumaDrum.new()
 	d1.setup_fuma(17, 1, 1, 11.0, Vector2(140, 400))
 	_wire(d1, h)
 	_run(d1, 20)
-	_eq("drum passes the wall tile", [_gone(d1), d1.position.x > 160.0], [false, true])
+	th.check_eq("drum passes the wall tile", [_gone(d1), d1.position.x > 160.0], [false, true])
 	d1.on_hit(null)
-	_eq("drum pierces a body", _gone(d1), false)
+	th.check_eq("drum pierces a body", _gone(d1), false)
 	var b1 := d1.world_box()
-	_eq("drum level 1 box 14 x 14", [b1.size, d1.spr.scale], [Vector2(14, 14), Vector2.ONE])
+	th.check_eq("drum level 1 box 14 x 14", [b1.size, d1.spr.scale], [Vector2(14, 14), Vector2.ONE])
 	d1._on_solid()
-	_eq("drum ends on a guard region", _gone(d1), true)
+	th.check_eq("drum ends on a guard region", _gone(d1), true)
 	var d9 := FumaDrum.new()
 	d9.setup_fuma(17, 9, 1, 88.0, Vector2(100, 400))
 	_wire(d9, h)
 	var b9 := d9.world_box()
-	_eq("drum level 9: box 28 x 28 about the shot point (-14, -14), sprite scale 2", [b9.size, b9.position - d9.position, d9.spr.scale], [Vector2(28, 28), Vector2(-14, -14), Vector2(2, 2)])
+	th.check_eq("drum level 9: box 28 x 28 about the shot point (-14, -14), sprite scale 2", [b9.size, b9.position - d9.position, d9.spr.scale], [Vector2(28, 28), Vector2(-14, -14), Vector2(2, 2)])
 	var d9l := FumaDrum.new()
 	d9l.setup_fuma(17, 9, -1, 88.0, Vector2(100, 400))
 	_wire(d9l, h)
 	var b9l := d9l.world_box()
-	_eq("drum level 9 facing left: same box size, centred about the point", [b9l.size, b9l.position + b9l.size / 2.0 - d9l.position], [Vector2(28, 28), (b9.position + b9.size / 2.0 - d9.position) * Vector2(-1, 1)])
+	th.check_eq("drum level 9 facing left: same box size, centred about the point", [b9l.size, b9l.position + b9l.size / 2.0 - d9l.position], [Vector2(28, 28), (b9.position + b9.size / 2.0 - d9.position) * Vector2(-1, 1)])
 	# --- FU-H2: bomb probes, no push-out
 	var bomb := FumaHexplosive.new()
 	bomb.setup_bomb(18, 1, 1, 12.0, Vector2(100, 460))
 	_wire(bomb, h)
 	_run(bomb, 1)
-	_eq("bomb falls while the floor probe (0, 8) is free", snappedf(bomb.vel.y, 0.01), FumaHexplosive.FALL)
+	th.check_eq("bomb falls while the floor probe (0, 8) is free", snappedf(bomb.vel.y, 0.01), FumaHexplosive.FALL)
 	_run(bomb, 40)
-	_eq("bomb rolls on the floor (vy 0), its probe in the floor cell, not lifted", [bomb.vel.y, int(bomb.position.y) + 8 >= 480, int(bomb.position.y) + 8 <= 482], [0.0, true, true])
+	th.check_eq("bomb rolls on the floor (vy 0), its probe in the floor cell, not lifted", [bomb.vel.y, int(bomb.position.y) + 8 >= 480, int(bomb.position.y) + 8 <= 482], [0.0, true, true])
 	# wall: probe (8, 0) touches -> state 1, the burst is the NEXT update
 	var made: Array = []
 	var bw := FumaHexplosive.new()
@@ -138,17 +133,17 @@ func _init() -> void:
 		if bw.probe_hit and not bw.burst_done:
 			seen = true
 			break
-	_eq("wall probe sets state 1 without bursting", [seen, made.size()], [true, 0])
+	th.check_eq("wall probe sets state 1 without bursting", [seen, made.size()], [true, 0])
 	bw.step(1.0 / 60.0)
-	_eq("burst on the next update: 3 sparks at level 1", [bw.burst_done, made.size()], [true, 3])
+	th.check_eq("burst on the next update: 3 sparks at level 1", [bw.burst_done, made.size()], [true, 3])
 	# a spark passes walls, ends on a guard region
 	var sp: FumaHexplosive = made[2]
 	sp.position = Vector2(150, 400)
 	sp.setup_spark(0.0)
 	_run(sp, 10)
-	_eq("spark passes the wall tile", _gone(sp), false)
+	th.check_eq("spark passes the wall tile", _gone(sp), false)
 	sp._on_solid()
-	_eq("spark ends on a guard region", _gone(sp), true)
+	th.check_eq("spark ends on a guard region", _gone(sp), true)
 	# guard region bursts the bomb
 	var made2: Array = []
 	var bgd := FumaHexplosive.new()
@@ -156,7 +151,7 @@ func _init() -> void:
 	_wire(bgd, h)
 	bgd.add_shot = func(s): made2.append(s); root.add_child(s)
 	bgd._on_solid()
-	_eq("guard region bursts the bomb", [bgd.burst_done, made2.size()], [true, 3])
+	th.check_eq("guard region bursts the bomb", [bgd.burst_done, made2.size()], [true, 3])
 	# life end: same frame
 	var made3: Array = []
 	var bl := FumaHexplosive.new()
@@ -166,11 +161,11 @@ func _init() -> void:
 	bl.add_shot = func(s): made3.append(s); root.add_child(s)
 	bl.age = 0.99
 	bl.step(0.02)
-	_eq("life end bursts in the same update", bl.burst_done, true)
+	th.check_eq("life end bursts in the same update", bl.burst_done, true)
 	# --- FU-H3 / FU-F1 flags
-	_eq("FU-H3 Hexplosives flags 0x22100 (bit 3 -> 0x100, bit 9 -> 0x2000, o08 < 0 -> 0x20000)", BelmontSubweapons.flags_of(1569), 0x22100)
-	_eq("War Drum flags 0x840", BelmontSubweapons.flags_of(1568), 0x840)
-	_eq("Throwing Star flags", BelmontSubweapons.flags_of(1570), 0xa0)
+	th.check_eq("FU-H3 Hexplosives flags 0x22100 (bit 3 -> 0x100, bit 9 -> 0x2000, o08 < 0 -> 0x20000)", BelmontSubweapons.flags_of(1569), 0x22100)
+	th.check_eq("War Drum flags 0x840", BelmontSubweapons.flags_of(1568), 0x840)
+	th.check_eq("Throwing Star flags", BelmontSubweapons.flags_of(1570), 0xa0)
 	# --- FU-B1 breakable shots (rule 9): pulse / star end, bomb bursts, drum / spark fly on
 	var world := Node2D.new()
 	root.add_child(world)
@@ -197,9 +192,9 @@ func _init() -> void:
 		host._add_shot(s)
 	await physics_frame
 	await physics_frame
-	_eq("every breakable shot took a hit", brks.map(func(b): return b.got > 0), [true, true, true, true, true])
-	_eq("pulse / star end, bomb bursts", [_gone(s_pulse), _gone(s_star), _gone(s_bomb)], [true, true, true])
-	_eq("drum and spark fly on", [_gone(s_drum), _gone(s_spark)], [false, false])
+	th.check_eq("every breakable shot took a hit", brks.map(func(b): return b.got > 0), [true, true, true, true, true])
+	th.check_eq("pulse / star end, bomb bursts", [_gone(s_pulse), _gone(s_star), _gone(s_bomb)], [true, true, true])
+	th.check_eq("drum and spark fly on", [_gone(s_drum), _gone(s_spark)], [false, false])
 	# --- BS-I-1 candle contact (jonathan.md): star / pulse end on the first candle they break, the bomb bursts, the drum and sparks break both
 	var csp := CharacterSpells.new()
 	var cmade: Array = []
@@ -226,10 +221,9 @@ func _init() -> void:
 				csp.break_candles(cs, cs.hit_rects(), [ca, cb])
 		match kind:
 			"star", "pulse":
-				_eq("candle: %s ends on the first candle, second unbroken" % kind, [ca.broken, cb.broken, _gone(cs)], [true, false, true])
+				th.check_eq("candle: %s ends on the first candle, second unbroken" % kind, [ca.broken, cb.broken, _gone(cs)], [true, false, true])
 			"drum":
-				_eq("candle: drum breaks both and flies on", [ca.broken, cb.broken, _gone(cs)], [true, true, false])
+				th.check_eq("candle: drum breaks both and flies on", [ca.broken, cb.broken, _gone(cs)], [true, true, false])
 			"bomb":
-				_eq("candle: bomb bursts at the first candle (3 sparks at L1)", [ca.broken, _gone(cs), cmade.size()], [true, true, 3])
-	print("fuma_shots_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(fails)
+				th.check_eq("candle: bomb bursts at the first candle (3 sparks at L1)", [ca.broken, _gone(cs), cmade.size()], [true, true, 3])
+	th.finish()

@@ -2,11 +2,7 @@
 # The saved equipment applies to the live Soma at stage start (DebugInventory.create, as main.gd does it), and the stat totals
 # (base + equipment + enchant soul, GrimoireStats) reach combat: STR -> weapon ATK, CON -> DEF, LCK -> drops, INT -> soul damage.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	GameInput.setup()
@@ -37,11 +33,10 @@ func _init() -> void:
 	var menu := DebugInventory.create(soul.souls, p)   # main.gd: per stage load
 	root.add_child(menu)
 	var st := GrimoireStats.compute(save, SaveData.SOMA)
-	_check("enchant soul applied at stage start (no --debug)", soul.souls.enchant == 60)
-	_check("Grimoire STR = 5 + 3 (Minotaur level 3)", st.STR == 8, str(st.STR))
-	_check("live STR = Grimoire STR", absf(atk.strength - float(st.STR)) < 0.001, "%.1f" % atk.strength)
-	_check("live CON / MND / LCK = Grimoire totals", absf(p.con + p.con_bonus - st.CON) < 0.001 and absf(p.mnd + p.mnd_bonus - st.MND) < 0.001 and absf(p.lck + p.lck_bonus - st.LCK) < 0.001)
-	_check("live INT = Grimoire INT", absf(soul.intel() - float(st.INT)) < 0.001)
-	_check("start weapon kept (Axe)", atk.hand_defs[0] != null)
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("enchant soul applied at stage start (no --debug)", soul.souls.enchant == 60)
+	th.check("Grimoire STR = 5 + 3 (Minotaur level 3)", st.STR == 8, str(st.STR))
+	th.check("live STR = Grimoire STR", absf(atk.strength - float(st.STR)) < 0.001, "%.1f" % atk.strength)
+	th.check("live CON / MND / LCK = Grimoire totals", absf(p.con + p.con_bonus - st.CON) < 0.001 and absf(p.mnd + p.mnd_bonus - st.MND) < 0.001 and absf(p.lck + p.lck_bonus - st.LCK) < 0.001)
+	th.check("live INT = Grimoire INT", absf(soul.intel() - float(st.INT)) < 0.001)
+	th.check("start weapon kept (Axe)", atk.hand_defs[0] != null)
+	th.finish()

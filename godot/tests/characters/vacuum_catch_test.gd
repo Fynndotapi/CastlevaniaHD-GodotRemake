@@ -3,8 +3,8 @@
 # only female DLLs (vt+0x248 = 1) on the ground, not untouchable, empty re-hit list, room to stand; caught = anim 0xfd, no motion, voice vt+0x478 once;
 # released one update after the last catch; another hit takes over. Prints PASS/FAIL per check.
 extends SceneTree
+var th := TestHarness.new(self)
 const FLOOR := 480
-var fails := 0
 
 func _make(path: String) -> Player:
 	var h := StageHit.new()
@@ -37,44 +37,44 @@ func _init() -> void:
 	# --- catch
 	SePlayer.played.clear()
 	await _suck_frames(p, 2)
-	_check("Charlotte caught (state 0x1d)", 1.0 if p.vacuum else 0.0, 1.0, 0)
-	_check("anim 0xfd -> OPD 41 tyaku", 1.0 if p.spr.animation == "a%03d" % 41 else 0.0, 1.0, 0)
-	_check("voice vt+0x478 = 0x48 VX_CHA_ETC3", 1.0 if "VX_CHA_ETC3" in SePlayer.played else 0.0, 1.0, 0)
+	th.check_near("Charlotte caught (state 0x1d)", 1.0 if p.vacuum else 0.0, 1.0, 0)
+	th.check_near("anim 0xfd -> OPD 41 tyaku", 1.0 if p.spr.animation == "a%03d" % 41 else 0.0, 1.0, 0)
+	th.check_near("voice vt+0x478 = 0x48 VX_CHA_ETC3", 1.0 if "VX_CHA_ETC3" in SePlayer.played else 0.0, 1.0, 0)
 	var x0 := p.position.x
 	SePlayer.played.clear()
 	await _suck_frames(p, 30, Vector3(1, 0, 0))
-	_check("held still with walk input", p.position.x, x0, 0.0)
-	_check("voice not repeated while held", 1.0 if not "VX_CHA_ETC3" in SePlayer.played else 0.0, 1.0, 0)
-	_check("velocity 0", p.vel.length(), 0.0, 0.0)
+	th.check_near("held still with walk input", p.position.x, x0, 0.0)
+	th.check_near("voice not repeated while held", 1.0 if not "VX_CHA_ETC3" in SePlayer.played else 0.0, 1.0, 0)
+	th.check_near("velocity 0", p.vel.length(), 0.0, 0.0)
 	# --- release: the update clears the last 0xd, the next one returns to idle
 	p.script_in = Vector3.ZERO
 	await physics_frame
-	_check("still caught one update after the last catch", 1.0 if p.vacuum else 0.0, 1.0, 0)
+	th.check_near("still caught one update after the last catch", 1.0 if p.vacuum else 0.0, 1.0, 0)
 	await physics_frame
 	await physics_frame
-	_check("released after that", 1.0 if not p.vacuum else 0.0, 1.0, 0)
+	th.check_near("released after that", 1.0 if not p.vacuum else 0.0, 1.0, 0)
 	# --- gates
 	p.damage.rehit_list["x"] = 0.5
 	await _suck_frames(p, 3)
-	_check("running re-hit entry blocks the catch (0x82451df8)", 1.0 if not p.vacuum else 0.0, 1.0, 0)
+	th.check_near("running re-hit entry blocks the catch (0x82451df8)", 1.0 if not p.vacuum else 0.0, 1.0, 0)
 	p.damage.rehit_list.clear()
 	for i in 3: await physics_frame
 	p.script_in = Vector3(0, 1, 0); await physics_frame
 	p.script_in = Vector3.ZERO
 	for i in 3: await physics_frame
 	await _suck_frames(p, 3)
-	_check("airborne: not caught (motion mode must be 0 / 1)", 1.0 if not p.vacuum or p.on_ground else 0.0, 1.0, 0)
+	th.check_near("airborne: not caught (motion mode must be 0 / 1)", 1.0 if not p.vacuum or p.on_ground else 0.0, 1.0, 0)
 	var f := 0
 	while not p.on_ground and f < 200:
 		await physics_frame; f += 1
 	for i in 10: await physics_frame
 	# --- a hit while caught takes over (hurt dispatch 0x831caa40)
 	await _suck_frames(p, 3)
-	_check("caught again on the ground", 1.0 if p.vacuum else 0.0, 1.0, 0)
+	th.check_near("caught again on the ground", 1.0 if p.vacuum else 0.0, 1.0, 0)
 	p.damage.take_hit(5.0, p.position.x + 20.0)
 	SuctionPoints.add(false, p.target_point())
 	await physics_frame
-	_check("hit while caught -> hurt state, vacuum off", 1.0 if not p.vacuum and p.hurt_t > 0.0 else 0.0, 1.0, 0)
+	th.check_near("hit while caught -> hurt state, vacuum off", 1.0 if not p.vacuum and p.hurt_t > 0.0 else 0.0, 1.0, 0)
 	p.damage.free()
 	p.queue_free()
 	await physics_frame
@@ -87,22 +87,16 @@ func _init() -> void:
 		SePlayer.played.clear()
 		await _suck_frames(q, 2)
 		var name := String(q.def.key)
-		_check("%s caught = %s (vt+0x248)" % [name, e[1]], 1.0 if q.vacuum == e[1] else 0.0, 1.0, 0)
+		th.check_near("%s caught = %s (vt+0x248)" % [name, e[1]], 1.0 if q.vacuum == e[1] else 0.0, 1.0, 0)
 		if e[1]:
 			var v := ""
 			for c in SePlayer.played:
 				if String(c).begins_with("VX_"):
 					v = c
-			_check("%s vacuum voice '%s'" % [name, e[2]], 1.0 if v == e[2] else 0.0, 1.0, 0)
-			_check("%s anim 0xfd" % name, 1.0 if q.spr.animation == "a%03d" % q.def.opd_of(0xfd) else 0.0, 1.0, 0)
+			th.check_near("%s vacuum voice '%s'" % [name, e[2]], 1.0 if v == e[2] else 0.0, 1.0, 0)
+			th.check_near("%s anim 0xfd" % name, 1.0 if q.spr.animation == "a%03d" % q.def.opd_of(0xfd) else 0.0, 1.0, 0)
 		q.damage.free()
 		q.queue_free()
 		await physics_frame
-	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
-	quit(1 if fails else 0)
+	th.finish()
 
-func _check(label: String, got: float, want: float, tol: float) -> void:
-	var ok := absf(got - want) <= tol
-	if not ok:
-		fails += 1
-	print("%s %s: got %s want %s" % ["PASS" if ok else "FAIL", label, got, want])
