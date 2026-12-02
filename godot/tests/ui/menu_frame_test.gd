@@ -1,10 +1,13 @@
 # Headless test: godot --headless --path godot --script res://tests/ui/menu_frame_test.gd
 # Menu frame (M3/01): list move / confirm / cancel, greyed row skipped, wrap, scroll, sounds, Yes/No popup, window colours, input map.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
+
+func _eq(name: String, got, want) -> void:
+	th.check_eq(name, str(got), str(want))
 
 func _init() -> void:
-	GameInput.setup()
+	await th.setup()
 	MenuInput.setup()
 	var l := MenuList.new()
 	l.visible_rows = 3
@@ -114,10 +117,4 @@ func _init() -> void:
 	_eq("hint follows cursor", f.hint_label.text, "Play solo.")
 	f.list.handle("menu_down")
 	_eq("hint changes", f.hint_label.text, "Two.")
-	print("menu_frame_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails else 0)
-
-func _eq(name: String, got, want) -> void:
-	if str(got) != str(want):
-		fails += 1
-		print("FAIL ", name, ": got ", got, " want ", want)
+	th.finish()

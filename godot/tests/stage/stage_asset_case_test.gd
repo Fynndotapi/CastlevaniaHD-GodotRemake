@@ -2,11 +2,7 @@
 # stages/00_03.md fix 2: every enemy and zone name of every stage's set.dat (normal + Hard) resolves (StageObjects._enemy_dir) to an asset folder with
 # the EXACT case of the folder on disk (Windows opens `YA_SK7` for `ya_sk7`, an exported build does not: Godot "case mismatch ... will not open when exported").
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	var exact := {}
@@ -36,7 +32,6 @@ func _init() -> void:
 		checked += 1
 		if not exact.has(dir):
 			bad.append("%s -> %s" % [n, dir])
-	_check("every resolved enemy folder has the exact on-disk case (%d names checked)" % checked, bad.is_empty() and checked > 40, str(bad))
-	_check("YA_SK7 -> ya_sk7", StageObjects._enemy_dir("YA_SK7") == StageObjects.ENEMY_DIR + "ya_sk7", StageObjects._enemy_dir("YA_SK7"))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("every resolved enemy folder has the exact on-disk case (%d names checked)" % checked, bad.is_empty() and checked > 40, str(bad))
+	th.check("YA_SK7 -> ya_sk7", StageObjects._enemy_dir("YA_SK7") == StageObjects.ENEMY_DIR + "ya_sk7", StageObjects._enemy_dir("YA_SK7"))
+	th.finish()

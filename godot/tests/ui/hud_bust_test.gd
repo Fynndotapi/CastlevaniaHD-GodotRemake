@@ -14,12 +14,7 @@ class FakeP extends Node2D:
 	var bust_dir := ""
 	var bust_frame := 0
 
-var fails := 0
-
-func _ok(name: String, ok: bool, info := "") -> void:
-	print(("PASS " if ok else "FAIL ") + name + (" " + info if info != "" else ""))
-	if not ok:
-		fails += 1
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	await process_frame
@@ -42,13 +37,12 @@ func _init() -> void:
 		var sp: Sprite2D = h._busts[i]
 		var id: String = ps[i].get_meta("id")
 		if sp.texture == null:
-			_ok("%s: bust texture" % id, false)
+			th.check("%s: bust texture" % id, false)
 			continue
 		var x0 := Hud.PX + Hud.PS * (i - 1)
 		var r := Rect2(sp.position, sp.texture.get_size() * sp.scale)
 		var bottom := r.end.y - Hud.PY
 		var cx := r.get_center().x - x0
-		_ok("%s: bust bottom on the origin line (58 +- 4)" % id, absf(bottom - 58.0) <= 4.0, "bottom %.0f" % bottom)
-		_ok("%s: bust centred on the portrait (29 +- 8)" % id, absf(cx - 29.0) <= 8.0, "centre x %.0f" % cx)
-	print("hud_bust_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails else 0)
+		th.check("%s: bust bottom on the origin line (58 +- 4)" % id, absf(bottom - 58.0) <= 4.0, "bottom %.0f" % bottom)
+		th.check("%s: bust centred on the portrait (29 +- 8)" % id, absf(cx - 29.0) <= 8.0, "centre x %.0f" % cx)
+	th.finish()

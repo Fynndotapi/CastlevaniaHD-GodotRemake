@@ -3,13 +3,7 @@
 # Controller Settings page input (action rows assign, Back button, triggers on the press edge, Done / B save rule), keyboard binds (swap,
 # reserved keys, file round trip, Defaults), the Keyboard Settings capture, prompts follow the new binds, Grimoire / Help & Options open the page.
 extends SceneTree
-var fails := 0
-
-func _eq(name: String, got, want) -> void:
-	var ok = got == want
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, "" if ok else "  got %s want %s" % [str(got), str(want)])
+var th := TestHarness.new(self)
 
 func _key(kc: int) -> InputEventKey:
 	var e := InputEventKey.new()
@@ -27,42 +21,42 @@ func _init() -> void:
 	Controls.use_file = true
 	Controls.keys_path = "user://test_controls.cfg"
 	DirAccess.remove_absolute(Controls.keys_path)
-	GameInput.setup()
+	await th.setup()
 	MenuInput.setup()
 	ButtonPrompts.set_layout(ButtonPrompts.Layout.XBOX)
 	var s := SaveData.new_game()
 	SaveData.set_current(s)
 	Controls.apply_pad(s)
 	# ---- pad map
-	_eq("defaults X Y RB B A LT LB RT Back", Controls.pad_map(s), [2, 3, 5, 1, 0, 6, 4, 7, 8])
-	_eq("default prompts follow the map", [ButtonPrompts.button_of(&"attack"), ButtonPrompts.button_of(&"jump"), ButtonPrompts.button_of(&"item"), ButtonPrompts.button_of(&"phrases")], ["X", "A", "LT", "Back"])
-	_eq("Jump <- X swaps with Attack 1", [Controls.assign_pad(s, 4, 2), Controls.pad_map(s)], [true, [0, 3, 5, 1, 2, 6, 4, 7, 8]])
-	_eq("InputMap + prompts follow", [ButtonPrompts.button_of(&"jump"), ButtonPrompts.button_of(&"attack")], ["X", "A"])
-	_eq("same button again: no change", Controls.assign_pad(s, 4, 2), false)
+	th.check_eq("defaults X Y RB B A LT LB RT Back", Controls.pad_map(s), [2, 3, 5, 1, 0, 6, 4, 7, 8])
+	th.check_eq("default prompts follow the map", [ButtonPrompts.button_of(&"attack"), ButtonPrompts.button_of(&"jump"), ButtonPrompts.button_of(&"item"), ButtonPrompts.button_of(&"phrases")], ["X", "A", "LT", "Back"])
+	th.check_eq("Jump <- X swaps with Attack 1", [Controls.assign_pad(s, 4, 2), Controls.pad_map(s)], [true, [0, 3, 5, 1, 2, 6, 4, 7, 8]])
+	th.check_eq("InputMap + prompts follow", [ButtonPrompts.button_of(&"jump"), ButtonPrompts.button_of(&"attack")], ["X", "A"])
+	th.check_eq("same button again: no change", Controls.assign_pad(s, 4, 2), false)
 	Controls.assign_pad(s, 0, 6)   # Attack 1 <- LT (trigger), Use item gets A
-	_eq("trigger bind: attack on LT axis, item on A", [ButtonPrompts.button_of(&"attack"), ButtonPrompts.button_of(&"item")], ["LT", "A"])
+	th.check_eq("trigger bind: attack on LT axis, item on A", [ButtonPrompts.button_of(&"attack"), ButtonPrompts.button_of(&"item")], ["LT", "A"])
 	var lt_events := InputMap.action_get_events(&"attack").filter(func(e): return e is InputEventJoypadMotion or e is InputEventJoypadButton)
-	_eq("attack has exactly one pad bind", lt_events.size(), 1)
+	th.check_eq("attack has exactly one pad bind", lt_events.size(), 1)
 	Controls.assign_pad(s, 2, 0)   # Personal Skill <- A
-	_eq("martial arts command glyph follows the save map (art 2 = step code 5 = Personal Skill)", MartialArtsPage.command_string(2, s), "A")
+	th.check_eq("martial arts command glyph follows the save map (art 2 = step code 5 = Personal Skill)", MartialArtsPage.command_string(2, s), "A")
 	s.block[SaveData.O_VIBRATION] = 0
 	Controls.set_vibration(s, true)
 	Controls.reset_pad(s)
-	_eq("Defaults resets the 9 bytes, keeps vibration", [Controls.pad_map(s), Controls.vibration(s)], [[2, 3, 5, 1, 0, 6, 4, 7, 8], true])
+	th.check_eq("Defaults resets the 9 bytes, keeps vibration", [Controls.pad_map(s), Controls.vibration(s)], [[2, 3, 5, 1, 0, 6, 4, 7, 8], true])
 	s.block[SaveData.O_VIBRATION] = 0
 	# ---- Controller Settings page
 	var cs := ControllerSettings.create(s, true)
 	root.add_child(cs)
 	await process_frame
-	_eq("rows: 9 actions, Vibration, Defaults, Keyboard Settings, Done", [cs.list.rows.size(), cs.list.rows[9].text, cs.list.rows[11].text, cs.list.rows[12].text], [13, "Vibration", "Keyboard Settings", "Done"])
-	_eq("cursor on Attack 1, highlight = controller01_x", [cs.list.index, cs.hilite.texture != null and cs.hilite.texture.resource_path.ends_with("controller01_x.png")], [0, true])
+	th.check_eq("rows: 9 actions, Vibration, Defaults, Keyboard Settings, Done", [cs.list.rows.size(), cs.list.rows[9].text, cs.list.rows[11].text, cs.list.rows[12].text], [13, "Vibration", "Keyboard Settings", "Done"])
+	th.check_eq("cursor on Attack 1, highlight = controller01_x", [cs.list.index, cs.hilite.texture != null and cs.hilite.texture.resource_path.ends_with("controller01_x.png")], [0, true])
 	cs.list.handle("menu_cancel")   # B on an action row assigns B (does not leave)
-	_eq("B on Attack 1 assigns B (Hunter Skills gets X)", [Controls.pad_map(s)[0], Controls.pad_map(s)[3], is_instance_valid(cs) and not cs.is_queued_for_deletion()], [1, 2, true])
+	th.check_eq("B on Attack 1 assigns B (Hunter Skills gets X)", [Controls.pad_map(s)[0], Controls.pad_map(s)[3], is_instance_valid(cs) and not cs.is_queued_for_deletion()], [1, 2, true])
 	cs.list.index = 2
 	var back := InputEventJoypadButton.new()
 	back.button_index = JOY_BUTTON_BACK
 	back.pressed = true
-	_eq("Back button on Personal Skill assigns Back", [cs.raw_input(back), Controls.pad_map(s)[2], Controls.pad_map(s)[8]], [true, 8, 5])
+	th.check_eq("Back button on Personal Skill assigns Back", [cs.raw_input(back), Controls.pad_map(s)[2], Controls.pad_map(s)[8]], [true, 8, 5])
 	cs.list.index = 5
 	var trig := InputEventJoypadMotion.new()
 	trig.axis = JOY_AXIS_TRIGGER_RIGHT
@@ -71,60 +65,60 @@ func _init() -> void:
 	var m1 := Controls.pad_map(s)
 	cs.list.index = 6
 	cs.raw_input(trig)   # still held: no second assign
-	_eq("RT assigns on the press edge only", [m1[5], Controls.pad_map(s)[6]], [7, 4])
+	th.check_eq("RT assigns on the press edge only", [m1[5], Controls.pad_map(s)[6]], [7, 4])
 	cs.list.index = 9
 	cs.list.handle("menu_right")
-	_eq("Vibration toggles on left / right", Controls.vibration(s), true)
+	th.check_eq("Vibration toggles on left / right", Controls.vibration(s), true)
 	cs.list.handle("menu_cancel")
-	_eq("B on Vibration is ignored", is_instance_valid(cs) and not cs.is_queued_for_deletion(), true)
+	th.check_eq("B on Vibration is ignored", is_instance_valid(cs) and not cs.is_queued_for_deletion(), true)
 	cs.list.index = 10
 	cs.list.handle("menu_ok")
-	_eq("Defaults on A", Controls.pad_map(s), [2, 3, 5, 1, 0, 6, 4, 7, 8])
-	_eq("changed (vibration) -> true", cs.changed(), true)
+	th.check_eq("Defaults on A", Controls.pad_map(s), [2, 3, 5, 1, 0, 6, 4, 7, 8])
+	th.check_eq("changed (vibration) -> true", cs.changed(), true)
 	var closed_with := []
 	cs.closed.connect(func(c): closed_with.append(c))
 	cs.list.index = 12
 	cs.list.handle("menu_cancel")   # B on Done leaves; in a stage no save
-	_eq("B on Done closes, reports changed", closed_with, [true])
+	th.check_eq("B on Done closes, reports changed", closed_with, [true])
 	await process_frame
 	# ---- keyboard
-	_eq("default keyboard: attack X / J / CTRL", Controls.key_label(&"attack"), "X / J / CTRL")
-	_eq("bind attack <- K: attack2 keeps P", [Controls.assign_key(&"attack", KEY_K), Controls.keys_of(&"attack"), Controls.keys_of(&"attack2")], [true, [KEY_K], [KEY_P]])
-	_eq("InputMap follows", [_has_key(&"attack", KEY_K), _has_key(&"attack", KEY_X), _has_key(&"attack2", KEY_K)], [true, false, false])
+	th.check_eq("default keyboard: attack X / J / CTRL", Controls.key_label(&"attack"), "X / J / CTRL")
+	th.check_eq("bind attack <- K: attack2 keeps P", [Controls.assign_key(&"attack", KEY_K), Controls.keys_of(&"attack"), Controls.keys_of(&"attack2")], [true, [KEY_K], [KEY_P]])
+	th.check_eq("InputMap follows", [_has_key(&"attack", KEY_K), _has_key(&"attack", KEY_X), _has_key(&"attack2", KEY_K)], [true, false, false])
 	Controls.assign_key(&"soul", KEY_K)   # soul had only ', attack loses K and gets soul's old key
-	_eq("swap when the other action is left without a key", [Controls.keys_of(&"soul"), Controls.keys_of(&"attack")], [[KEY_K], [KEY_APOSTROPHE]])
-	_eq("reserved F5 / Esc refused", [Controls.assign_key(&"jump", KEY_F5), Controls.assign_key(&"jump", KEY_ESCAPE)], [false, false])
+	th.check_eq("swap when the other action is left without a key", [Controls.keys_of(&"soul"), Controls.keys_of(&"attack")], [[KEY_K], [KEY_APOSTROPHE]])
+	th.check_eq("reserved F5 / Esc refused", [Controls.assign_key(&"jump", KEY_F5), Controls.assign_key(&"jump", KEY_ESCAPE)], [false, false])
 	ButtonPrompts.set_layout(ButtonPrompts.Layout.KEYBOARD)
-	_eq("keyboard prompt follows the bind", ButtonPrompts.key_of(&"soul"), "K")
+	th.check_eq("keyboard prompt follows the bind", ButtonPrompts.key_of(&"soul"), "K")
 	ButtonPrompts.set_layout(ButtonPrompts.Layout.XBOX)
-	_eq("save keys", Controls.save_keys(), true)
+	th.check_eq("save keys", Controls.save_keys(), true)
 	Controls.key_override = {}
 	GameInput.setup()   # stage start: setup re-reads the defaults, apply() keeps the loaded binds only after load
 	Controls.load_keys()
 	Controls.apply_keys()
-	_eq("file round trip", [Controls.keys_of(&"soul"), _has_key(&"soul", KEY_K)], [[KEY_K], true])
+	th.check_eq("file round trip", [Controls.keys_of(&"soul"), _has_key(&"soul", KEY_K)], [[KEY_K], true])
 	Controls._loaded = false
 	GameInput.setup()   # apply() loads the file itself the first time
-	_eq("GameInput.setup applies the saved keys", _has_key(&"soul", KEY_K), true)
+	th.check_eq("GameInput.setup applies the saved keys", _has_key(&"soul", KEY_K), true)
 	Controls.reset_keys()
-	_eq("Defaults restores the dev key set", [Controls.key_label(&"attack"), _has_key(&"soul", KEY_APOSTROPHE)], ["X / J / CTRL", true])
+	th.check_eq("Defaults restores the dev key set", [Controls.key_label(&"attack"), _has_key(&"soul", KEY_APOSTROPHE)], ["X / J / CTRL", true])
 	# ---- Keyboard Settings page
 	var ks := KeyboardSettings.new()
 	root.add_child(ks)
 	await process_frame
-	_eq("keyboard rows: 14 actions + Defaults + Done", [ks.list.rows.size(), ks.list.rows[0].text, ks.list.rows[13].text], [16, "Move up", "Open menu"])
+	th.check_eq("keyboard rows: 14 actions + Defaults + Done", [ks.list.rows.size(), ks.list.rows[0].text, ks.list.rows[13].text], [16, "Move up", "Open menu"])
 	ks.start_capture(8)   # Jump
 	ks.capture_key(_key(KEY_F3))
-	_eq("F3 refused, still waiting", ks.capturing, 8)
+	th.check_eq("F3 refused, still waiting", ks.capturing, 8)
 	ks.capture_key(_key(KEY_N))
-	_eq("N bound to Jump, wait over", [Controls.keys_of(&"jump"), ks.capturing, ks.list.active], [[KEY_N], -1, true])
+	th.check_eq("N bound to Jump, wait over", [Controls.keys_of(&"jump"), ks.capturing, ks.list.active], [[KEY_N], -1, true])
 	ks.start_capture(8)
 	ks.capture_key(_key(KEY_ESCAPE))
-	_eq("Esc cancels", [Controls.keys_of(&"jump"), ks.capturing], [[KEY_N], -1])
+	th.check_eq("Esc cancels", [Controls.keys_of(&"jump"), ks.capturing], [[KEY_N], -1])
 	var kclosed := []
 	ks.closed.connect(func(c): kclosed.append(c))
 	ks.leave()
-	_eq("leave saves when changed", [kclosed, FileAccess.file_exists(Controls.keys_path)], [[true], true])
+	th.check_eq("leave saves when changed", [kclosed, FileAccess.file_exists(Controls.keys_path)], [[true], true])
 	Controls.reset_keys()
 	await process_frame
 	# ---- entry points
@@ -132,21 +126,20 @@ func _init() -> void:
 	root.add_child(g)
 	await process_frame
 	g._open_controller_settings()
-	_eq("Grimoire opens Controller Settings", g.compendium is ControllerSettings, true)
+	th.check_eq("Grimoire opens Controller Settings", g.compendium is ControllerSettings, true)
 	g.queue_free()
 	var h := HelpOptions.new()
 	root.add_child(h)
 	await process_frame
-	_eq("Help & Options top rows, all enabled (How to Play built 2026-11-28)", [h.list.rows.size(), h.list.is_enabled(2), h.list.is_enabled(0)], [5, true, true])
+	th.check_eq("Help & Options top rows, all enabled (How to Play built 2026-11-28)", [h.list.rows.size(), h.list.is_enabled(2), h.list.is_enabled(0)], [5, true, true])
 	h._on_confirm(2)
 	await process_frame
 	var hs: HelpOptions = h.sub
-	_eq("Settings list (own page 0x38): Controller + Sound Settings enabled", [hs.mode, hs.list.rows[0].text, hs.list.is_enabled(0), hs.list.is_enabled(1)], [HelpOptions.Mode.SETTINGS, "Controller Settings", true, true])
-	_eq("Settings page pictures play1_L0 / play1_R0", [hs.pic_l != null, hs.pic_r != null], [true, true])
+	th.check_eq("Settings list (own page 0x38): Controller + Sound Settings enabled", [hs.mode, hs.list.rows[0].text, hs.list.is_enabled(0), hs.list.is_enabled(1)], [HelpOptions.Mode.SETTINGS, "Controller Settings", true, true])
+	th.check_eq("Settings page pictures play1_L0 / play1_R0", [hs.pic_l != null, hs.pic_r != null], [true, true])
 	hs._on_confirm(0)
-	_eq("opens Controller Settings", hs.sub is ControllerSettings, true)
+	th.check_eq("opens Controller Settings", hs.sub is ControllerSettings, true)
 	h.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(Controls.keys_path)
-	print("control_remap_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails else 0)
+	th.finish()

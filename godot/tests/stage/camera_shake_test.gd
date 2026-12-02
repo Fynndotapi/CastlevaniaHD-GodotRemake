@@ -3,12 +3,7 @@
 # and the decoded amplitudes of the original's 9 direct callers (docs/CAMERA.md "Callers").
 extends SceneTree
 const PlayerCameraScript := preload("res://stage/player_camera.gd")
-var fails := 0
-func check(c: bool, msg: String) -> void:
-	print(("ok   " if c else "FAIL ") + msg)
-	if not c:
-		fails += 1
-
+var th := TestHarness.new(self)
 # [label, duration s, amp (screen px x, y), n_min, n_max] from the decompiled xex (re/xe_decompiled.c, constants read from .rdata)
 const CALLERS := [
 	["sf_une Think, 0x822a2ab0", 1.02, Vector2(3, 10), 4, 9],
@@ -32,11 +27,11 @@ func _init() -> void:
 
 	# A 1.02 s shake with amp (3, 10): starts on, bounce target keeps the sign set, speed = 2 x amp x N.
 	cam.shake(1.02, Vector2(3, 10), 4, 9)
-	check(cam.shake_on and absf(cam.shake_dir.x) == 3.0 and absf(cam.shake_dir.y) == 10.0, "start: target = (+-3, +-10)")
+	th.check("start: target = (+-3, +-10)", cam.shake_on and absf(cam.shake_dir.x) == 3.0 and absf(cam.shake_dir.y) == 10.0)
 	var nx: float = cam.shake_spd.x / 6.0
 	var ny: float = cam.shake_spd.y / 20.0
-	check(nx >= 4.0 and nx <= 9.0 and is_equal_approx(nx, roundf(nx)), "x speed = 6 x N, N in 4..9")
-	check(ny >= 4.0 and ny <= 9.0 and is_equal_approx(ny, roundf(ny)), "y speed = 20 x N, N in 4..9")
+	th.check("x speed = 6 x N, N in 4..9", nx >= 4.0 and nx <= 9.0 and is_equal_approx(nx, roundf(nx)))
+	th.check("y speed = 20 x N, N in 4..9", ny >= 4.0 and ny <= 9.0 and is_equal_approx(ny, roundf(ny)))
 
 	# Bounce stays within the amplitude over the whole duration and clears at the end.
 	var worst := Vector2.ZERO
@@ -44,25 +39,25 @@ func _init() -> void:
 		cam._shake_step(1.0 / 60.0)
 		worst.x = maxf(worst.x, absf(cam.shake_off.x))
 		worst.y = maxf(worst.y, absf(cam.shake_off.y))
-	check(worst.x <= 3.0 + 0.001 and worst.y <= 10.0 + 0.001, "offset never exceeds amp (max %.2f, %.2f)" % [worst.x, worst.y])
-	check(worst.x > 0.5 and worst.y > 0.5, "offset does move (max %.2f, %.2f)" % [worst.x, worst.y])
+	th.check("offset never exceeds amp (max %.2f, %.2f)" % [worst.x, worst.y], worst.x <= 3.0 + 0.001 and worst.y <= 10.0 + 0.001)
+	th.check("offset does move (max %.2f, %.2f)" % [worst.x, worst.y], worst.x > 0.5 and worst.y > 0.5)
 	step(cam, 0.1)
-	check(not cam.shake_on and cam.shake_off == Vector2.ZERO, "1.02 s shake ends and clears the offset")
+	th.check("1.02 s shake ends and clears the offset", not cam.shake_on and cam.shake_off == Vector2.ZERO)
 
 	# Infinite shake (-1) runs until stopped; zero duration / zero nMin stops at once.
 	cam.shake(-1.0, Vector2(2, 2), 10)
 	step(cam, 5.0)
-	check(cam.shake_on, "duration -1 keeps shaking after 5 s")
+	th.check("duration -1 keeps shaking after 5 s", cam.shake_on)
 	cam.shake(0.0, Vector2(2, 2), 10)
-	check(not cam.shake_on and cam.shake_dir == Vector2.ZERO, "duration 0 stops the shake")
+	th.check("duration 0 stops the shake", not cam.shake_on and cam.shake_dir == Vector2.ZERO)
 	cam.shake(0.5, Vector2(2, 2), 0)
-	check(not cam.shake_on, "nMin 0 does not start a shake")
+	th.check("nMin 0 does not start a shake", not cam.shake_on)
 	cam.shake(0.5, Vector2(2, 2), 6, 3)
-	check(not cam.shake_on, "nMax < nMin does not start a shake")
+	th.check("nMax < nMin does not start a shake", not cam.shake_on)
 
 	# Fixed count (nMin == nMax): both axes use the same N.
 	cam.shake(0.3, Vector2(12, 6), 6)
-	check(is_equal_approx(cam.shake_spd.x, 2.0 * 12.0 * 6.0) and is_equal_approx(cam.shake_spd.y, 2.0 * 6.0 * 6.0), "N fixed at 6: speed (144, 72)")
+	th.check("N fixed at 6: speed (144, 72)", is_equal_approx(cam.shake_spd.x, 2.0 * 12.0 * 6.0) and is_equal_approx(cam.shake_spd.y, 2.0 * 6.0 * 6.0))
 
 	# Every decoded caller parameter set runs without error and keeps the bounds.
 	for c in CALLERS:
@@ -74,8 +69,7 @@ func _init() -> void:
 				if absf(cam.shake_off.x) > c[2].x + 0.001 or absf(cam.shake_off.y) > c[2].y + 0.001:
 					ok = false
 			ok = ok and not cam.shake_on
-		check(ok, "caller %s: amp bound%s" % [c[0], " and end of %s s" % str(c[1]) if c[1] > 0.0 else " (until stopped, not run)"])
+		th.check("caller %s: amp bound%s" % [c[0], " and end of %s s" % str(c[1]) if c[1] > 0.0 else " (until stopped, not run)"], ok)
 
 	cam.free()
-	print("camera_shake_test: %d failure(s)" % fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

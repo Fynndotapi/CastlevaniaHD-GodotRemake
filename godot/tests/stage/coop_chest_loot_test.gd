@@ -2,11 +2,7 @@
 # Offline co-op: opening a chest (boss chest in particular) gives every other local player its OWN roll, a skeleton included; the opener gets exactly one;
 # the blue chest (Water of Life) and solo play are unchanged.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _mk(n: int) -> Array:
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
@@ -49,7 +45,7 @@ func _initialize() -> void:
 
 func _go() -> void:
 	await process_frame
-	GameInput.setup()
+	await th.setup()
 	var item: int = GimmickChest.BASE[14]
 	# ---- boss chest, 2 players: opener (slot 0) + a living player (slot 1)
 	var m := _mk(2)
@@ -59,14 +55,14 @@ func _go() -> void:
 	var c := _chest(s, GimmickChest.BOSS, Vector2(1000, 1000))
 	for p in ps:
 		p.position = Vector2(1000, 1000)
-	_check("boss chest opens", c.try_open(ps[0]))
+	th.check("boss chest opens", c.try_open(ps[0]))
 	var got := {}
 	for d in c._pending:
 		got[d[0]] = got.get(d[0], 0) + 1
-	_check("opener has exactly one delivery", got.get(ps[0], 0) == 1, str(got.get(ps[0], 0)))
-	_check("second player rolled its own", got.get(ps[1], 0) == 1 and s.own_loot.get(c, {}).get(1, 0) == item, str(s.own_loot))
-	_check("opener is not in own_loot (no second roll)", not s.own_loot.get(c, {}).has(0))
-	_check("boss chest clears the stage", s.result == 1)
+	th.check("opener has exactly one delivery", got.get(ps[0], 0) == 1, str(got.get(ps[0], 0)))
+	th.check("second player rolled its own", got.get(ps[1], 0) == 1 and s.own_loot.get(c, {}).get(1, 0) == item, str(s.own_loot))
+	th.check("opener is not in own_loot (no second roll)", not s.own_loot.get(c, {}).has(0))
+	th.check("boss chest clears the stage", s.result == 1)
 	# ---- skeleton revived by that chest also rolls
 	var m2 := _mk(2)
 	var ps2: Array = m2[0]
@@ -80,12 +76,12 @@ func _go() -> void:
 	for d in c2._pending:
 		if d[0] == ps2[1] and d[1] == item:
 			skel_got = true
-	_check("skeleton gets its roll", skel_got)
+	th.check("skeleton gets its roll", skel_got)
 	s2.coop_death.step(1.0 / 60.0)
-	_check("and is revived at result 1", not SkeletonForm.is_skeleton(ps2[1]))
+	th.check("and is revived at result 1", not SkeletonForm.is_skeleton(ps2[1]))
 	var n0: int = ps2[1].save.count(item)
 	c2._give(ps2[1], item)
-	_check("delivery lands in the revived player's own save", ps2[1].save.count(item) == n0 + 1)
+	th.check("delivery lands in the revived player's own save", ps2[1].save.count(item) == n0 + 1)
 	# ---- normal (green) chest in co-op: every local player rolls too
 	var m3 := _mk(2)
 	var s3: StageSession = m3[2]
@@ -94,7 +90,7 @@ func _go() -> void:
 	for p in m3[0]:
 		p.position = Vector2(1000, 1000)
 	c3.try_open(m3[0][0])
-	_check("normal chest: second player rolls as well", s3.own_loot.get(c3, {}).get(1, 0) == item)
+	th.check("normal chest: second player rolls as well", s3.own_loot.get(c3, {}).get(1, 0) == item)
 	# ---- blue chest: opener only
 	var m4 := _mk(2)
 	var s4: StageSession = m4[2]
@@ -103,13 +99,12 @@ func _go() -> void:
 	for p in m4[0]:
 		p.position = Vector2(1000, 1000)
 	c4.try_open(m4[0][0])
-	_check("blue chest: Water of Life for the opener only", s4.own_loot.get(c4, {}).is_empty() and c4._pending.size() == 1 and c4._pending[0][1] == GimmickChest.WATER_OF_LIFE)
+	th.check("blue chest: Water of Life for the opener only", s4.own_loot.get(c4, {}).is_empty() and c4._pending.size() == 1 and c4._pending[0][1] == GimmickChest.WATER_OF_LIFE)
 	# ---- solo
 	var m5 := _mk(1)
 	var s5: StageSession = m5[2]
 	var c5 := _chest(s5, GimmickChest.BOSS, Vector2(1000, 1000))
 	m5[0][0].position = Vector2(1000, 1000)
 	c5.try_open(m5[0][0])
-	_check("solo boss chest: one delivery, no extra roll", c5._pending.size() == 1 and s5.own_loot.is_empty())
-	print("FAILS: ", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("solo boss chest: one delivery, no extra roll", c5._pending.size() == 1 and s5.own_loot.is_empty())
+	th.finish()

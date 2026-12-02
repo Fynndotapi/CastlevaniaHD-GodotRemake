@@ -2,17 +2,12 @@
 # H5: every chapter set up with hard = true skips none of the Hard-only classes and builds the Hard file's static enemies.
 # H6: Hard param values decode as in RE 3. H8: Hard boss chest pool holds Mjollnir, group 0 is a real group.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const HARD_ONLY := ["troop", "sedm", "disk00", "evil", "YA_SK7", "DLL_PSgaibon", "DLL_PSberrigan", "DLL_PSukobach", "cyupa"]
 const STAGES := ["00_00", "00_01", "00_02", "00_03", "00_04", "00_05", "00_07", "00_08", "00_09", "00_10", "00_11"]
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
-
 func _init() -> void:
-	SePlayer.enabled = false
-	GameInput.setup()
+	await th.setup()
 	StageObjects.EMPTY_STAGES = []
 	var decoded := []
 	for id in STAGES:
@@ -29,7 +24,7 @@ func _init() -> void:
 		var bad := []
 		for n in HARD_ONLY:
 			if so.skipped.has(n): bad.append(n)
-		_check("%s Hard: none of the Hard-only classes skipped" % id, bad.is_empty(), str(bad))
+		th.check("%s Hard: none of the Hard-only classes skipped" % id, bad.is_empty(), str(bad))
 		# static enemies of the Hard-only classes in the Hard file (mode filter: solo) = built ones
 		var data := StageObjects.load_data(id, true)
 		var want := {}
@@ -40,7 +35,7 @@ func _init() -> void:
 		for e in so.static_enemies:
 			if e.has_meta("set_name") and e.get_meta("set_name") in HARD_ONLY:
 				got[e.get_meta("set_name")] = int(got.get(e.get_meta("set_name"), 0)) + 1
-		_check("%s Hard: built Hard-only static enemies = file" % id, want == got, "%s / %s" % [want, got])
+		th.check("%s Hard: built Hard-only static enemies = file" % id, want == got, "%s / %s" % [want, got])
 		# H6 decode of the Hard-only params on the built enemies (RE 3)
 		for e in so.static_enemies:
 			var nm: String = e.get_meta("set_name", "")
@@ -63,20 +58,19 @@ func _init() -> void:
 		for e in StageObjects.load_data(id, true).enemies:
 			if e.name == want_params[id][0]: seen.append(int(e.param))
 		for v in want_params[id][1]:
-			_check("%s Hard %s param %d placed" % [id, want_params[id][0], v], v in seen, str(seen))
+			th.check("%s Hard %s param %d placed" % [id, want_params[id][0], v], v in seen, str(seen))
 	var boosk := []
 	for e in StageObjects.load_data("00_09", true).enemies:
 		if e.name == "boosk": boosk.append(int(e.param))
-	_check("00_09 Hard boosk 0x2002", 0x2002 in boosk, str(boosk))
+	th.check("00_09 Hard boosk 0x2002", 0x2002 in boosk, str(boosk))
 	var dd := {}
 	for d in decoded: dd[d[0] + str(d[1])] = d
 	print(decoded)
-	_check("FcGuillotine 178 = variant 2 speed 1.1", dd.get("DLL_FcGuillotine178", [])[2] == 2 and dd["DLL_FcGuillotine178"][3] == 1.1)
-	_check("FcGuillotine 240 = variant 0 speed 1.5", dd["DLL_FcGuillotine240"][2] == 0 and dd["DLL_FcGuillotine240"][3] == 1.5)
-	_check("FcGuillotine 241 = variant 1 speed 1.5", dd["DLL_FcGuillotine241"][2] == 1 and dd["DLL_FcGuillotine241"][3] == 1.5)
-	_check("FuHbsr 1059 = mode 3 orient 2 wait 0.4 start 0", dd["DLL_FuHbsr1059"].slice(2) == [3, 2, 0.4, 0.0], str(dd["DLL_FuHbsr1059"]))
-	_check("FuHbsr 197667 = mode 3 orient 2 wait 0.4 start 0.3", dd["DLL_FuHbsr197667"].slice(2) == [3, 2, 0.4, 0.3], str(dd["DLL_FuHbsr197667"]))
-	_check("PsBeel 0x14180004 = pool 4/16, fly 0x18, mult 0x14/16", dd["DLL_PsBeel337117188"].slice(2) == [0.25, 0x18, 1.25], str(dd["DLL_PsBeel337117188"]))
-	_check("boosk 0x2002 = crawl 120, dormant bits", dd["boosk8194"][2] == 120.0 and dd["boosk8194"][3] == (0x2002 >> 5) & 0x780, str(dd["boosk8194"]))
-	print("FAILS: ", fails)
-	quit(1 if fails else 0)
+	th.check("FcGuillotine 178 = variant 2 speed 1.1", dd.get("DLL_FcGuillotine178", [])[2] == 2 and dd["DLL_FcGuillotine178"][3] == 1.1)
+	th.check("FcGuillotine 240 = variant 0 speed 1.5", dd["DLL_FcGuillotine240"][2] == 0 and dd["DLL_FcGuillotine240"][3] == 1.5)
+	th.check("FcGuillotine 241 = variant 1 speed 1.5", dd["DLL_FcGuillotine241"][2] == 1 and dd["DLL_FcGuillotine241"][3] == 1.5)
+	th.check("FuHbsr 1059 = mode 3 orient 2 wait 0.4 start 0", dd["DLL_FuHbsr1059"].slice(2) == [3, 2, 0.4, 0.0], str(dd["DLL_FuHbsr1059"]))
+	th.check("FuHbsr 197667 = mode 3 orient 2 wait 0.4 start 0.3", dd["DLL_FuHbsr197667"].slice(2) == [3, 2, 0.4, 0.3], str(dd["DLL_FuHbsr197667"]))
+	th.check("PsBeel 0x14180004 = pool 4/16, fly 0x18, mult 0x14/16", dd["DLL_PsBeel337117188"].slice(2) == [0.25, 0x18, 1.25], str(dd["DLL_PsBeel337117188"]))
+	th.check("boosk 0x2002 = crawl 120, dormant bits", dd["boosk8194"][2] == 120.0 and dd["boosk8194"][3] == (0x2002 >> 5) & 0x780, str(dd["boosk8194"]))
+	th.finish()

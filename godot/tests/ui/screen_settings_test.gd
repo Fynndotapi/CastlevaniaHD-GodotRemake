@@ -1,49 +1,42 @@
 # Screen Settings page 0x39 (docs/menus/screen-settings.md MN-screen-settings-1..4): wrap, toggle by left / right, Defaults = On, B keeps the
 # value, commit only when changed, hint per row, HUD comrade markers off when Off, entry from the Settings list.
 extends SceneTree
-var fails := 0
-
-func _eq(name: String, got, want) -> void:
-	if got == want:
-		print("PASS ", name)
-	else:
-		fails += 1
-		print("FAIL ", name, "  got ", got, " want ", want)
+var th := TestHarness.new(self)
 
 func _init() -> void:
-	GameInput.setup()
+	await th.setup()
 	MenuInput.setup()
 	var sv := SaveData.new_game()
 	SaveData.set_current(sv)
-	_eq("save default: Member Windows on", [sv.member_windows(), Hud.markers_enabled()], [true, true])
+	th.check_eq("save default: Member Windows on", [sv.member_windows(), Hud.markers_enabled()], [true, true])
 	var s := ScreenSettings.create(sv)
 	root.add_child(s)
 	await process_frame
-	_eq("page value from the save, hint 16/358", [s.value, s.state, s.row, s.hint_label.text], [1, ScreenSettings.ROWS, 0, "Choose whether to show or hide member windows while playing."])
-	_eq("value text On", ScreenSettings.value_text(s.value), "On")
+	th.check_eq("page value from the save, hint 16/358", [s.value, s.state, s.row, s.hint_label.text], [1, ScreenSettings.ROWS, 0, "Choose whether to show or hide member windows while playing."])
+	th.check_eq("value text On", ScreenSettings.value_text(s.value), "On")
 	s.handle("menu_up")
-	_eq("up from row 0 wraps to Done", [s.row, s.hint_label.text], [2, "Accept these settings and exit."])
+	th.check_eq("up from row 0 wraps to Done", [s.row, s.hint_label.text], [2, "Accept these settings and exit."])
 	s.handle("menu_up")
-	_eq("row 1 hint", [s.row, s.hint_label.text], [1, "Restore the default settings."])
+	th.check_eq("row 1 hint", [s.row, s.hint_label.text], [1, "Restore the default settings."])
 	s.handle("menu_down")
 	s.handle("menu_down")
-	_eq("down from Done wraps to row 0", s.row, 0)
+	th.check_eq("down from Done wraps to row 0", s.row, 0)
 	s.handle("menu_ok")
-	_eq("A on Member Windows: state 3, hint stays", [s.state, s.hint_label.text], [ScreenSettings.VALUE, "Choose whether to show or hide member windows while playing."])
+	th.check_eq("A on Member Windows: state 3, hint stays", [s.state, s.hint_label.text], [ScreenSettings.VALUE, "Choose whether to show or hide member windows while playing."])
 	s.handle("menu_left")
-	_eq("left flips to Off, the left arrow animates", [s.value, s.arrow_t[0] > 0.0, s.arrow_t[1] < 0.0, ScreenSettings.value_text(s.value)], [0, true, true, "Off"])
+	th.check_eq("left flips to Off, the left arrow animates", [s.value, s.arrow_t[0] > 0.0, s.arrow_t[1] < 0.0, ScreenSettings.value_text(s.value)], [0, true, true, "Off"])
 	s.handle("menu_right")
 	s.handle("menu_right")
-	_eq("right flips again (On, Off)", [s.value, s.arrow_t[1] > 0.0], [0, true])
+	th.check_eq("right flips again (On, Off)", [s.value, s.arrow_t[1] > 0.0], [0, true])
 	s.handle("menu_cancel")
-	_eq("B keeps the value, back to the rows", [s.state, s.value], [ScreenSettings.ROWS, 0])
+	th.check_eq("B keeps the value, back to the rows", [s.state, s.value], [ScreenSettings.ROWS, 0])
 	s.handle("menu_down")
 	s.handle("menu_ok")
-	_eq("Defaults = On, stays on the rows", [s.value, s.state, s.row, s.changed()], [1, ScreenSettings.ROWS, 1, false])
+	th.check_eq("Defaults = On, stays on the rows", [s.value, s.state, s.row, s.changed()], [1, ScreenSettings.ROWS, 1, false])
 	var got := []
 	s.closed.connect(func(ch): got.append(ch))
 	await s.commit()
-	_eq("Done unchanged: closed(false), save untouched", [got, sv.member_windows()], [[false], true])
+	th.check_eq("Done unchanged: closed(false), save untouched", [got, sv.member_windows()], [[false], true])
 	await process_frame
 	var s2 := ScreenSettings.create(sv)
 	root.add_child(s2)
@@ -54,8 +47,8 @@ func _init() -> void:
 	var got2 := []
 	s2.closed.connect(func(ch): got2.append(ch))
 	await s2.commit()
-	_eq("changed: B+0x25 written", [got2, sv.byte_at(SaveData.O_MEMBER_WINDOWS), sv.member_windows()], [[true], 0, false])
-	_eq("HUD comrade markers off", Hud.markers_enabled(), false)
+	th.check_eq("changed: B+0x25 written", [got2, sv.byte_at(SaveData.O_MEMBER_WINDOWS), sv.member_windows()], [[true], 0, false])
+	th.check_eq("HUD comrade markers off", Hud.markers_enabled(), false)
 	await process_frame
 	# entry: the Settings list row (page 0x38 -> 0x39)
 	var h := HelpOptions.create(sv, true, HelpOptions.Mode.SETTINGS)
@@ -65,15 +58,14 @@ func _init() -> void:
 	for i in h.list.rows.size():
 		if h.list.rows[i].id == "screen":
 			si = i
-	_eq("Settings list: Screen Settings row enabled", [si, h.list.is_enabled(si)], [3, true])
+	th.check_eq("Settings list: Screen Settings row enabled", [si, h.list.is_enabled(si)], [3, true])
 	h.list.index = si
 	h._on_confirm(si)
-	_eq("A opens Screen Settings", h.sub is ScreenSettings, true)
+	th.check_eq("A opens Screen Settings", h.sub is ScreenSettings, true)
 	h.sub.handle("menu_cancel")
 	await process_frame
 	await process_frame
-	_eq("B returns to the list on row 3", [h.sub == null, h.list.active, h.list.index], [true, true, 3])
+	th.check_eq("B returns to the list on row 3", [h.sub == null, h.list.active, h.list.index], [true, true, 3])
 	h.queue_free()
 	await process_frame
-	print("screen_settings_test: ", "OK" if fails == 0 else "%d FAIL(S)" % fails)
-	quit(fails)
+	th.finish()

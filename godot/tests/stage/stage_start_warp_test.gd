@@ -3,7 +3,7 @@
 # start facing (flag 1 = right, flag 0 = left), the loaded players standing on them facing that way, and, on a stage with warpFrames, one trip through an active frame
 # (the frame's destination reached after the ~4.7 s sequence). Built through the real StageLoader. A stage is added as a row of STAGES.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 # facing = start_facing() per slot of the file; spawns = number of start points in the file; warp = ride one active warpFrame.
 const STAGES := {
@@ -17,23 +17,17 @@ const STAGES := {
 	"00_11": {"spawns": 6, "facing": [1, -1, 1, -1, 1, -1], "pos": [Vector2(368, 2432), Vector2(4080, 2432), Vector2(384, 2432), Vector2(4064, 2432), Vector2(400, 2432), Vector2(4048, 2432)], "warp": false, "no_zones": true},
 }
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
-
 func _init() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	GameInput.setup()
-	SePlayer.enabled = false
+	await th.setup()
 	var ids: Array = OS.get_cmdline_user_args()
 	if ids.is_empty():
 		ids = STAGES.keys()
 	for id in ids:
 		await _stage(String(id))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func _stage(id: String) -> void:
 	var cfg: Dictionary = STAGES[id]
@@ -48,11 +42,11 @@ func _stage(id: String) -> void:
 	var so := ld.objs
 	var hit := ld.hit
 	var tag := "[%s] " % id
-	_check(tag + "%d start points in the set file" % n, so.data.get("spawns", []).size() == n, str(so.data.get("spawns", []).size()))
+	th.check(tag + "%d start points in the set file" % n, so.data.get("spawns", []).size() == n, str(so.data.get("spawns", []).size()))
 	for i in n:
 		var p: Player = ld.players[i]
 		var want_pos: Vector2 = cfg.pos[i]
-		_check(tag + "slot %d: start point %s, facing %d" % [i, str(want_pos), cfg.facing[i]], so.start_facing(i) == cfg.facing[i] and ld.spawn_of(i).distance_to(want_pos) <= 2.0 and p.facing == cfg.facing[i] and p.position.distance_to(ld.spawn_of(i)) < 0.01, "facing %d pos %s" % [p.facing, str(p.position)])
+		th.check(tag + "slot %d: start point %s, facing %d" % [i, str(want_pos), cfg.facing[i]], so.start_facing(i) == cfg.facing[i] and ld.spawn_of(i).distance_to(want_pos) <= 2.0 and p.facing == cfg.facing[i] and p.position.distance_to(ld.spawn_of(i)) < 0.01, "facing %d pos %s" % [p.facing, str(p.position)])
 	# zone byte 10 (00_00 fix 1, ENEMY_AI.md "Zones"): a byte 10 = 0 zone keeps the raw random point (inside the zone rect) as built, whatever floor lies below
 	var zone_ok: bool = not so.zones.is_empty() or cfg.get("no_zones", false)   # no_zones: a stage whose set.dat has no zones (00_11)
 	var zinfo := ""
@@ -63,12 +57,12 @@ func _stage(id: String) -> void:
 			var inside: bool = e.position.x >= float(z.z.x0) and e.position.x <= float(z.z.x1) and e.position.y >= float(z.z.y0) and e.position.y <= float(z.z.y1)
 			zone_ok = zone_ok and inside
 			zinfo += " %s" % str(e.position)
-	_check(tag + "byte 10 = 0 zone members keep the raw random point inside the zone rect" + zinfo, zone_ok)
+	th.check(tag + "byte 10 = 0 zone members keep the raw random point inside the zone rect" + zinfo, zone_ok)
 	await _frames(60)
 	var all_free := true
 	for p in ld.players:
 		all_free = all_free and not hit.solid(int(p.position.x), int(p.position.y) - 1) and not hit.solid(int(p.position.x), int(p.position.y) - 40)
-	_check(tag + "after 1 s every start-point player is free of solid", all_free)
+	th.check(tag + "after 1 s every start-point player is free of solid", all_free)
 	if cfg.warp:
 		await _warp(tag, ld)
 	host.queue_free()
@@ -97,8 +91,8 @@ func _warp(tag: String, ld: StageLoader) -> void:
 				usable += 1
 			if fr == null and ch.active and ch.in_range(p):
 				fr = ch
-	_check(tag + "13 warpFrames in the stage, at least one active frame reachable from the floor", frames == 13 and fr != null, "%d frames" % frames)
-	_check(tag + "every warpFrame is usable from its floor point (the range test reads the body-box centre: the first light's two frames of 00_05 too)", usable == frames, "%d of %d" % [usable, frames])
+	th.check(tag + "13 warpFrames in the stage, at least one active frame reachable from the floor", frames == 13 and fr != null, "%d frames" % frames)
+	th.check(tag + "every warpFrame is usable from its floor point (the range test reads the body-box centre: the first light's two frames of 00_05 too)", usable == frames, "%d of %d" % [usable, frames])
 	if fr == null:
 		return
 	var held := [true]
@@ -114,5 +108,5 @@ func _warp(tag: String, ld: StageLoader) -> void:
 		k += 1
 	held[0] = false
 	await _frames(40)
-	_check(tag + "warpFrame trip: one warp, the player at the destination", fr.warps == w0 + 1 and absf(p.position.x - fr.dest.x) < 3.0 and p.position.y >= fr.dest.y - 2.0 and not hit_solid(ld, p.position), "warps %d, pos %s, dest %s, %d frames" % [fr.warps, str(p.position), str(fr.dest), k])
-	_check(tag + "the player is free again after the trip", not p.use_script and p.held_by == null)
+	th.check(tag + "warpFrame trip: one warp, the player at the destination", fr.warps == w0 + 1 and absf(p.position.x - fr.dest.x) < 3.0 and p.position.y >= fr.dest.y - 2.0 and not hit_solid(ld, p.position), "warps %d, pos %s, dest %s, %d frames" % [fr.warps, str(p.position), str(fr.dest), k])
+	th.check(tag + "the player is free again after the trip", not p.use_script and p.held_by == null)

@@ -2,7 +2,10 @@
 # Martial Arts page 0x14 (docs/menus/martial-arts.md, MN-martial-arts-1..5): exe widget positions, the command strings of the exe step table (button map),
 # the 5-art cap, "MP 0" shown, wrap + sounds, B = kind 0 then 6, the row stays greyed for Soma.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
+
+func _eq(name: String, got, want) -> void:
+	th.check_eq(name, _q(got), _q(want))
 
 func _q(v):
 	if v is float:
@@ -13,14 +16,8 @@ func _q(v):
 		return v.map(_q)
 	return v
 
-func _eq(name: String, got, want) -> void:
-	var ok = _q(got) == _q(want)
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, "" if ok else "  got %s want %s" % [str(got), str(want)])
-
 func _init() -> void:
-	GameInput.setup()
+	await th.setup()
 	MenuInput.setup()
 	var s := SaveData.new_game()
 	for idx in [0, 4, 5, 8, 10]:
@@ -104,5 +101,4 @@ func _init() -> void:
 	root.add_child(gs)
 	await process_frame
 	_eq("Soma: Martial Arts row greyed", [gs.list.rows[2].enabled, gs.list.is_enabled(2)], [false, false])
-	print("martial_arts_page_test: ", "OK" if fails == 0 else "%d FAILED" % fails)
-	quit(1 if fails else 0)
+	th.finish()

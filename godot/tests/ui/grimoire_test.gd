@@ -2,9 +2,12 @@
 # Grimoire (M3/05): equipping changes the stats (current -> after), per-slot rules and character mask, Martial Arts row, Item slot count and
 # LT use, Damage Dealt, Time Left, "B saves only if equipment changed and outside a stage", fountain open / reopen with menu mode.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 # floats / vectors compared to 0.02 (the exe values are 2/3 of integers)
+func _eq(name: String, got, want) -> void:
+	th.check_eq(name, _q(got), _q(want))
+
 func _q(v):
 	if v is float:
 		return snappedf(v, 0.05)
@@ -14,12 +17,6 @@ func _q(v):
 		return v.map(_q)
 	return v
 
-func _eq(name: String, got, want) -> void:
-	var ok = _q(got) == _q(want)
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, "" if ok else "  got %s want %s" % [str(got), str(want)])
-
 func _id(kind: int, name: String) -> int:
 	var t := ItemCatalog.table(kind)
 	for i in t.size():
@@ -28,7 +25,7 @@ func _id(kind: int, name: String) -> int:
 	return -1
 
 func _init() -> void:
-	GameInput.setup()
+	await th.setup()
 	MenuInput.setup()
 	var long_sword := _id(3, "Long Sword")
 	var glasses := _id(4, "Glasses")
@@ -118,8 +115,7 @@ func _init() -> void:
 	_eq("EXP bar fill halfway through level 3 (64..256)", Grimoire.level_progress(160), 2.5 / 8.0)
 	# the screen
 	await _screen_tests()
-	print("FAILS: ", fails)
-	quit(fails)
+	th.finish()
 
 func _screen_tests() -> void:
 	var tmp := "user://grimoire_test.rchd"

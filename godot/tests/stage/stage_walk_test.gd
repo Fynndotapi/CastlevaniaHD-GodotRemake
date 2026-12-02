@@ -3,7 +3,7 @@
 # zone member free of solid after 2 s of updates, the player put on the floor at the start point / every footSwitch / the boss chest never ends up in solid,
 # the boss done by a test hook -> the chest appears and lands -> opened -> result 1. Runs 00_00, 00_01 and 00_02 by default; add a stage = add a row.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 # objects / enemies = the set.dat counts; mode_objects = objects that exist only in co-op (mode 1); static = nodes of the static enemy list (enemies + extra skulls);
 # zone = pooled zone members; chest = the boss chest point; extra_named = named nodes beyond the set.dat rows (fu_sg: each Skeleton Gunman spawns 2 more members, 00_07: 3 x 2); mimics = type 6 chests (Mimic) of the stage: each one spawns a `mimi00` enemy node (00_03: 5, stages/00_03.md step 7).
@@ -34,20 +34,15 @@ const ANCHORED := ["DLL_FCbat", "DLL_FCcrow"]
 # so the data puts 4 heads inside wall rooms (DLL_FuHannya.md step 2, Behaviour). The rider hangs 26 px below its eagle (DLL_FCnomi.md state 4).
 # DLL walkers without a box (the FCredskl bone pile) rest at floor + 1 (snap list, DLL_FCredskl.md "Open": "the object rests at floor + 1"), so the row above the origin is probed 2 px up.
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
-
 func _init() -> void:
-	GameInput.setup()
+	await th.setup()
 	await process_frame   # the root is inside the tree only after the first frame (session.setup hooks the chests then)
 	var ids: Array = OS.get_cmdline_user_args()
 	if ids.is_empty():
 		ids = STAGES.keys()
 	for id in ids:
 		await _walk(String(id))
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
 
 func _floor_of(hit: StageHit, p: Vector2) -> Vector2:   # first floor row at or below p (free cell above, solid below), else p
 	var x := int(p.x)
@@ -69,23 +64,23 @@ func _walk(id: String) -> void:
 	var p: Player = ld.players[0]
 	var data: Dictionary = so.data
 	# ---- census
-	_check("%s: set.dat counts" % id, data.objects.size() == cfg.objects and data.enemies.size() == cfg.enemies, "%d / %d" % [data.objects.size(), data.enemies.size()])
-	_check("%s: every class built, nothing skipped" % id, so.skipped.is_empty(), str(so.skipped))
+	th.check("%s: set.dat counts" % id, data.objects.size() == cfg.objects and data.enemies.size() == cfg.enemies, "%d / %d" % [data.objects.size(), data.enemies.size()])
+	th.check("%s: every class built, nothing skipped" % id, so.skipped.is_empty(), str(so.skipped))
 	var named := so.static_enemies.filter(func(e): return e.has_meta("set_name")).size()
-	_check("%s: every set.dat enemy is a node (+ the honeb skulls, + Menace's bombs once he runs)" % id, named == cfg.enemies + int(cfg.get("mimics", 0)) + int(cfg.get("extra_named", 0)) and so.static_enemies.size() >= cfg.static - 8 and so.static_enemies.size() <= cfg.static + 16, "%d named, %d nodes (census %d)" % [named, so.static_enemies.size(), cfg.static])
+	th.check("%s: every set.dat enemy is a node (+ the honeb skulls, + Menace's bombs once he runs)" % id, named == cfg.enemies + int(cfg.get("mimics", 0)) + int(cfg.get("extra_named", 0)) and so.static_enemies.size() >= cfg.static - 8 and so.static_enemies.size() <= cfg.static + 16, "%d named, %d nodes (census %d)" % [named, so.static_enemies.size(), cfg.static])
 	var members := 0
 	for z in so.zones:
 		members += z.members.size()
-	_check("%s: zone members" % id, members == cfg.zone, str(members))
+	th.check("%s: zone members" % id, members == cfg.zone, str(members))
 	var solo_mode_objects := 0
 	for o in data.objects:
 		if int(o.mode) == 1:
 			solo_mode_objects += 1
-	_check("%s: co-op-only objects (mode 1) counted" % id, solo_mode_objects == cfg.mode_objects, str(solo_mode_objects))
+	th.check("%s: co-op-only objects (mode 1) counted" % id, solo_mode_objects == cfg.mode_objects, str(solo_mode_objects))
 	# ---- start point
 	var sp: Vector2 = ld.spawn
-	_check("%s: the start is on a floor" % id, not hit.solid(int(sp.x), int(sp.y) - 1), str(sp))
-	_check("%s: the start facing follows the flag" % id, p.facing == so.start_facing(0))
+	th.check("%s: the start is on a floor" % id, not hit.solid(int(sp.x), int(sp.y) - 1), str(sp))
+	th.check("%s: the start facing follows the flag" % id, p.facing == so.start_facing(0))
 	# ---- 2 s of updates, then every static enemy / zone member is out of solid
 	for i in 120:
 		await physics_frame
@@ -115,7 +110,7 @@ func _walk(id: String) -> void:
 			bad.append("%s@%s" % [e.get_meta("set_name", e.get_class()), e.position])
 	hit.movers = movers
 	hit.overlay = overlay
-	_check("%s: no enemy body box centre inside solid after 2 s" % id, bad.is_empty(), str(bad.slice(0, 24)) + " n=%d" % bad.size())
+	th.check("%s: no enemy body box centre inside solid after 2 s" % id, bad.is_empty(), str(bad.slice(0, 24)) + " n=%d" % bad.size())
 	# ---- the player along the route: start, every footSwitch, the boss chest point
 	var route: Array = [sp]
 	for o in data.objects:
@@ -134,24 +129,24 @@ func _walk(id: String) -> void:
 			await physics_frame
 		if hit.solid(int(p.position.x), int(p.position.y) - 20) or absf(p.position.y - f.y) > 40.0:
 			stuck.append("%s -> %s" % [f, p.position])
-	_check("%s: the player on %d route floors is never stuck in solid" % [id, route.size()], stuck.is_empty(), str(stuck))
+	th.check("%s: the player on %d route floors is never stuck in solid" % [id, route.size()], stuck.is_empty(), str(stuck))
 	# ---- boss done (test hook) -> chest appears -> lands -> opened -> result 1
 	var c: GimmickChest = so.boss_chest
-	_check("%s: a real boss chest and a boss" % id, c != null and c.type == GimmickChest.BOSS and not so.bosses.is_empty())
+	th.check("%s: a real boss chest and a boss" % id, c != null and c.type == GimmickChest.BOSS and not so.bosses.is_empty())
 	if c != null and not so.bosses.is_empty():
-		_check("%s: the chest is dormant while the boss lives" % id, c.dormant)
+		th.check("%s: the chest is dormant while the boss lives" % id, c.dormant)
 		for b in so.bosses:   # test hook: the boss is done (his own death anim is each boss test)
 			if "finished" in b:
 				b.finished = true
 			else:
 				b.removed = true
 		so._physics_process(1.0 / 60.0)
-		_check("%s: the boss done wakes the chest" % id, c.state == GimmickChest.S_FADE and c.visible, str(c.state))
+		th.check("%s: the boss done wakes the chest" % id, c.state == GimmickChest.S_FADE and c.visible, str(c.state))
 		for i in 700:
 			c.step(1.0 / 60.0)
-		_check("%s: the chest lands" % id, c.state == GimmickChest.S_CLOSED and not c.dormant, str(c.position))
+		th.check("%s: the chest lands" % id, c.state == GimmickChest.S_CLOSED and not c.dormant, str(c.position))
 		p.position = c.position + Vector2(8, 0)
-		_check("%s: opens" % id, c.try_open(p))
-		_check("%s: stage clear = result 1" % id, ld.session.result == 1, str(ld.session.result))
+		th.check("%s: opens" % id, c.try_open(p))
+		th.check("%s: stage clear = result 1" % id, ld.session.result == 1, str(ld.session.result))
 	host.queue_free()
 	await physics_frame
