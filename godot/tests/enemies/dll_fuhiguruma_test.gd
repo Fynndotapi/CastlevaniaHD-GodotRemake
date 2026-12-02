@@ -4,11 +4,7 @@
 extends SceneTree
 const DIR := "res://assets/enemies_dlc/03/dll_higuru/higuru"
 const DT := 1.0 / 60.0
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _step(e: EnemyBase, n: int) -> void:
 	for i in n:
@@ -44,23 +40,23 @@ func _init() -> void:
 	# 1. first frames: on the floor (100 px ray drop), rolling right at 150 once state 1 runs; flags 0x40000109 (fire)
 	var z := _w(hit, Vector2(3150, 600), 1, p)
 	_step(z, 4)
-	_check("on the floor row (y 640), not airborne", absf(z.position.y - 640.0) <= 1.0 and not z.airborne, "y %.2f" % z.position.y)
-	_check("rolling right at 150, anim speed 1, flags 0x40000109", z.state == EnemyDllFuHiguruma.S_WALK and z.vel.x == 150.0 and z.spr.speed_scale == 1.0 and z.flags == 0x40000109 and z.contact_flags() == 0x40000109, "%s %s" % [z.state, z.vel])
-	_check("body rect registered from the frame box: one head probe, feet", z.terrain.registered and z.terrain.n_feet == 3, str(z.terrain.n_feet))
-	_check("probe slots: walls (-+16, -8), ceiling (0, -32), floor (18, 6)", z.p_wall_r_ofs == Vector2(16, -8) and z.p_wall_l_ofs == Vector2(-16, -8) and z.p_ceil_ofs == Vector2(0, -32) and z.p_floor_ofs == Vector2(18, 6))
+	th.check("on the floor row (y 640), not airborne", absf(z.position.y - 640.0) <= 1.0 and not z.airborne, "y %.2f" % z.position.y)
+	th.check("rolling right at 150, anim speed 1, flags 0x40000109", z.state == EnemyDllFuHiguruma.S_WALK and z.vel.x == 150.0 and z.spr.speed_scale == 1.0 and z.flags == 0x40000109 and z.contact_flags() == 0x40000109, "%s %s" % [z.state, z.vel])
+	th.check("body rect registered from the frame box: one head probe, feet", z.terrain.registered and z.terrain.n_feet == 3, str(z.terrain.n_feet))
+	th.check("probe slots: walls (-+16, -8), ceiling (0, -32), floor (18, 6)", z.p_wall_r_ofs == Vector2(16, -8) and z.p_wall_l_ofs == Vector2(-16, -8) and z.p_ceil_ofs == Vector2(0, -32) and z.p_floor_ofs == Vector2(18, 6))
 	# 2. turn at the wall: the right wall column at x 3408: wall probe (x + 16, y - 8) hits when x >= 3392
 	var guard := 0
 	while z.dir > 0.0 and guard < 600:
 		_step(z, 1)
 		guard += 1
-	_check("turns at the right wall (x about 3392 - 3400), now rolling left at -150", z.dir == -1.0 and z.vel.x == -150.0 and z.position.x > 3370.0 and z.position.x < 3410.0, str(z.position))
-	_check("art mirrored: facing follows dir", z.facing == -1)
+	th.check("turns at the right wall (x about 3392 - 3400), now rolling left at -150", z.dir == -1.0 and z.vel.x == -150.0 and z.position.x > 3370.0 and z.position.x < 3410.0, str(z.position))
+	th.check("art mirrored: facing follows dir", z.facing == -1)
 	# 3. left wall turn
 	guard = 0
 	while z.dir < 0.0 and guard < 1200:
 		_step(z, 1)
 		guard += 1
-	_check("turns at the left wall, rolling right", z.dir == 1.0 and z.vel.x == 150.0 and z.position.x > 3040.0 + 10.0 and z.position.x < 3080.0, str(z.position))
+	th.check("turns at the left wall, rolling right", z.dir == 1.0 and z.vel.x == 150.0 and z.position.x > 3040.0 + 10.0 and z.position.x < 3080.0, str(z.position))
 	# 4. room change 64 px ahead: room edge at x 3300 -> turns when x + 64 >= 3300 (x >= 3236)
 	var r := _w(hit, Vector2(3150, 640), 1, p, false, 3300.0)
 	_step(r, 4)
@@ -68,7 +64,7 @@ func _init() -> void:
 	while r.dir > 0.0 and guard < 600:
 		_step(r, 1)
 		guard += 1
-	_check("turns when the room 64 px ahead differs (x about 3236)", r.dir == -1.0 and r.position.x > 3230.0 and r.position.x < 3246.0, str(r.position))
+	th.check("turns when the room 64 px ahead differs (x about 3236)", r.dir == -1.0 and r.position.x > 3230.0 and r.position.x < 3246.0, str(r.position))
 	# 5. ledge: remove floor cells right of x 3200 -> floor probe (x + 18, y + 6) finds no ground -> hop (vy -200), lands again
 	var hit2 := _clean()
 	for tx in range(190, 201):   # floor ends at x 3215
@@ -81,35 +77,34 @@ func _init() -> void:
 	while l.state != EnemyDllFuHiguruma.S_HOP and guard < 400:
 		_step(l, 1)
 		guard += 1
-	_check("ledge: hop state entered with the floor probe empty", l.state == EnemyDllFuHiguruma.S_HOP and l.r_floor == 0, str(l.position))
+	th.check("ledge: hop state entered with the floor probe empty", l.state == EnemyDllFuHiguruma.S_HOP and l.r_floor == 0, str(l.position))
 	_step(l, 2)
-	_check("hop: vy -200 (host gravity adds), airborne", l.vel.y < -100.0 and l.vel.y > -230.0, str(l.vel))
+	th.check("hop: vy -200 (host gravity adds), airborne", l.vel.y < -100.0 and l.vel.y > -230.0, str(l.vel))
 	guard = 0
 	while l.state == EnemyDllFuHiguruma.S_HOP and guard < 900:
 		_step(l, 1)
 		guard += 1
-	_check("after the hop it is walking again (landed or fell back)", l.state == EnemyDllFuHiguruma.S_WALK, "%s %s" % [l.state, l.position])
+	th.check("after the hop it is walking again (landed or fell back)", l.state == EnemyDllFuHiguruma.S_WALK, "%s %s" % [l.state, l.position])
 	# 6. step probe: flat ground ahead = no rise
 	var f := _w(hit, Vector2(3100, 640), 1, p)
 	_step(f, 4)
-	_check("step probe: flat ground, no hop", not f._step_up())
+	th.check("step probe: flat ground, no hop", not f._step_up())
 	# 7. wake from a hit in state 0 (before the first update): straight to the walk state
 	var h := _w(hit, Vector2(3100, 640), 1, p)
 	h._on_hit_alive()
 	_step(h, 1)
-	_check("hit in state 0 -> state 1", h.state == EnemyDllFuHiguruma.S_WALK)
+	th.check("hit in state 0 -> state 1", h.state == EnemyDllFuHiguruma.S_WALK)
 	# 8. death: hidden, gravity / probes off, effect spawned at (x, y - 8), frees itself, removed
 	var d := _w(hit, Vector2(3100, 640), 1, p)
 	_step(d, 4)
 	d.kill()
 	var before := root.get_child_count()
 	_step(d, 1)
-	_check("death: hidden, removed, effect spawned, gravity off", not d.spr.visible and d.removed and not d.terrain.gravity_on and root.get_child_count() == before + 1)
-	_check("no boxes after death", d.boxes().is_empty())
+	th.check("death: hidden, removed, effect spawned, gravity off", not d.spr.visible and d.removed and not d.terrain.gravity_on and root.get_child_count() == before + 1)
+	th.check("no boxes after death", d.boxes().is_empty())
 	var fx: Node = root.get_child(root.get_child_count() - 1)
-	_check("effect at (x, y - 8)", fx is AnimatedSprite2D and (fx as AnimatedSprite2D).position.is_equal_approx(d.position + Vector2(0, -8)), str(fx.position))
+	th.check("effect at (x, y - 8)", fx is AnimatedSprite2D and (fx as AnimatedSprite2D).position.is_equal_approx(d.position + Vector2(0, -8)), str(fx.position))
 	for i in 90:
 		await physics_frame
-	_check("effect frees itself", not is_instance_valid(fx) or fx.is_queued_for_deletion())
-	print("fails: ", fails)
-	quit(fails)
+	th.check("effect frees itself", not is_instance_valid(fx) or fx.is_queued_for_deletion())
+	th.finish()
