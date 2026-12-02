@@ -2,11 +2,7 @@
 # A zombie walking into a wall stops (base _move_ground sets blocked_x, never passes into the wall) and sinks at once (state 2 sink on
 # +0x115 = blocked). Control: the same walk with no wall keeps walking. Synthetic 32x16 tile map, solid = type 3 (StageHit.solid).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 # Floor row at tile y 10 (px 160..175); a wall column at tile x 8 (px 128..143) from the top down to the floor when `wall`.
 func _map(wall: bool) -> StageHit:
@@ -51,12 +47,11 @@ func _init() -> void:
 			stopped_at = a.position.x
 		if a.state == EnemyZombie.S_SINK and sank_frame < 0:
 			sank_frame = i
-	_check("walk hits the wall (blocked_x)", stopped_at >= 0.0, "stopped at x %.1f" % stopped_at)
-	_check("never passes into the wall (x < 122)", a.position.x < 122.0, "x %.1f" % a.position.x)
-	_check("sinks when the wall stops it", sank_frame >= 0, "sink frame %d" % sank_frame)
-	_check("sinks within ~2 s of the wall (not the 10 s walk timer)", sank_frame >= 0 and sank_frame < 150, "frame %d" % sank_frame)
+	th.check("walk hits the wall (blocked_x)", stopped_at >= 0.0, "stopped at x %.1f" % stopped_at)
+	th.check("never passes into the wall (x < 122)", a.position.x < 122.0, "x %.1f" % a.position.x)
+	th.check("sinks when the wall stops it", sank_frame >= 0, "sink frame %d" % sank_frame)
+	th.check("sinks within ~2 s of the wall (not the 10 s walk timer)", sank_frame >= 0 and sank_frame < 150, "frame %d" % sank_frame)
 	var b := _zombie(false)
 	_run(b, 120)
-	_check("no wall: keeps walking", b.state == EnemyZombie.S_WALK and not b.blocked_x, "state %d x %.1f" % [b.state, b.position.x])
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("no wall: keeps walking", b.state == EnemyZombie.S_WALK and not b.blocked_x, "state %d x %.1f" % [b.state, b.position.x])
+	th.finish()

@@ -2,11 +2,7 @@
 # V 2026-10-24: Axe Knights / Skeletons walked into walls (only zombies had the wall stop). A walker chasing a target behind a wall
 # must stop at the wall (set.dat walkers: land_sweep -> EnemyBase._step_x).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _map() -> StageHit:   # floor row at y 320, a wall column at x 400..415 from y 240 to the floor
 	var h := StageHit.new()
@@ -40,14 +36,14 @@ func _init() -> void:
 		await physics_frame
 		max_x = maxf(max_x, k.position.x)
 		if k.state == EnemyAxeKnight.S_CHARGE and k.sub == 2: k.at = 0.0   # keep charging into the wall
-	_check("axe knight stops at the wall (body never past x 400 - 6)", max_x <= 400.0 - 6.0 + 0.01 and not h.solid(int(k.position.x) + 6, int(k.position.y) - 24), "max x %.1f" % max_x)
+	th.check("axe knight stops at the wall (body never past x 400 - 6)", max_x <= 400.0 - 6.0 + 0.01 and not h.solid(int(k.position.x) + 6, int(k.position.y) - 24), "max x %.1f" % max_x)
 	var s := EnemySkeleton.new()
 	_walker(s, h, target, "res://assets/enemies/ya_skl")
 	max_x = 0.0
 	for i in 900:
 		await physics_frame
 		max_x = maxf(max_x, s.position.x)
-	_check("skeleton stops at the wall", max_x <= 400.0 - 6.0 + 0.01, "max x %.1f" % max_x)
+	th.check("skeleton stops at the wall", max_x <= 400.0 - 6.0 + 0.01, "max x %.1f" % max_x)
 	# Minotaur: thrust / leap used to carry it into walls (V 2026-10-24); wall_stop with a 16 px probe half width
 	var m := EnemyMinotaur.new()
 	m.position = Vector2(330, 320)
@@ -63,6 +59,5 @@ func _init() -> void:
 		await physics_frame
 		if i % 120 == 0 and "forced_pick" in m: m.forced_pick = EnemyMinotaur.S_THRUST
 		max_x = maxf(max_x, m.position.x)
-	_check("minotaur never pushes its body into the wall", max_x <= 400.0 - 16.0 + 0.01, "max x %.1f" % max_x)
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("minotaur never pushes its body into the wall", max_x <= 400.0 - 16.0 + 0.01, "max x %.1f" % max_x)
+	th.finish()

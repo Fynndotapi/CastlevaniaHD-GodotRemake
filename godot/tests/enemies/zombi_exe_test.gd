@@ -2,12 +2,8 @@
 # Exe values of the Zombie ("zombi"): spawn (HP 8, hidden, wait rand(1,20) x 0.1 s), the rise (anim 0, face the target, sounds), the rising walk
 # (anim 1, vx 30), the walk sink conditions (room, 10 s timer, edge), the death scatter (7 parts) and that the parts free themselves with the owner.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _make(target: Node2D, x: float) -> EnemyZombie:
 	var z := EnemyZombie.new()
@@ -48,26 +44,26 @@ func _init() -> void:
 	# ---- spawn
 	var z := _make(p, 100)
 	await _frames(2)
-	_check("hp 8 from EnemyParam", z.stats.record.o06 == 8, str(z.stats.record.o06))
-	_check("state 4 hidden, wait rand(1,20) x 0.1 in [0.1, 2.0]", z.state == EnemyZombie.S_HIDDEN and z.timer >= 0.1 and z.timer <= 2.0, str(z.state, z.timer))
+	th.check("hp 8 from EnemyParam", z.stats.record.o06 == 8, str(z.stats.record.o06))
+	th.check("state 4 hidden, wait rand(1,20) x 0.1 in [0.1, 2.0]", z.state == EnemyZombie.S_HIDDEN and z.timer >= 0.1 and z.timer <= 2.0, str(z.state, z.timer))
 
 	# ---- rise: set the wait to 0 and tick (state 0 rise is transient -> state 1 rising same frame)
 	z.timer = 0.0
 	await _frames(2)
-	_check("rises: anim 0 deru, past the transient rise state", z.spr.animation == &"a000" and z.state == EnemyZombie.S_RISING, str(z.state, z.spr.animation))
-	_check("faces the target (right)", z.facing > 0)
-	_check("visible while rising", z.visible)
+	th.check("rises: anim 0 deru, past the transient rise state", z.spr.animation == &"a000" and z.state == EnemyZombie.S_RISING, str(z.state, z.spr.animation))
+	th.check("faces the target (right)", z.facing > 0)
+	th.check("visible while rising", z.visible)
 
 	# ---- rising -> walk
 	var walked := await _until(func(): return z.state == EnemyZombie.S_WALK, 120)
-	_check("rising -> walk (anim 1 aruki, vx 30)", walked and z.spr.animation == &"a001" and absf(z.vel.x) == 30.0, str(z.state, z.spr.animation, z.vel))
+	th.check("rising -> walk (anim 1 aruki, vx 30)", walked and z.spr.animation == &"a001" and absf(z.vel.x) == 30.0, str(z.state, z.spr.animation, z.vel))
 
 	# ---- 10 s walk timer -> sink
 	z.walk_t = 9.99
 	await _frames(3)
-	_check("walked > 10 s -> sink (state 3, anim 2 kaeru)", z.state == EnemyZombie.S_SINK and z.spr.animation == &"a002", str(z.state, z.spr.animation))
+	th.check("walked > 10 s -> sink (state 3, anim 2 kaeru)", z.state == EnemyZombie.S_SINK and z.spr.animation == &"a002", str(z.state, z.spr.animation))
 	var hidden := await _until(func(): return z.state == EnemyZombie.S_HIDDEN, 120)
-	_check("sink ends: hidden, moved back to spawn, wait rand(1,10) x 0.1", hidden and z.position == z.spawn_pos and z.timer >= 0.1 and z.timer <= 1.0, str(z.position, z.spawn_pos, z.timer))
+	th.check("sink ends: hidden, moved back to spawn, wait rand(1,10) x 0.1", hidden and z.position == z.spawn_pos and z.timer >= 0.1 and z.timer <= 1.0, str(z.position, z.spawn_pos, z.timer))
 	z.queue_free()
 
 	# ---- death scatter
@@ -76,14 +72,14 @@ func _init() -> void:
 	await _frames(5)
 	z.kill()
 	await _frames(3)
-	_check("OnDeath: state 5, body hidden, 7 parts", z.state == EnemyZombie.S_DEAD and not z.spr.visible and z.parts.size() == 7, str(z.state, " ", z.parts.size()))
+	th.check("OnDeath: state 5, body hidden, 7 parts", z.state == EnemyZombie.S_DEAD and not z.spr.visible and z.parts.size() == 7, str(z.state, " ", z.parts.size()))
 	var hi_ok := true   # no attacker record: high mode, no knock: parts 0, 1, 2, 4 drop in place spinning +-frand(pi / 2, 3 pi / 2), fade step 2
 	for i in [0, 1, 2, 4]:
 		hi_ok = hi_ok and absf(z.parts[i][1].x) < 0.001 and absf(z.parts[i][2]) >= PI * 0.5 - 0.001 and absf(z.parts[i][2]) <= PI * 1.5 + 0.001 and z.parts[i][4] == 2
-	_check("high hit: parts 0 1 2 4 fall in place (spin +-frand(pi/2, 3pi/2), step 2)", hi_ok)
-	_check("no boxes while dying", z.hurt_boxes().is_empty() and z.contact_boxes().is_empty())
+	th.check("high hit: parts 0 1 2 4 fall in place (spin +-frand(pi/2, 3pi/2), step 2)", hi_ok)
+	th.check("no boxes while dying", z.hurt_boxes().is_empty() and z.contact_boxes().is_empty())
 	var gone := await _until(func(): return z.removed, 400)
-	_check("parts faded (part 3 after the 1 s wait) -> removed", gone and z.removed)
+	th.check("parts faded (part 3 after the 1 s wait) -> removed", gone and z.removed)
 	z.queue_free()
 	# low hit (contact below position.y - 20) with a knock speed: parts 0 1 2 4 flung at 200 x frand(0.5, 1.2), parts 3 5 6 spin +-pi with a 1 s delay
 	await _frames(1)
@@ -102,7 +98,7 @@ func _init() -> void:
 			else:
 				var sp: float = (q[1] as Vector2).length()
 				lo_ok = lo_ok and (q[1] as Vector2).x > 0.0 and sp >= 99.9 and sp <= 240.1 and q[4] >= 2 and q[4] <= 4
-	_check("low hit, knock 200 right: 0 1 2 4 flung, 3 5 6 spin +-pi with a 1 s delay", lo_ok)
+	th.check("low hit, knock 200 right: 0 1 2 4 flung, 3 5 6 spin +-pi with a 1 s delay", lo_ok)
 	# high hit pointing up: every part flung at 200 x frand(0.8, 1.2)
 	z.queue_free()
 	await _frames(1)
@@ -113,13 +109,12 @@ func _init() -> void:
 	z.hp = 0.0
 	z.kill()
 	var up_ok := z.parts.size() == 7 and z.parts.all(func(q): return (q[1] as Vector2).length() >= 159.9 and (q[1] as Vector2).length() <= 240.1)
-	_check("high hit pointing up: all 7 parts flung at 200 x frand(0.8, 1.2)", up_ok)
+	th.check("high hit pointing up: all 7 parts flung at 200 x frand(0.8, 1.2)", up_ok)
 	z.queue_free()
 	await _frames(10)
 	var left := 0
 	for c in root.get_children():
 		if c is EnemyZombie: left += 1
-	_check("owner removed: the death parts freed themselves", left == 0, str(left))
+	th.check("owner removed: the death parts freed themselves", left == 0, str(left))
 
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

@@ -1,10 +1,6 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/yorick_test.gd   (docs/enemies/succ.md, roadmap M4/01)
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	SePlayer.enabled = false
@@ -22,7 +18,7 @@ func _init() -> void:
 	y.setup("res://assets/enemies/succ", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/succ/enemy.json")), target)
 	await physics_frame
 	await physics_frame
-	_check("skull made at the spawn", y.skull != null and is_instance_valid(y.skull))
+	th.check("skull made at the spawn", y.skull != null and is_instance_valid(y.skull))
 	var tossed := false
 	var max_x := 0.0
 	var walked := false
@@ -32,8 +28,8 @@ func _init() -> void:
 		if y.state == EnemyYorick.S_TOSS or (y.skull.moving() and not tossed): tossed = true
 		if absf(y.vel.x) == EnemyYorick.WALK: walked = true
 		max_x = maxf(max_x, y.skull.position.x)
-	_check("player far: tosses the skull ahead", tossed and max_x > 410.0, str(max_x))
-	_check("walks after it at 35 px/s", walked)
+	th.check("player far: tosses the skull ahead", tossed and max_x > 410.0, str(max_x))
+	th.check("walks after it at 35 px/s", walked)
 	target.position = y.position + Vector2(100, 0)
 	y.rng.seed = 1
 	var kicked := false
@@ -46,8 +42,8 @@ func _init() -> void:
 			kicked = true
 			kick_v = y.skull.vel
 		if kicked: break
-	_check("player near: kicks the skull (dir x 200, -120)", kicked and absf(kick_v.x) > 150.0 and kick_v.y < -100.0, str(kick_v))
-	_check("a kicked skull hurts (mode 1)", y.skull.harmful and y.skull.hit_rects().size() == 1)
+	th.check("player near: kicks the skull (dir x 200, -120)", kicked and absf(kick_v.x) > 150.0 and kick_v.y < -100.0, str(kick_v))
+	th.check("a kicked skull hurts (mode 1)", y.skull.harmful and y.skull.hit_rects().size() == 1)
 	# state 4 (vt+0x6c 0x82355e58): SE 0xaa + dust + mode 2 launch (dir x 250, -170), the common attack (4 of 5)
 	var hard := false
 	var hard_v := Vector2.ZERO
@@ -61,7 +57,7 @@ func _init() -> void:
 			hard_v = y.skull.vel
 			hard_mode = y.skull.mode
 		if hard: break
-	_check("state 4 hard kick (dir x 250, -170, mode 2)", hard and absf(hard_v.x) > 200.0 and hard_v.y < -150.0 and hard_mode == 2, str(hard_v) + " mode " + str(hard_mode))
+	th.check("state 4 hard kick (dir x 250, -170, mode 2)", hard and absf(hard_v.x) > 200.0 and hard_v.y < -150.0 and hard_mode == 2, str(hard_v) + " mode " + str(hard_mode))
 	# skull broken by player hits -> headless state 6 for good: 3 more hops after the first, then a blind walk at 70 px/s that turns at walls
 	var sk := y.skull
 	while not sk.dead:
@@ -83,11 +79,10 @@ func _init() -> void:
 				elif signf(y.vel.x) != signf(walk_v):
 					turned = true
 					break
-	_check("skull gone -> headless state 6, 3 extra hops", y.state == EnemyYorick.S_HEADLESS and max_hops == EnemyYorick.HOPS, str(max_hops))
-	_check("blind walk at 70 px/s, turns at a wall", absf(walk_v) == 70.0 and turned, "%s %s" % [walk_v, turned])
+	th.check("skull gone -> headless state 6, 3 extra hops", y.state == EnemyYorick.S_HEADLESS and max_hops == EnemyYorick.HOPS, str(max_hops))
+	th.check("blind walk at 70 px/s, turns at a wall", absf(walk_v) == 70.0 and turned, "%s %s" % [walk_v, turned])
 	y.receive_hit(9999.0)
-	_check("death", y.state == EnemyYorick.S_DEAD)
+	th.check("death", y.state == EnemyYorick.S_DEAD)
 	for i in 150: await physics_frame
-	_check("faded out", y.removed)
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("faded out", y.removed)
+	th.finish()

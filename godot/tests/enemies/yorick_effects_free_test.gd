@@ -1,10 +1,6 @@
 # Headless test: skull break puff and death leave nothing behind (docs/enemies/succ.md steps 7, 8, 11).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	SePlayer.enabled = false
@@ -26,17 +22,16 @@ func _init() -> void:
 	sk.destroy()
 	await physics_frame
 	var n_fx := root.get_children().filter(func(c): return c is FxBurst or c is FxBlob).size()
-	_check("break puff emitter started", n_fx > 0, str(n_fx))
+	th.check("break puff emitter started", n_fx > 0, str(n_fx))
 	for i in 60:
 		await physics_frame
 		y.position.y = 300.0
-	_check("puff freed itself", root.get_children().filter(func(c): return c is FxBurst or c is FxBlob).size() == 0)
-	_check("headless after the break", y.state == EnemyYorick.S_HEADLESS)
+	th.check("puff freed itself", root.get_children().filter(func(c): return c is FxBurst or c is FxBlob).size() == 0)
+	th.check("headless after the break", y.state == EnemyYorick.S_HEADLESS)
 	y.kill()
 	for i in 400:
 		await physics_frame
 	var left := root.get_children().filter(func(c): return c != target and c != y)
-	_check("nothing left 5 s after death", left.size() == 0, str(left.map(func(c): return c.get_class())))
-	_check("body removed", y.removed or y.is_queued_for_deletion() or not y.visible)
-	print("FAILS ", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("nothing left 5 s after death", left.size() == 0, str(left.map(func(c): return c.get_class())))
+	th.check("body removed", y.removed or y.is_queued_for_deletion() or not y.visible)
+	th.finish()

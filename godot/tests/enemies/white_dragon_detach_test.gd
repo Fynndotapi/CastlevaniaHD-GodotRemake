@@ -1,7 +1,7 @@
 # Headless: godot --headless --path godot --script res://tests/enemies/white_dragon_detach_test.gd
 # Regression (V 2026-11-02): after an attack the head must stay at the neck's tip (distance head <-> node 17 stays chain-like).
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
 func _run(facing: int) -> float:
 	var target := Node2D.new()
@@ -33,8 +33,5 @@ func _init() -> void:
 	SePlayer.enabled = false
 	for fc in [1, -1]:
 		var w: float = await _run(fc)
-		if w > 40.0:
-			fails += 1
-			print("FAIL head detached from the neck, gap ", w, " facing ", fc)
-	print("PASS" if fails == 0 else "FAILS ", fails)
-	quit(fails)
+		th.check("head stays on the neck, facing %d" % fc, w <= 40.0, "gap %s" % w)
+	th.finish()

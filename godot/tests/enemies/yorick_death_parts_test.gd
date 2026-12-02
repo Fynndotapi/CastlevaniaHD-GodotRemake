@@ -1,11 +1,7 @@
 # Yorick death parts (docs/enemies/succ.md "Death parts"): five parts of OPD frame 20, flung by OnDeath, gravity = fall time x 9.8 per update,
 # bounce V x (+-0.3, -0.3) on the floor, alpha -2 per update, enemy removed at 0, nothing left behind.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _init() -> void:
 	SePlayer.enabled = false
@@ -26,9 +22,9 @@ func _init() -> void:
 	y.receive_hit(200.0)
 	y.kill()
 	var d := y.death
-	_check("death parts made", d != null and d.pieces.size() == 5)
-	_check("body hidden", not y.spr.visible)
-	_check("parts start at the object point, thrown away from the player", d.p[0] == Vector2.ZERO and d.v[0].x > 0.0 and d.v[4].x > 0.0, str(d.v[0]))
+	th.check("death parts made", d != null and d.pieces.size() == 5)
+	th.check("body hidden", not y.spr.visible)
+	th.check("parts start at the object point, thrown away from the player", d.p[0] == Vector2.ZERO and d.v[0].x > 0.0 and d.v[4].x > 0.0, str(d.v[0]))
 	var vmax := 0.0
 	var bounced := false
 	var prev_vy: float = d.v[0].y
@@ -41,13 +37,12 @@ func _init() -> void:
 			if prev_vy > 5.0 and d.v[0].y < 0.0:
 				bounced = true
 			prev_vy = d.v[0].y
-	_check("parts moved and fell", vmax > 0.0 and d.ang[0] > 0.0, "angle " + str(d.ang[0]))
-	_check("a part bounced off the floor (vy x -0.3)", bounced)
+	th.check("parts moved and fell", vmax > 0.0 and d.ang[0] > 0.0, "angle " + str(d.ang[0]))
+	th.check("a part bounced off the floor (vy x -0.3)", bounced)
 	for i in 400:
 		await physics_frame
 		y.position.y = 300.0
 	var left := root.get_children().filter(func(c): return c != target and c != y)
-	_check("nothing left 5 s after death", left.size() == 0, str(left.map(func(c): return c.get_class())))
-	_check("enemy removed after the fade", y.removed or not y.visible)
-	print("FAILS ", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("nothing left 5 s after death", left.size() == 0, str(left.map(func(c): return c.get_class())))
+	th.check("enemy removed after the fade", y.removed or not y.visible)
+	th.finish()
