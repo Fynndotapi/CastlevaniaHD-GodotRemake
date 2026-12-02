@@ -237,7 +237,8 @@ func _in_scope(body: Rect2, region_pt: Vector2) -> bool:   # = stage.hit.scope_s
 # Re-hit gate (CONFIRMED 2026-10-25): 0x8244bb88 also returns while the rumble list (host +0xb34) holds an active entry with key
 # 0x80000000 or 0x40000000. The resolver's rumble call 0x8224aea0(clamp(DAT_82102fdc = 1.0, 0.25, 2.0), flags 0x10007 -> bit 1 -> key
 # 0x80000000) arms it for 1.0 s; the timer only runs while +0x9a0 is clear. So standing on spikes: hit, flinch 0.2 s, then 1.0 s free
-# (the player can act), then hit again = one hit per 1.2 s (the hurt type is the normal one: flinch 0x1a on the ground, hop in the air).
+# (the player can act), then hit again = one hit per 1.2 s (hurt type: sub-type 0 flags 0x830007 carry 0x20000 = strong -> knockback 5/6 on the ground, 9/10 in the air;
+# sub-type 1 flags 0x10007 = normal 1/2 flinch / 7/8 hop; resolver 0x8244c6f8, CONFIRMED 2026-12-02).
 const SPIKE_REHIT := 1.0
 const SPIKE_POWER := 10.0
 const SPIKE_FLAGS := 0x10007
@@ -276,19 +277,31 @@ func spike_check() -> bool:
 		return true
 	return false
 
-# Host resolver 0x8244c6f8: base type 1/2 from attacker side vs facing (odd = pushed away from facing); Soma on the ground keeps
-# 1/2 (flinch), in motion mode 1 (crouch, slide, hard landing) 3/4 (state 0x1b), in the air 7/8 (hop); "strong" (4th hit within 1.6 s,
-# host +0x9a4 >= 3) gives 5/6 on the ground (any mode), 9/10 in the air.
-func resolve_hit_type(src_x: float, strong := false, contact := false) -> int:
+# Host resolver 0x8244c6f8 (CONFIRMED, re-read 2026-12-02): base type 1/2 from attacker side vs facing (odd = pushed away from facing).
+# Strong flag S, in the exe's order: (1) the attack flags carry 0x20000 without bit 31 (spike sub-type 0 0x830007, rotate needle / guillotine
+# 0x30081 / 0x300a1, enemy shots with a negative knock; `strong` = the same input for callers that pass it as data, e.g. V-observed knock_strong)
+# -> S; (2) motion mode 1 (crouch, slide, hard landing): S only with room to stand (0x82455910); (3) Hercules Ring (stat 0x13 != 0) clears S;
+# (4) Feather Gear (stat 0x1b != 0) sets S; (5) 4th hit inside 1.6 s (host +0x9a4 >= 3) sets S. Then ground 1/2, mode 1 3/4, strong 5/6
+# (hop 0x1c) on the ground, air 7/8, strong air 9/10.
+func resolve_hit_type(src_x: float, strong := false, contact := false, flags := 0) -> int:
 	var in_front := (src_x - player.position.x) * player.facing > 0.0
 	var t := 1 if in_front else 2
+	var low: bool = player.on_ground and player.has_method("low_posture") and player.low_posture()
+	if (flags & 0x20000) != 0 and (flags & 0x80000000) == 0:
+		strong = true
+	if strong and low and player.has_method("stone_room") and not player.stone_room():
+		strong = false
+	if player.equip_stat.get(0x13, 0) != 0:   # Hercules Ring
+		strong = false
+	if player.equip_stat.get(0x1b, 0) != 0:   # Feather Gear
+		strong = true
 	if hit_count >= 3 and not contact:   # V-OBSERVED: enemy contact never knocks Soma back (no 4th-hit strong type)
 		strong = true
 	if not player.on_ground:
 		return t + (8 if strong else 6)
 	if strong:
 		return t + 4
-	return t + 2 if player.has_method("low_posture") and player.low_posture() else t   # motion mode 1 (crouch, slide, hard landing): 3 / 4
+	return t + 2 if low else t   # motion mode 1: 3 / 4
 
 # Direct damage 0x82452010(player, dmg, kind) (Succubus kiss): HP loss with the hit effect, no flinch, no invincibility test; Ancient Armor
 # (t 0x1d > 0) replaces it with max HP x stat %. Returns true when it killed. Look of the number / spark as take_hit (INFERRED).
@@ -333,8 +346,8 @@ func take_hit(d: float, src_x := 0.0, strong := false, flags := 0x40000009, cont
 	if player.equip_stat.get(0x22, 0) > 0:
 		fury_t = FURY_TIME
 	d = floorf(maxf(d, 1.0))   # HP -= (int)damage (0x8244bf10)
-	# Feather Gear (any v != 0, t 0x1b) sets the strong-hit flag S (0x8244c6f8, COMBAT.md "Hit type resolution")
-	hit_type = resolve_hit_type(src_x, strong or player.equip_stat.has(0x1b), contact)
+	# strong flag S from the flags, room to stand, Hercules Ring, Feather Gear and the 4th-hit counter (0x8244c6f8, COMBAT.md "Hit type resolution")
+	hit_type = resolve_hit_type(src_x, strong, contact, flags)
 	# 0x8244c88c: count < 3 -> (start window at 0 on the first) count += 1; count >= 3 -> strong, count stays 3 until the window ends.
 	# Exe reading (hit manager 0x823c5098 re-tests every overlap each frame) found no cooldown, but V-OBSERVED in Xenia: after a
 	# contact hit ~1-2 s pass before the next damage. Source not found (bounded search); POST_INV 1.5 s INFERRED.
