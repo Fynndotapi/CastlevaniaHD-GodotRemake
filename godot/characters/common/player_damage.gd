@@ -273,7 +273,7 @@ func spike_check() -> bool:
 	if take_hit(d, player.position.x - player.facing * 8.0, false, fl, false):
 		spike_cd = SPIKE_REHIT
 		if sub0:
-			SePlayer.play(SE_SPIKE, player.position)
+			player.se(SE_SPIKE)
 		return true
 	return false
 
@@ -317,7 +317,7 @@ func drain(d: float) -> bool:
 	if player.hp <= 0.0:
 		player.held_by = null
 		player.die(0)
-		SePlayer.voice(SePlayer.death_cue(player), player.position)
+		SePlayer.voice(SePlayer.death_cue(player), player.position, player)
 		hurt.emit(d)
 		died.emit()
 		return true
@@ -364,12 +364,12 @@ func take_hit(d: float, src_x := 0.0, strong := false, flags := 0x40000009, cont
 	if contact:
 		post_inv = POST_INV
 	# 0x8244bf10 -> hit effect 0x82228d38(pos, attack flags, 0, 0): same element spark + SE_HIT_* as on enemies (ENEMY_AI.md)
-	SePlayer.play_cue(SePlayer.hit_cue(flags), player.body_rect().get_center())
+	player.se_cue(SePlayer.hit_cue(flags), player.body_rect().get_center())
 	HitSpark.spawn(player.get_parent(), player.body_rect().get_center(), flags)   # position INFERRED (body centre)
 	DamageNumber.spawn_player(player, int(d), DamageNumber.ROW_PLAYER)   # red (V-OBSERVED); position INFERRED
 	if player.hp <= 0.0:   # 0x830ab1b0 tests P+0x134 (dead) before the hit type: state 0x1f, no flinch / knockback / hurt voice
 		player.die(hit_type)
-		SePlayer.voice(SePlayer.death_cue(player), player.position)   # 0x1f Enter: voice variant 0xb / 0xc (random bit) -> VX_SOM_OUT1/2 (cue map INFERRED)
+		SePlayer.voice(SePlayer.death_cue(player), player.position, player)   # 0x1f Enter: voice variant 0xb / 0xc (random bit) -> VX_SOM_OUT1/2 (cue map INFERRED)
 		hurt.emit(d)
 		died.emit()
 		return true

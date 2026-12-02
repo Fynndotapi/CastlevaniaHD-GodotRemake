@@ -18,7 +18,7 @@ const SEND_HZ := 30.0             # player and enemy state streams
 const SNAP_DIST := 96.0           # a jump this far is a respawn / teleport: no interpolation
 enum { HELLO = 1, START, PLAYER, ENEMIES, HIT, HIT_DONE, CHEST_REQ, CHEST, VIS,
 	WELCOME, REFUSE, ROSTER, SETTINGS, CHAR, READY, REQUEST, LEAVE, DISBAND, KICKED, NOTICE,   # the second row = lobby messages (events, reliable)
-	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
+	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
 const CLOCK_HZ := 2.0
 enum State { WAITING, FINALIZED, STARTED }     # WAITING: joins allowed; FINALIZED: closed (host may reopen); STARTED: in the stage
 # roster entry = [peer id, character id, name, colour, ready, requested chapter, requested hard, ping ms, unlocked-chapter mask]
@@ -140,6 +140,10 @@ func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_c
 	session.other_scores.clear()
 	_interp.clear()
 	vis.setup(objs.get_parent() as Node2D, players, local_slot)   # the level: attack objects are added under it
+	if local_slot >= 0 and local_slot < players.size():
+		var own: Player = players[local_slot]
+		if not own.sound_made.is_connected(_sound_send):
+			own.sound_made.connect(_sound_send)
 	for i in players.size():
 		if i == local_slot:
 			continue
@@ -195,6 +199,24 @@ func _water_msg(from: int, m: Array) -> void:
 		SePlayer.play(CoopDeath.WATER_SE, u.position)
 	if target == local_slot:
 		session.coop_death.apply_water(target)
+
+# ---- Player sounds (M5/34, INFERRED: the exe's online sound rule is unread): the owner's console plays its cues itself (Player.se / SePlayer.voice) and sends
+# SOUND [slot, cue name] (reliable, event rate only; a client's goes through the host, which relays it); every other console plays the cue at that player's
+# copy through SePlayer (same distance / camera curve). The owner never plays a received cue, so nothing is heard twice. Per-attack shot cues are not covered.
+func _sound_send(cue: String) -> void:
+	if net != null and local_slot >= 0:
+		net.send(0 if is_host() else 1, [SOUND, local_slot, cue])
+
+func _sound_msg(from: int, m: Array) -> void:
+	if is_host():
+		for r in roster:
+			if int(r[R_PEER]) != 1 and int(r[R_PEER]) != from:
+				net.send(int(r[R_PEER]), m)
+	var slot := int(m[1])
+	if slot == local_slot or slot < 0 or slot >= players.size():
+		return
+	var cp: Player = players[slot]
+	SePlayer.play_cue(str(m[2]), cp.position)
 
 # ---- Survival PvP (stage/pvp_target.gd, stage/pvp.gd; SURVIVAL.md "Player vs player damage"). The attacker's console finds its attack on a remote copy and sends
 # PVP_HIT [attacker slot, victim slot, power, flags, attacker x] (a client's goes through the host); the victim's console judges it (Pvp.victim_hit) and answers with
@@ -668,6 +690,8 @@ func _on_packet(from: int, m: Array) -> void:
 				objs.spawn_net_shot(int(m[1]), str(m[2]), m[4])
 		WATER:
 			_water_msg(from, m)
+		SOUND:
+			_sound_msg(from, m)
 		PVP_HIT:
 			_pvp_hit_msg(m)
 		PVP_REPORT:

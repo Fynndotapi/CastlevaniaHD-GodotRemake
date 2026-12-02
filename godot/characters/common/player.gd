@@ -1,6 +1,7 @@
 # Soma (and any character through `def`, roadmap M2/05): walk / jump / crouch with pixel-exact collision against StageHit.
 # Units: px and px/s, dt = 1/60. Movement values from dllSoma.dll, see docs/PLAYER_PHYSICS.md.
 class_name Player extends Node2D
+signal sound_made(cue: String)   # a sound this player's console made (NetSession relays it so the other consoles' copies play it, M5/34)
 const DT := 1.0 / 60.0   # nominal physics step
 const DT_MAX := 2.0 / 59.94   # exe main loop 0x82222c08 clamps the measured frame time to this (roadmap M1/08)
 const WALK := 90.0       # px/s
@@ -447,8 +448,18 @@ func _air(s: Air) -> void:   # ChangeState for the jump family
 	if s == Air.RISE or s == Air.DOUBLE:
 		gravity = GRAVITY
 
+## Player sound: plays it at the player (or `pos`) and announces the cue for the net relay.
+func se(id: int, pos: Variant = null) -> void:
+	se_cue(SePlayer.cue(id), pos)
+
+func se_cue(cue_name: String, pos: Variant = null) -> void:
+	if cue_name == "":
+		return
+	SePlayer.play_cue(cue_name, position if pos == null else pos)
+	sound_made.emit(cue_name)
+
 func _land(vy: float) -> void:   # touch-down: state 0xf Update 0x830ad220 picks the landing state, FUN_830aba10
-	SePlayer.play(0xe, position)   # SE_PL_LANDING: INFERRED (the DLL only queues landing effect type 1, 0x830ad068; host consumer not found)
+	se(0xe)   # SE_PL_LANDING: INFERRED (the DLL only queues landing effect type 1, 0x830ad068; host consumer not found)
 	var st := 0x11
 	if knock:   # 0x1c landing 0x830a8cc8: vx kept, 0x13 (0x12 if vt+0xa8: not built)
 		st = 0x13
@@ -1001,7 +1012,7 @@ func _physics_process(delta: float) -> void:
 		if _casting():
 			soul.cancel()     # same for the stand soul cast (0x830aac88 -> 0x830aba90)
 		dash_t = 0.0
-		SePlayer.play(3, position)   # Function_830AC938 pushes sound id 3 SE_PL_B_DASH (CONFIRMED)
+		se(3)   # Function_830AC938 pushes sound id 3 SE_PL_B_DASH (CONFIRMED)
 		_dust_start(6)   # and effect event 0xc param 0 -> dust kind 2 (state 6)
 		dash_vx = -DASH_SPEED * WALK * _boost(0x24) * facing   # Moonwalkers (t 0x24) x(1 + 0.01 x P.190)
 	dash_held = want_dash
@@ -1064,7 +1075,7 @@ func _physics_process(delta: float) -> void:
 		else:   # state 0xa slide, facing direction
 			slide_t = 0.0
 			_dust_start(0xa)   # Function_830ACD18: effect event 0xc param 0 -> dust kind 1 (state 0xa)
-			SePlayer.play(5 if def != null and def.slide_se2 else 4, position)   # Function_830ACD18 pushes 4 SE_PL_SLIDE1, 5 SE_PL_SLIDE2 when vt+0x248 is set (CharacterDef.slide_se2; CONFIRMED ids)
+			se(5 if def != null and def.slide_se2 else 4)   # Function_830ACD18 pushes 4 SE_PL_SLIDE1, 5 SE_PL_SLIDE2 when vt+0x248 is set (CharacterDef.slide_se2; CONFIRMED ids)
 			slide_vx = SLIDE_SPEED * WALK * _boost(2) * facing   # Slick Boots (t 2) x(1 + 0.01 x P.18c); decel stays on the base speed
 	if dir != 0 and not crouching:
 		if dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
@@ -1095,19 +1106,19 @@ func _physics_process(delta: float) -> void:
 		on_ground = false
 		land = 0
 		jump_walk = dir != 0 or air_ax != 0.0
-		SePlayer.play(0, position)   # SE_PL_JUMP1: INFERRED (the DLL jump Enter pushes no sound; host consumer not found)
+		se(0)   # SE_PL_JUMP1: INFERRED (the DLL jump Enter pushes no sound; host consumer not found)
 		_air(Air.RISE)
 	elif kick_enter:
 		vel.y = KICK_VY
 		gravity = 0.0
-		SePlayer.play(2, position)   # Function_830ADF90 (dive kick Enter) pushes 2 SE_PL_JUMP_KICK (CONFIRMED)
+		se(2)   # Function_830ADF90 (dive kick Enter) pushes 2 SE_PL_JUMP_KICK (CONFIRMED)
 		if def != null and def.dive_kick_voice > 0:   # the same Enter writes voice variant vt+0x47c (Julius 4 = VX_JUL_ATK4)
 			SePlayer.voice(def.dive_kick_voice, position, self)
 		_air(Air.KICK)
 	elif not on_ground and pressed and (not air_jump_used or water) and air != Air.KICK and not _air_swing():   # FUN_830ab930 -> state 0xc
 		vel.y = DJ_VY
 		air_jump_used = true
-		SePlayer.play(1, position)   # SE_PL_JUMP2: INFERRED (no DLL push)
+		se(1)   # SE_PL_JUMP2: INFERRED (no DLL push)
 		_air(Air.DOUBLE)
 	elif not on_ground:
 		air_t += dt

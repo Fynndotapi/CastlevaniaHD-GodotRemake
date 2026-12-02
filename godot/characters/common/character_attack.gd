@@ -341,7 +341,7 @@ func request(req_kind := 0) -> bool:
 		_fire_no_swing()   # Function_830A19F8: cast pushed, state exited at once, no body anim, no weapon sprite
 		return true
 	if PlayerSystems.plays_sound(overrides(), weapon_row):
-		SePlayer.play(weapon_se, player.position)   # weapon sound id rec+0x2e at the swing start; art hit-object spawns play it too (art_start, 0x82450fa8)
+		player.se(weapon_se)   # weapon sound id rec+0x2e at the swing start; art hit-object spawns play it too (art_start, 0x82450fa8)
 	_start()
 	return true
 
@@ -502,7 +502,7 @@ func art_start(hand: int, mode: int, snap: Dictionary, speed := 1.0, loop := fal
 	if hand != kind or sf == null:
 		_load_hand(hand)
 	if sf != null and PlayerSystems.plays_sound(overrides(), weapon_row):
-		SePlayer.play(weapon_se, player.position)   # rec+0x2e at every art hit-object spawn, modes 1 and 2 (0x82450fa8 has no mode test; SO-P8-5)
+		player.se(weapon_se)   # rec+0x2e at every art hit-object spawn, modes 1 and 2 (0x82450fa8 has no mode test; SO-P8-5)
 	art_mode = mode
 	art_snap = snap
 	art_speed = speed
