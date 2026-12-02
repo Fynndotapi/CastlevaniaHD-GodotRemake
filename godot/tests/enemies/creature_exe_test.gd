@@ -4,12 +4,7 @@
 # bolt is not breakable (no flag bit 3), the cannonball is (flag bit 8 = 0x100 -> hurt_rect / take_player_hit -> blast). Effects (step 7):
 # the chunk pieces and the impact burst (death) and the cannonball contact bursts free themselves.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok:
-		fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 const FLOOR := 300.0
 
@@ -32,18 +27,18 @@ func _init() -> void:
 	# Shots (rule 9): the bolt is not breakable, the cannonball is.
 	var bolt := EnemyCreatureBolt.make(Vector2.ZERO, -1, 10.0)
 	root.add_child(bolt)
-	_check("bolt: not breakable (no flag bit 3 = 8, no hurt_rect / take_player_hit / hp)", (bolt.flags & 8) == 0 and not bolt.has_method("hurt_rect") and not bolt.has_method("take_player_hit") and not ("hp" in bolt), "flags=%x" % bolt.flags)
+	th.check("bolt: not breakable (no flag bit 3 = 8, no hurt_rect / take_player_hit / hp)", (bolt.flags & 8) == 0 and not bolt.has_method("hurt_rect") and not bolt.has_method("take_player_hit") and not ("hp" in bolt), "flags=%x" % bolt.flags)
 	# a held (unlaunched) bolt ends too when the owner dies (driver +0x1d2 -> 0x824cf3e0, 0.2 s), it used to stay forever
 	await physics_frame
 	bolt.finish()
 	for i in 20:
 		await physics_frame
-	_check("held bolt: finish() ends it within 0.2 s (0x824cf3e0)", not is_instance_valid(bolt) or bolt.dead, "")
+	th.check("held bolt: finish() ends it within 0.2 s (0x824cf3e0)", not is_instance_valid(bolt) or bolt.dead, "")
 	if is_instance_valid(bolt):
 		bolt.free()
 	var ball := EnemyCreatureBall.launch(Vector2.ZERO, Vector2.RIGHT, 10.0)
 	root.add_child(ball)
-	_check("cannonball: breakable (flag bit 8 = 0x100, has hurt_rect + take_player_hit)", (ball.flags & 8) == 8 and ball.has_method("hurt_rect") and ball.has_method("take_player_hit"), "flags=%x" % ball.flags)
+	th.check("cannonball: breakable (flag bit 8 = 0x100, has hurt_rect + take_player_hit)", (ball.flags & 8) == 8 and ball.has_method("hurt_rect") and ball.has_method("take_player_hit"), "flags=%x" % ball.flags)
 	# a player attack detonates the ball -> it blasts (three bursts)
 	var p := Node2D.new()
 	p.position = Vector2.ZERO
@@ -51,7 +46,7 @@ func _init() -> void:
 	ball.position = Vector2(100, FLOOR - 10)
 	await physics_frame   # _ready builds the part
 	ball.take_player_hit(10.0, 0, p.position)
-	_check("cannonball: a player hit blasts it", ball.blasting)
+	th.check("cannonball: a player hit blasts it", ball.blasting)
 	# Boxes (step 5): a frame with two boxes (the arm) still uses box 0 for contact (the body, not box 1).
 	var m := _make(target, Vector2(400, FLOOR))
 	for i in 3:
@@ -60,25 +55,25 @@ func _init() -> void:
 	await physics_frame
 	var hurt: Array = m.hurt_boxes()
 	var cont: Array = m.contact_boxes()
-	_check("boxes: frame box 0 only for hurt and contact (no box-1 contact split)", hurt.size() == 1 and cont.size() == 1 and hurt[0] == cont[0], "hurt=%s cont=%s" % [hurt, cont])
+	th.check("boxes: frame box 0 only for hurt and contact (no box-1 contact split)", hurt.size() == 1 and cont.size() == 1 and hurt[0] == cont[0], "hurt=%s cont=%s" % [hurt, cont])
 	# Body point (part 0 vt+0x48 = frame pivot (73, 67)) = 44 px above the feet: the bolt is made at + (37 x facing, -34) from it, the grab
 	# query spans body point .. + (54 x facing, 45), the hold slam square is +-16 around it in [0.8, 1.1) s of the hold (ATK x 1.3).
 	m._make_bolt()
 	var hand: Vector2 = m.bolt.position
-	_check("bolt hand = body point (feet - 44) + (37 x facing, -34)", hand.is_equal_approx(m.position + Vector2(-37.0, -78.0)), str(hand - m.position))
+	th.check("bolt hand = body point (feet - 44) + (37 x facing, -34)", hand.is_equal_approx(m.position + Vector2(-37.0, -78.0)), str(hand - m.position))
 	m.bolt.finish()
 	var gr: Rect2 = m.grab_rect()
-	_check("grab query rect = body point .. + (54 x facing, 45)", gr.is_equal_approx(Rect2(m.position + Vector2(-54.0, -44.0), Vector2(54.0, 45.0))), str(gr))
+	th.check("grab query rect = body point .. + (54 x facing, 45)", gr.is_equal_approx(Rect2(m.position + Vector2(-54.0, -44.0), Vector2(54.0, 45.0))), str(gr))
 	m._go(EnemyCreature.S_HOLD)
 	m.t = 0.5
-	_check("no slam square before 0.8 s of the hold", m.slam_rect().size == Vector2.ZERO)
+	th.check("no slam square before 0.8 s of the hold", m.slam_rect().size == Vector2.ZERO)
 	m.t = 0.9
 	var sr: Rect2 = m.slam_rect()
 	var body := Rect2(m.position + Vector2(-10.0, -60.0), Vector2(20.0, 20.0))
 	var cd: float = m.contact_damage(body, 0.0, 0.0, 1000.0)
-	_check("slam square +-16 around the body point at 0.9 s, power ATK x 1.3", sr.is_equal_approx(Rect2(m.position + Vector2(-16.0, -60.0), Vector2(32.0, 32.0))) and cd > 0.0, "%s cd=%.1f atk=%.1f" % [sr, cd, m.atk])
+	th.check("slam square +-16 around the body point at 0.9 s, power ATK x 1.3", sr.is_equal_approx(Rect2(m.position + Vector2(-16.0, -60.0), Vector2(32.0, 32.0))) and cd > 0.0, "%s cd=%.1f atk=%.1f" % [sr, cd, m.atk])
 	m.t = 1.1
-	_check("no slam square from 1.1 s", m.slam_rect().size == Vector2.ZERO)
+	th.check("no slam square from 1.1 s", m.slam_rect().size == Vector2.ZERO)
 	m._go(EnemyCreature.S_IDLE)
 	# Death effects: chunk pieces (P_FRANK anim 0xb) + impact burst (sparks + smoke); every effect frees itself.
 	m.kill()
@@ -96,13 +91,13 @@ func _init() -> void:
 			spin0 = m.pieces[0][2]
 		if m.removed and m.fx_n >= 1:
 			break
-	_check("death: chunk pieces + impact burst spawn", fx_seen and m.fx_n >= 1, "fx_n=%d removed=%s" % [m.fx_n, str(m.removed)])
+	th.check("death: chunk pieces + impact burst spawn", fx_seen and m.fx_n >= 1, "fx_n=%d removed=%s" % [m.fx_n, str(m.removed)])
 	# Death pieces (0x8231a520, table 0x82903a08): 14 parts of frame 95; part 0 = spin -90 deg/s, angle 80 deg, 130 px/s (facing -1:
 	# vx = cos 80 x 130 x -1, vy = -sin 80 x 130 (+ one frame of gravity 250), Godot spin = +90 deg x -1).
 	var want_v := Vector2(cos(deg_to_rad(80.0)) * 130.0 * -1.0, -sin(deg_to_rad(80.0)) * 130.0)
-	_check("death pieces: 14 parts from the exe table, part 0 velocity / spin", n_pieces == 14 and absf(v0.x - want_v.x) < 0.5 and absf(v0.y - want_v.y) < 6.0 and absf(spin0 - deg_to_rad(-90.0)) < 0.01, "n=%d v0=%s want=%s spin=%.3f" % [n_pieces, v0, want_v, spin0])
+	th.check("death pieces: 14 parts from the exe table, part 0 velocity / spin", n_pieces == 14 and absf(v0.x - want_v.x) < 0.5 and absf(v0.y - want_v.y) < 6.0 and absf(spin0 - deg_to_rad(-90.0)) < 0.01, "n=%d v0=%s want=%s spin=%.3f" % [n_pieces, v0, want_v, spin0])
 	# vt+0xa4: the head piece (13) bounces once (SE 0x68), its 2nd contact (SE 0x36) removes the enemy; other pieces burst on contact (SE 0x36).
-	_check("death pieces: head bounce SE 0x68, piece bursts SE 0x36, removed on the head's 2nd contact", m.removed and m.head_hits == 2 and m.sounds.has(0x68) and m.sounds.count(0x36) >= 2 and m.pieces.is_empty(), "removed=%s head_hits=%d sounds=%s" % [str(m.removed), m.head_hits, m.sounds])
+	th.check("death pieces: head bounce SE 0x68, piece bursts SE 0x36, removed on the head's 2nd contact", m.removed and m.head_hits == 2 and m.sounds.has(0x68) and m.sounds.count(0x36) >= 2 and m.pieces.is_empty(), "removed=%s head_hits=%d sounds=%s" % [str(m.removed), m.head_hits, m.sounds])
 	# 5 s after the body is gone: every effect freed itself (flame 0.05 s, bursts, smoke 0.2 s).
 	var left := 0
 	for i in 360:
@@ -110,11 +105,10 @@ func _init() -> void:
 		left = root.get_children().filter(func(c): return c is FxSprite or c is FxBurst or c is CreatureChunk).size()
 		if left == 0:
 			break
-	_check("effects free themselves when the owner is removed", left == 0, "left=%d" % left)
+	th.check("effects free themselves when the owner is removed", left == 0, "left=%d" % left)
 	for c in root.get_children():
 		if c != target:
 			c.queue_free()
 	await physics_frame
 	await physics_frame
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.finish()

@@ -3,11 +3,7 @@
 # 0x82240cb0), and a Spittle Bone set in the air attaches to the floor instead of switching surface every frame; the bones follow the 1:2 stair
 # slopes (0x81 / 0xa1 / 0x85 / 0xa5, solid since 2026-10-31) in state 5 instead of walking through them.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _gap(hit: StageHit, x: int, y: int) -> int:   # px from y down to the first ground cell of the column
 	for d in 400:
@@ -66,13 +62,12 @@ func _init() -> void:
 				if flip: flips += 1
 				if flip and prev_flip: consecutive += 1
 				prev_flip = flip
-			_check("bone at %s: no state flip on consecutive frames over 600 frames" % e.spawn_pos, consecutive == 0 and flips < 60, "flips=%d consecutive=%d" % [flips, consecutive])
-			_check("bone at %s: never more than 1 px inside the terrain (exe probes, 1:2 stair slopes solid)" % e.spawn_pos, buried == 0, "buried=%d" % buried)
+			th.check("bone at %s: no state flip on consecutive frames over 600 frames" % e.spawn_pos, consecutive == 0 and flips < 60, "flips=%d consecutive=%d" % [flips, consecutive])
+			th.check("bone at %s: never more than 1 px inside the terrain (exe probes, 1:2 stair slopes solid)" % e.spawn_pos, buried == 0, "buried=%d" % buried)
 		else:
 			var g := _gap(hit, int(e.position.x), int(bottom))
-			_check("%s at %s lands on the floor" % [key, e.position], g == 0, "gap=%d" % g)
-	_check("a bone crawls the 1:2 marble stairs in the slope state 5 (0x822fba48)", slope_seen)
+			th.check("%s at %s lands on the floor" % [key, e.position], g == 0, "gap=%d" % g)
+	th.check("a bone crawls the 1:2 marble stairs in the slope state 5 (0x822fba48)", slope_seen)
 	for k in ["plant", "yorick", "succubus", "bone", "une"]:
-		_check(k + " spawns in 00_01", seen.get(k, 0) > 0)
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+		th.check(k + " spawns in 00_01", seen.get(k, 0) > 0)
+	th.finish()

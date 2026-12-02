@@ -4,11 +4,7 @@
 # does not carry him over either (the Think start resets vx = dir.x x +0xf400 = 0 before the decay). V reported (Xenia 2026-10-26) that he jumps down off ledges:
 # roadmap M1/18 "Questions for V". Grid: floor (type 3) at row 10 for columns 0..9, a lower floor at row 16.
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _grid() -> StageHit:
 	var h := StageHit.new()
@@ -50,14 +46,14 @@ func _init() -> void:
 		await physics_frame
 		max_x = maxf(max_x, k.position.x)
 		if k.dir.x < 0.0: turned = true
-	_check("patrol turns at the ledge edge (never steps off)", turned and k.position.y == 160.0 and max_x < 160.0 - 2.0 + 1.0, "max x %.1f y %.1f" % [max_x, k.position.y])
+	th.check("patrol turns at the ledge edge (never steps off)", turned and k.position.y == 160.0 and max_x < 160.0 - 2.0 + 1.0, "max x %.1f y %.1f" % [max_x, k.position.y])
 	k.queue_free()
 	var k2 := _knight(hit, 140.0, 1, target, 16)
 	await physics_frame
 	k2.dir = Vector2(1, 0)
-	_check("edge probe (mode 3, +0xf3e9 = 1) sees the lip 2 px ahead", not k2.can_go() == (k2.position.x + 2.0 >= 160.0), "x %.1f" % k2.position.x)
+	th.check("edge probe (mode 3, +0xf3e9 = 1) sees the lip 2 px ahead", not k2.can_go() == (k2.position.x + 2.0 >= 160.0), "x %.1f" % k2.position.x)
 	k2.position.x = 158.5
-	_check("can_go false at the lip", not k2.can_go())
+	th.check("can_go false at the lip", not k2.can_go())
 	# charge toward the lip: sub 2 dashes, the probe fails -> sub 3, which stops dead at the edge
 	k2.position.x = 140.0
 	k2.dir = Vector2(1, 0)
@@ -70,6 +66,5 @@ func _init() -> void:
 	for i in 30:
 		await physics_frame
 		if k2.sub == 3: stopped_sub3 = true
-	_check("the charge stops at the lip (sub 3), never leaves the ledge", stopped_sub3 and k2.position.y == 160.0 and k2.position.x < 164.0, "pos %s" % k2.position)
-	print("axe_knight_ledge_test: ", "OK" if fails == 0 else "FAILED %d" % fails)
-	quit(1 if fails else 0)
+	th.check("the charge stops at the lip (sub 3), never leaves the ledge", stopped_sub3 and k2.position.y == 160.0 and k2.position.x < 164.0, "pos %s" % k2.position)
+	th.finish()

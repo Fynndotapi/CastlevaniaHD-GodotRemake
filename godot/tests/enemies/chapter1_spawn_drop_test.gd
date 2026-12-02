@@ -4,11 +4,7 @@
 # - every other implemented class with such an Init (ya_skl, fm68, cyupa, frank, matan0, minoHD, pros, grasha) already ends on the ground at every real
 #   spawn of all stages (own drop in the class or set.dat y on the floor; water mermen excepted: they spawn in the water, Init 0x822df398 water branch).
 extends SceneTree
-var fails := 0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
+var th := TestHarness.new(self)
 
 func _gap(hit: StageHit, x: int, y: int) -> int:   # px from y down to the first ground cell of the column
 	for d in 400:
@@ -62,23 +58,22 @@ func _init() -> void:
 			counts[nm] = counts.get(nm, 0) + 1
 			if g == -1 and sid == "00_02" and e.position.x > 2700.0 and e.position.x < 3000.0:
 				continue   # the minotaur and skeleton above the 00_02 cellController room: the floor there is a dynamic cell (not in the hit grid)
-			_check("%s %s at %s stands on the ground" % [sid, nm, e.position], g == 0, "gap=%d" % g)
-		_check("%s: every set.dat eye spawned" % sid, eyes.size() == raw_eyes.size(), "%d/%d" % [eyes.size(), raw_eyes.size()])
+			th.check("%s %s at %s stands on the ground" % [sid, nm, e.position], g == 0, "gap=%d" % g)
+		th.check("%s: every set.dat eye spawned" % sid, eyes.size() == raw_eyes.size(), "%d/%d" % [eyes.size(), raw_eyes.size()])
 		for i in mini(eyes.size(), raw_eyes.size()):
 			var raw = raw_eyes[i]
 			var e = eyes[i]
 			var y0 := float(raw.y)
 			if int(raw.param) == 2:
-				_check("%s eye param 2 at (%d, %d) keeps the set.dat point (no probes, no drop)" % [sid, raw.x, raw.y], e.position.y == y0)
+				th.check("%s eye param 2 at (%d, %d) keeps the set.dat point (no probes, no drop)" % [sid, raw.x, raw.y], e.position.y == y0)
 			else:
 				var rhit := hit.ray_cast(Vector2(raw.x, y0), Vector2(raw.x, y0 + 100.0), 3)
 				if rhit == Vector2.INF:
-					_check("%s eye param %d at (%d, %d): floor beyond 100 px -> y += 100 - 7" % [sid, raw.param, raw.x, raw.y], absf(e.position.y - (y0 + 93.0)) < 0.01, "y=%f" % e.position.y)
+					th.check("%s eye param %d at (%d, %d): floor beyond 100 px -> y += 100 - 7" % [sid, raw.param, raw.x, raw.y], absf(e.position.y - (y0 + 93.0)) < 0.01, "y=%f" % e.position.y)
 				else:
-					_check("%s eye param %d at (%d, %d): box bottom (y + 7) on the floor" % [sid, raw.param, raw.x, raw.y], _gap(hit, int(e.position.x), int(e.position.y + 7.0)) == 0 and e.position.y >= y0 - 7.0, "y=%f gap=%d" % [e.position.y, _gap(hit, int(e.position.x), int(e.position.y + 7.0))])
+					th.check("%s eye param %d at (%d, %d): box bottom (y + 7) on the floor" % [sid, raw.param, raw.x, raw.y], _gap(hit, int(e.position.x), int(e.position.y + 7.0)) == 0 and e.position.y >= y0 - 7.0, "y=%f gap=%d" % [e.position.y, _gap(hit, int(e.position.x), int(e.position.y + 7.0))])
 		so.queue_free()
 		p.queue_free()
 	for k in ["ya_skl", "cyupa", "frank", "matan0", "minoHD", "pros", "grasha", "fm68"]:
-		_check(k + " spawns somewhere", counts.get(k, 0) > 0)
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+		th.check(k + " spawns somewhere", counts.get(k, 0) > 0)
+	th.finish()

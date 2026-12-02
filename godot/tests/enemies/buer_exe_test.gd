@@ -2,14 +2,10 @@
 # Exe values of Buer ("buer"): roll 30 px/s, trigger (player ahead < 128), accelerate to 120, fast 3 s, brake to 30, wall reversal + sparks, flames, hit halves
 # speed / spin, death roll + flames out one by one + fade, and the effects freeing themselves when the owner is removed.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const FLOOR := 400.0
 const FEET := 22.0
 const DT := 1.0 / 60.0
-
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 var wall_x := 1e9
 func _solid(p: Vector2) -> bool:
@@ -49,47 +45,47 @@ func _init() -> void:
 
 	var m := _make(p, 1000, 1)
 	await _frames(2)
-	_check("flag 1: rolls right (dir +1), state 0 waits 1..4 s", m.dir == 1.0 and m.state == EnemyBuer.S_WAIT and m.wait > 0.0 and m.wait <= 4.0, str(m.dir, " ", m.state, " ", m.wait))
-	_check("hp 23 from EnemyParam", is_equal_approx(m.max_hp, m.max_hp) and m.stats.record.o06 == 23, str(m.stats.record.o06))
-	_check("one 36 x 36 box = hurt + contact", m.hurt_boxes().size() == 1 and m.contact_boxes().size() == 1 and m.hurt_boxes()[0].size == Vector2(36, 36) and is_equal_approx(m.hurt_boxes()[0].get_center().y, m.position.y), str(m.hurt_boxes()))
+	th.check("flag 1: rolls right (dir +1), state 0 waits 1..4 s", m.dir == 1.0 and m.state == EnemyBuer.S_WAIT and m.wait > 0.0 and m.wait <= 4.0, str(m.dir, " ", m.state, " ", m.wait))
+	th.check("hp 23 from EnemyParam", is_equal_approx(m.max_hp, m.max_hp) and m.stats.record.o06 == 23, str(m.stats.record.o06))
+	th.check("one 36 x 36 box = hurt + contact", m.hurt_boxes().size() == 1 and m.contact_boxes().size() == 1 and m.hurt_boxes()[0].size == Vector2(36, 36) and is_equal_approx(m.hurt_boxes()[0].get_center().y, m.position.y), str(m.hurt_boxes()))
 	var fr: Array = m.sf.get_meta("frames")
 	var nb := 0
 	for i in range(1, fr.size()):
 		nb += fr[i].boxes.size()
-	_check("rule 9: no other frame has a box (flames, sparks, death part cannot be hit): nothing breakable", nb == 0, str(nb))
-	_check("centre 22 above the floor (first-frame drop probe)", is_equal_approx(m.position.y + FEET, FLOOR), str(m.position))
+	th.check("rule 9: no other frame has a box (flames, sparks, death part cannot be hit): nothing breakable", nb == 0, str(nb))
+	th.check("centre 22 above the floor (first-frame drop probe)", is_equal_approx(m.position.y + FEET, FLOOR), str(m.position))
 	var l := _make(p, 1400, -1)
 	await _frames(2)
-	_check("flag 0: dir -1", l.dir == -1.0)
+	th.check("flag 0: dir -1", l.dir == -1.0)
 	l.queue_free()
 	var go := await _until(func(): return m.state == EnemyBuer.S_ROLL, 300)
-	_check("after the wait: state 1, vel.x 30, speed 30", go and is_equal_approx(m.vel.x, 30.0) and m.speed == 30.0 and m.roll_on, str(m.vel))
+	th.check("after the wait: state 1, vel.x 30, speed 30", go and is_equal_approx(m.vel.x, 30.0) and m.speed == 30.0 and m.roll_on, str(m.vel))
 	var a0 := m.angle
 	await _frames(30)
-	_check("spin -2 rad/s x dir: angle decreases by about 1 per 30 updates", absf((m.angle - a0) - (-1.0)) < 0.06, str(m.angle - a0))
-	_check("five flames on a 16 px circle", m.rec.size() == 5 and absf(m.rec[0].pos.distance_to(m.position) - 16.0) < 1.0 and absf(m.rec[3].pos.distance_to(m.position) - 16.0) < 1.0)
-	_check("flame tilt = pi x 0.25 at speed 30 (clamped)", is_equal_approx(m.rec[0].rot, PI * 0.25), str(m.rec[0].rot))
+	th.check("spin -2 rad/s x dir: angle decreases by about 1 per 30 updates", absf((m.angle - a0) - (-1.0)) < 0.06, str(m.angle - a0))
+	th.check("five flames on a 16 px circle", m.rec.size() == 5 and absf(m.rec[0].pos.distance_to(m.position) - 16.0) < 1.0 and absf(m.rec[3].pos.distance_to(m.position) - 16.0) < 1.0)
+	th.check("flame tilt = pi x 0.25 at speed 30 (clamped)", is_equal_approx(m.rec[0].rot, PI * 0.25), str(m.rec[0].rot))
 
 	# trigger: ahead and < 128 px
 	p.position = m.position + Vector2(-100, 20.5)   # behind: no trigger
 	await _frames(3)
-	_check("player behind: no trigger", m.state == EnemyBuer.S_ROLL)
+	th.check("player behind: no trigger", m.state == EnemyBuer.S_ROLL)
 	p.position = m.position + Vector2(200, 20.5)    # ahead but far
 	await _frames(3)
-	_check("player ahead 200 px: no trigger", m.state == EnemyBuer.S_ROLL)
+	th.check("player ahead 200 px: no trigger", m.state == EnemyBuer.S_ROLL)
 	p.position = m.position + Vector2(100, 20.5)
 	await _frames(2)
-	_check("player ahead 100 px: state 2, spark part shown mirrored, roll SE", m.state == EnemyBuer.S_ACCEL and m.hib.visible and m.hib_mirror and "SE_EN_BUEL_KOROGARU" in SePlayer.played, str(m.state, " ", SePlayer.played))
+	th.check("player ahead 100 px: state 2, spark part shown mirrored, roll SE", m.state == EnemyBuer.S_ACCEL and m.hib.visible and m.hib_mirror and "SE_EN_BUEL_KOROGARU" in SePlayer.played, str(m.state, " ", SePlayer.played))
 	p.position = Vector2(3000, FLOOR)
 	var fast := await _until(func(): return m.state == EnemyBuer.S_FAST, 120)
-	_check("accelerates 30 -> 120, spin 6, vel.x 120", fast and is_equal_approx(m.speed, 120.0) and is_equal_approx(m.spin, 6.0) and is_equal_approx(m.vel.x, 120.0), str(m.speed, " ", m.spin))
+	th.check("accelerates 30 -> 120, spin 6, vel.x 120", fast and is_equal_approx(m.speed, 120.0) and is_equal_approx(m.spin, 6.0) and is_equal_approx(m.vel.x, 120.0), str(m.speed, " ", m.spin))
 	var n := 0
 	while m.state == EnemyBuer.S_FAST and n < 400:
 		await physics_frame
 		n += 1
-	_check("fast roll lasts 3 s then brakes", n >= 178 and n <= 184 and m.state == EnemyBuer.S_BRAKE and not m.hib.visible, str(n))
+	th.check("fast roll lasts 3 s then brakes", n >= 178 and n <= 184 and m.state == EnemyBuer.S_BRAKE and not m.hib.visible, str(n))
 	var back := await _until(func(): return m.state == EnemyBuer.S_ROLL, 400)
-	_check("brakes back to state 1: speed 30, spin 2", back and m.speed == 30.0 and m.spin == 2.0, str(m.speed, " ", m.spin))
+	th.check("brakes back to state 1: speed 30, spin 2", back and m.speed == 30.0 and m.spin == 2.0, str(m.speed, " ", m.spin))
 
 	# hit while fast: speed / spin halved, timer 0
 	m.state = EnemyBuer.S_FAST
@@ -97,7 +93,7 @@ func _init() -> void:
 	m.spin = 6.0
 	m.t = 0.7
 	m.receive_hit(1.0)
-	_check("damaged but alive: speed, spin x 0.5, timer 0", is_equal_approx(m.speed, 60.0) and is_equal_approx(m.spin, 3.0) and m.t == 0.0 and m.hp > 0.0, str(m.speed, " ", m.spin, " ", m.hp))
+	th.check("damaged but alive: speed, spin x 0.5, timer 0", is_equal_approx(m.speed, 60.0) and is_equal_approx(m.spin, 3.0) and m.t == 0.0 and m.hp > 0.0, str(m.speed, " ", m.spin, " ", m.hp))
 	m.state = EnemyBuer.S_ROLL
 	m.speed = 30.0
 	m.spin = 2.0
@@ -112,8 +108,8 @@ func _init() -> void:
 	w.vel.x = 30.0
 	wall_x = w.position.x + 20.0
 	var rev := await _until(func(): return w.dir == -1.0, 120)
-	_check("wall ahead: dir flips and vel.x negates", rev and w.vel.x < 0.0, str(w.dir, " ", w.vel))
-	_check("10 sparks + SE_HIT_NN", "SE_HIT_NN" in SePlayer.played and par.get_children().filter(func(c): return c is BuerSpark).size() >= 10, str(par.get_child_count()))
+	th.check("wall ahead: dir flips and vel.x negates", rev and w.vel.x < 0.0, str(w.dir, " ", w.vel))
+	th.check("10 sparks + SE_HIT_NN", "SE_HIT_NN" in SePlayer.played and par.get_children().filter(func(c): return c is BuerSpark).size() >= 10, str(par.get_child_count()))
 	wall_x = 1e9
 	w.queue_free()
 	await _frames(1)
@@ -126,7 +122,7 @@ func _init() -> void:
 	d.speed = 30.0
 	d.vel.x = 30.0
 	d.kill()
-	_check("death: state 5, body hidden, die anim shown, no boxes", d.state == EnemyBuer.S_DEATH and not d.body.visible and d.die.visible and d.hurt_boxes().is_empty())
+	th.check("death: state 5, body hidden, die anim shown, no boxes", d.state == EnemyBuer.S_DEATH and not d.body.visible and d.die.visible and d.hurt_boxes().is_empty())
 	var outs := []
 	var gone := false
 	var x0 := d.position.x
@@ -140,11 +136,11 @@ func _init() -> void:
 			gone = true
 			n = i + 1
 			break
-	_check("flames out one by one", outs.size() == 5, str(outs))
-	_check("first flame about 0.1 s, last about 1.5 s after the start", outs.size() == 5 and outs[0] >= 6 and outs[0] <= 8 and outs[4] >= 88 and outs[4] <= 96, str(outs))
-	_check("rolled on and stopped", d.stopped and d.position.x > x0 + 5.0 and d.vel == Vector2.ZERO, str(d.position.x - x0))
-	_check("removed after alpha reaches 0 (about 5.7 s)", gone and n >= 330 and n <= 350, str(n))
-	_check("fire puffs + SE_EN_FIRE_OUT x5", SePlayer.played.count("SE_EN_FIRE_OUT") >= 5, str(SePlayer.played.count("SE_EN_FIRE_OUT")))
+	th.check("flames out one by one", outs.size() == 5, str(outs))
+	th.check("first flame about 0.1 s, last about 1.5 s after the start", outs.size() == 5 and outs[0] >= 6 and outs[0] <= 8 and outs[4] >= 88 and outs[4] <= 96, str(outs))
+	th.check("rolled on and stopped", d.stopped and d.position.x > x0 + 5.0 and d.vel == Vector2.ZERO, str(d.position.x - x0))
+	th.check("removed after alpha reaches 0 (about 5.7 s)", gone and n >= 330 and n <= 350, str(n))
+	th.check("fire puffs + SE_EN_FIRE_OUT x5", SePlayer.played.count("SE_EN_FIRE_OUT") >= 5, str(SePlayer.played.count("SE_EN_FIRE_OUT")))
 
 	# effects belong to the stage: freeing the owner mid-effect must not leave anything behind
 	var d2 := _make(p, 1200, -1, par)
@@ -162,6 +158,5 @@ func _init() -> void:
 		await physics_frame
 		guard += 1
 		left = par.get_children().filter(func(c): return not (c is EnemyBuer) and is_instance_valid(c))
-	_check("5 s after the owner left nothing remains on the stage", left.size() == 0, str(left.map(func(c): return c.get_class())))
-	print("DONE fails=", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("5 s after the owner left nothing remains on the stage", left.size() == 0, str(left.map(func(c): return c.get_class())))
+	th.finish()

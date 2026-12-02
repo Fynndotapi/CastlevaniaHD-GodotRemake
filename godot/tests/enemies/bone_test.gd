@@ -1,5 +1,6 @@
 # Headless: godot --headless --path godot -s bone_test.gd  (skeleton throws, bone spawns/flies/bounces/fades/frees)
 extends SceneTree
+var th := TestHarness.new(self)
 func _init() -> void:
 	var h := StageHit.new()
 	h.w = 80; h.h = 20
@@ -41,7 +42,6 @@ func _init() -> void:
 	for b in bones:
 		if is_instance_valid(b) and not b.is_queued_for_deletion(): alive += 1
 	print("bones still alive: ", alive)
-	var fails := 0
 	# 0x8249e568 (2026-11-14): vy <= 16 deflects: velocity unit((bone - attacker) + region vector) x 27, flags 0x80420001, power x2; faster falling breaks
 	var b1 := EnemyBone.new(); b1.vel = Vector2(80, -50); b1.atk = 10.0; b1.position = Vector2(100, 60); root.add_child(b1)
 	b1.hit_from = Vector2(90, 60); b1.hit_vec = Vector2(-1, 0)   # attacker on the left swinging left: d = ((1, 0) + (-1, 0)) / 2 = 0 -> velocity 0
@@ -56,14 +56,12 @@ func _init() -> void:
 	var ok2 := b2.dead
 	b3.struck()   # a player-side bone struck again: nothing (Survival only breaks it)
 	ok3 = ok3 and not b3.dead
-	print("PASS " if ok1 and ok2 and ok3 else "FAIL ", "bone deflect (vy -50, vel ", b1.vel, " / ", b3.vel, ") / break (vy 50)")
-	if not (ok1 and ok2 and ok3): fails += 1
+	th.check("bone deflect (vy -50) / break (vy 50)", ok1 and ok2 and ok3, str(b1.vel, " / ", b3.vel))
 	# boxes: quads turned with the sprite (vt+0x78 0x8249ea50): a quarter turn stands the 12 x 4 pair upright
 	var b4 := EnemyBone.new(); b4.position = Vector2(50, 50); b4.angle = PI / 2.0
 	var rb := b4.rect()
 	var ok4 := absf(rb.size.x - 4.0) < 0.01 and absf(rb.size.y - 12.0) < 0.01 and b4.shapes()[0] is HitQuad
-	print("PASS " if ok4 else "FAIL ", "bone boxes turn with the sprite: ", rb)
-	if not ok4: fails += 1
+	th.check("bone boxes turn with the sprite", ok4, str(rb))
 	b4.free()
 	# a deflected bone hits enemies (player-side region, power 2 x ATK, re-hit 0.25 s)
 	var e := EnemySkeleton.new(); e.position = Vector2(200, 160); e.hit = h
@@ -79,7 +77,6 @@ func _init() -> void:
 	var hp1: float = e.hp
 	b5._physics_process(dt)
 	var ok5 := hp1 < hp0 and e.hp == hp1
-	print("PASS " if ok5 else "FAIL ", "deflected bone hits an enemy once per 0.25 s: hp ", hp0, " -> ", hp1, " -> ", e.hp)
-	if not ok5: fails += 1
+	th.check("deflected bone hits an enemy once per 0.25 s", ok5, "hp %s -> %s -> %s" % [hp0, hp1, e.hp])
 	# the skeleton death (skull bounces, burst, fade) is checked in skeleton_exe_test.gd
-	quit(1 if fails else 0)
+	th.finish()
