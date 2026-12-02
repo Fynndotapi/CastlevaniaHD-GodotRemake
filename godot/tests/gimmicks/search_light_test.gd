@@ -1,7 +1,7 @@
 # Headless: godot --headless --path godot --script res://tests/gimmicks/search_light_test.gd
 # SearchLight (docs/gimmicks/SearchLight.md "RE pass 2"): angle stepper, mirror, one master circle r 48, flags 0x80080804, power 500, re-hit 5 s; Death's wake latch via flag 0x80000.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 class StubEnemy extends EnemyBase:
 	var got: Array = []
 	var box := Rect2()
@@ -10,9 +10,6 @@ class StubEnemy extends EnemyBase:
 		got.append([power, flags])
 		return 0.0
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _init() -> void:
 	call_deferred("_run")
@@ -27,68 +24,68 @@ func _run() -> void:
 	root.add_child(so)
 	var a := GimmickSearchLight.add_to(so, {"x": 1344, "y": 1952, "params": [4294967295]})   # lamp 6: p1 = -1 (not master)
 	var b := GimmickSearchLight.add_to(so, {"x": 2624, "y": 1952, "params": [1]})            # lamp 8: p1 = +1 (master)
-	_check("p1 -1 / +1 = mirror, master only p1 > 0, paired", a.dir == -1.0 and b.dir == 1.0 and not a.master and b.master and a.other == b and b.other == a)
-	_check("lamp point = floor - 64", a.lamp() == Vector2(1344, 1888))
-	_check("angle 0: parallel beams do not cross", not a._beams_touch())
+	th.check("p1 -1 / +1 = mirror, master only p1 > 0, paired", a.dir == -1.0 and b.dir == 1.0 and not a.master and b.master and a.other == b and b.other == a)
+	th.check("lamp point = floor - 64", a.lamp() == Vector2(1344, 1888))
+	th.check("angle 0: parallel beams do not cross", not a._beams_touch())
 	# stepper: press -> index 1 at once, then every 3 s while held, frozen on release
 	a.message(true)
 	await _frames(2)
-	_check("press steps the index at once", a.index == 1, str(a.index))
+	th.check("press steps the index at once", a.index == 1, str(a.index))
 	await _frames(60)
-	_check("angle turns at 10 deg/s toward index x 10 deg", absf(a.ang - deg_to_rad(10.0) * 1.0) < 0.001 or a.ang > 0.0, str(rad_to_deg(a.ang)))
+	th.check("angle turns at 10 deg/s toward index x 10 deg", absf(a.ang - deg_to_rad(10.0) * 1.0) < 0.001 or a.ang > 0.0, str(rad_to_deg(a.ang)))
 	await _frames(200)   # ~3.3 s held since the press
-	_check("held 3 s: index 2", a.index == 2, str(a.index))
+	th.check("held 3 s: index 2", a.index == 2, str(a.index))
 	a.message(false)
 	var idx: int = a.index
 	await _frames(240)
-	_check("released: index frozen", a.index == idx)
-	_check("angle reached target 20 deg", absf(a.ang - deg_to_rad(20.0)) < 0.001, str(rad_to_deg(a.ang)))
+	th.check("released: index frozen", a.index == idx)
+	th.check("angle reached target 20 deg", absf(a.ang - deg_to_rad(20.0)) < 0.001, str(rad_to_deg(a.ang)))
 	# ping-pong at the ends
 	a.index = 5
 	a.step_dir = 1
 	a.message(true)
 	await _frames(2)
-	_check("index 5 -> 6 flips the step", a.index == 6 and a.step_dir == -1)
+	th.check("index 5 -> 6 flips the step", a.index == 6 and a.step_dir == -1)
 	a.message(false)
 	a.message(true)
 	await _frames(2)
-	_check("then 5 (ping-pong)", a.index == 5, str(a.index))
+	th.check("then 5 (ping-pong)", a.index == 5, str(a.index))
 	a.message(false)
 	# both at 60 deg: cross at (1984, 1518)
 	a.manual = true
 	a.set_angle(deg_to_rad(60.0))
 	b.set_angle(deg_to_rad(60.0))
-	_check("beam direction: lamp 6 leans right, lamp 8 leans left", a.beam_dir().x > 0.0 and b.beam_dir().x < 0.0)
+	th.check("beam direction: lamp 6 leans right, lamp 8 leans left", a.beam_dir().x > 0.0 and b.beam_dir().x < 0.0)
 	var pt := a.crossing_point()
-	_check("beams cross at (1984, 1518)", pt != Vector2.INF and pt.distance_to(Vector2(1984, 1518)) < 1.0, str(pt))
+	th.check("beams cross at (1984, 1518)", pt != Vector2.INF and pt.distance_to(Vector2(1984, 1518)) < 1.0, str(pt))
 	var e := StubEnemy.new()
 	so.add_child(e)
 	await _frames(1)
-	_check("crossing on, only the master", b.crossing and not a.crossing)
-	_check("the point is written only at the 0.3 s tick (not before)", b.cross_pt == Vector2.ZERO)
+	th.check("crossing on, only the master", b.crossing and not a.crossing)
+	th.check("the point is written only at the 0.3 s tick (not before)", b.cross_pt == Vector2.ZERO)
 	e.box = Rect2(pt - Vector2(10, 10), Vector2(20, 20))
 	await _frames(25)
-	_check("point stored after 0.3 s", b.cross_pt.distance_to(pt) < 1.0, str(b.cross_pt))
-	_check("one circle: power 500, flags 0x80080804 (bit 0x80000)", e.got.size() == 1 and e.got[0][0] == 500.0 and e.got[0][1] == 0x80080804 and (e.got[0][1] & 0x80000) != 0, str(e.got))
-	_check("sparks (5 per tick) and rings made while crossing", b.sparks >= 5 and b.sparks % 5 == 0 and b.rings > 0 and a.sparks == 0, str(b.sparks, " ", b.rings))
-	_check("a glow record exists with life 1 s", b.records.size() >= 1 and not b.records[0].dead)
+	th.check("point stored after 0.3 s", b.cross_pt.distance_to(pt) < 1.0, str(b.cross_pt))
+	th.check("one circle: power 500, flags 0x80080804 (bit 0x80000)", e.got.size() == 1 and e.got[0][0] == 500.0 and e.got[0][1] == 0x80080804 and (e.got[0][1] & 0x80000) != 0, str(e.got))
+	th.check("sparks (5 per tick) and rings made while crossing", b.sparks >= 5 and b.sparks % 5 == 0 and b.rings > 0 and a.sparks == 0, str(b.sparks, " ", b.rings))
+	th.check("a glow record exists with life 1 s", b.records.size() >= 1 and not b.records[0].dead)
 	await _frames(150)
-	_check("glow record dead after its 1 s life (records reused)", b.records[0].dead or b.records.size() >= 1)
-	_check("re-hit only after 5 s: still 1 hit", e.got.size() == 1, str(e.got.size()))
+	th.check("glow record dead after its 1 s life (records reused)", b.records[0].dead or b.records.size() >= 1)
+	th.check("re-hit only after 5 s: still 1 hit", e.got.size() == 1, str(e.got.size()))
 	await _frames(200)
-	_check("re-hit after 5 s", e.got.size() >= 2, str(e.got.size()))
+	th.check("re-hit after 5 s", e.got.size() >= 2, str(e.got.size()))
 	var n: int = e.got.size()
 	e.box = Rect2(pt + Vector2(100, 0), Vector2(20, 20))
 	b.rehit.clear()
 	await _frames(1)
-	_check("outside the radius 48 circle: no hit", e.got.size() == n)
+	th.check("outside the radius 48 circle: no hit", e.got.size() == n)
 	var fx_count := 0
 	for c in so.get_children():
 		if c is FxSprite:
 			fx_count += 1
 	b.set_angle(0.0)
 	await _frames(1)
-	_check("beams apart again: crossing off", not b.crossing)
+	th.check("beams apart again: crossing off", not b.crossing)
 	# wait for the exe anim lengths (no fixed frame count): poll up to 20 s
 	for i in 1200:
 		fx_count = 0
@@ -98,9 +95,9 @@ func _run() -> void:
 		if fx_count == 0:
 			break
 		await physics_frame
-	_check("effects free themselves", fx_count == 0, str(fx_count))
+	th.check("effects free themselves", fx_count == 0, str(fx_count))
 	for r in b.records:
-		_check("glow records all dead", r.dead)
+		th.check("glow records all dead", r.dead)
 		break
 	# removing the lamps: no glow-record / effect node of theirs stays behind
 	a.queue_free()
@@ -110,6 +107,5 @@ func _run() -> void:
 	for c in so.get_children():
 		if c is FxSprite or c is GimmickSearchLight:
 			left += 1
-	_check("lamps removed: nothing of theirs left in the stage", left == 0, str(left))
-	print("fails ", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("lamps removed: nothing of theirs left in the stage", left == 0, str(left))
+	th.finish()

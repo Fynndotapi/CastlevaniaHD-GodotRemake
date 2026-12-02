@@ -1,11 +1,8 @@
 # Headless test: godot --headless --path godot --script res://tests/gimmicks/push_box_test.gd   (docs/gimmicks/PushBox.md fix list 1-6)
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 class FakePlayer extends Node2D:
 	var fx := 0.0
@@ -51,8 +48,7 @@ func _run(b: GimmickPushBox, ps: Array, secs: float) -> void:
 		b.update(DT, ps)
 
 func _init() -> void:
-	GameInput.setup()
-	SePlayer.enabled = false
+	await th.setup()
 	var rp := Player.new()
 	root.add_child(rp)
 	rp.set_physics_process(false)
@@ -74,46 +70,46 @@ func _init() -> void:
 				if c is GimmickPushBox:
 					bs.append(c)
 			var tag := "%s %s" % ["Hard" if hard else "Normal", "co-op" if coop else "solo"]
-			_check("00_01 %s: %d PushBoxes (set.dat mode 1 = co-op only: 68 / 70 / 78)" % [tag, 6 if coop else 3], bs.size() == (6 if coop else 3), str(bs.size()))
+			th.check("00_01 %s: %d PushBoxes (set.dat mode 1 = co-op only: 68 / 70 / 78)" % [tag, 6 if coop else 3], bs.size() == (6 if coop else 3), str(bs.size()))
 			for b in bs:
 				for i in 30:
 					b.update(DT, [])
-			_check("%s: every crate stands on the floor after settling" % tag, bs.all(func(b): return b.on_floor and b.position.y == float(int(b.position.y))), str(bs.map(func(b): return [b.position.x, b.position.y])))
+			th.check("%s: every crate stands on the floor after settling" % tag, bs.all(func(b): return b.on_floor and b.position.y == float(int(b.position.y))), str(bs.map(func(b): return [b.position.x, b.position.y])))
 			so1.queue_free()
 	# ---- synthetic floor: ground tiles from y = 240 (row 15), crate bottom at y = 239
 	var h := _grid()
 	var so := _so(h)
 	var b := GimmickPushBox.add_to(so, {"x": 800, "y": 239, "index": 1, "params": []})
-	_check("not breakable (rule 9)", not b.has_method("take_player_hit") and not b.has_method("hurt_rect") and not b.harmful)
-	_check("solid kind-3 rect (x - 16, y - 32)..(x + 16, y)", b.solid_kind() and b.rect() == Rect2(784, 207, 32, 32))
+	th.check("not breakable (rule 9)", not b.has_method("take_player_hit") and not b.has_method("hurt_rect") and not b.harmful)
+	th.check("solid kind-3 rect (x - 16, y - 32)..(x + 16, y)", b.solid_kind() and b.rect() == Rect2(784, 207, 32, 32))
 	_run(b, [], 0.2)
-	_check("stands on the ground: no fall, y stays 239", b.on_floor and b.position.y == 239.0 and b.vy == 0.0, str(b.position))
-	_check("solid for bodies (StageHit.solid)", h.solid(800, 220) and not h.solid(800, 200))
+	th.check("stands on the ground: no fall, y stays 239", b.on_floor and b.position.y == 239.0 and b.vy == 0.0, str(b.position))
+	th.check("solid for bodies (StageHit.solid)", h.solid(800, 220) and not h.solid(800, 200))
 	var p1 := _player_at(b, 1)
 	var x0 := b.position.x
 	_run(b, [p1], 1.0)
-	_check("one pusher: 20 px/s (1 s = 20 px), the pusher is carried", absf(b.position.x - x0 - 20.0) < 0.5 and absf(p1.fx - (b.rect().position.x - 5.0)) < 0.6, "dx=%.2f" % (b.position.x - x0))
+	th.check("one pusher: 20 px/s (1 s = 20 px), the pusher is carried", absf(b.position.x - x0 - 20.0) < 0.5 and absf(p1.fx - (b.rect().position.x - 5.0)) < 0.6, "dx=%.2f" % (b.position.x - x0))
 	var p2 := _player_at(b, 1)
 	x0 = b.position.x
 	_run(b, [p1, p2], 1.0)
-	_check("two pushers: 28 px/s", absf(b.position.x - x0 - 28.0) < 0.5, "dx=%.2f" % (b.position.x - x0))
+	th.check("two pushers: 28 px/s", absf(b.position.x - x0 - 28.0) < 0.5, "dx=%.2f" % (b.position.x - x0))
 	var p3 := _player_at(b, 1)
 	x0 = b.position.x
 	_run(b, [p1, p2, p3], 1.0)
-	_check("three pushers: 36 px/s", absf(b.position.x - x0 - 36.0) < 0.5, "dx=%.2f" % (b.position.x - x0))
+	th.check("three pushers: 36 px/s", absf(b.position.x - x0 - 36.0) < 0.5, "dx=%.2f" % (b.position.x - x0))
 	var q := _player_at(b, -1)
 	x0 = b.position.x
 	_run(b, [p1, q], 1.0)
-	_check("opposite pushers cancel", b.position.x == x0 and b.vx == 0.0)
+	th.check("opposite pushers cancel", b.position.x == x0 and b.vx == 0.0)
 	var idle := _player_at(b, 1)
 	idle.walk_dir = 0
 	x0 = b.position.x
 	_run(b, [idle], 0.5)
-	_check("a player that is not walking does not push", b.position.x == x0)
+	th.check("a player that is not walking does not push", b.position.x == x0)
 	var left := _player_at(b, -1)
 	x0 = b.position.x
 	_run(b, [left], 1.0)
-	_check("a left-facing pusher pushes left at 20 px/s", absf(b.position.x - x0 + 20.0) < 0.5, "dx=%.2f" % (b.position.x - x0))
+	th.check("a left-facing pusher pushes left at 20 px/s", absf(b.position.x - x0 + 20.0) < 0.5, "dx=%.2f" % (b.position.x - x0))
 	# rider carried
 	var rd := FakePlayer.new()
 	root.add_child(rd)
@@ -124,14 +120,14 @@ func _init() -> void:
 	x0 = b.position.x
 	var rx0 := rd.fx
 	_run(b, [pp, rd], 1.0)
-	_check("a rider on top is carried by the push", absf(rd.fx - rx0 - 20.0) < 0.7, "drx=%.2f" % (rd.fx - rx0))
+	th.check("a rider on top is carried by the push", absf(rd.fx - rx0 - 20.0) < 0.7, "drx=%.2f" % (rd.fx - rx0))
 	# ---- wall stop
 	var h2 := _grid(-1, -1, 52)   # wall column 52 = x 832..847
 	var so2 := _so(h2)
 	var w := GimmickPushBox.add_to(so2, {"x": 800, "y": 239, "index": 0, "params": []})
 	var pw := _player_at(w, 1)
 	_run(w, [pw], 3.0)
-	_check("stops at the wall (right edge < 832), vx 0", w.position.x + 16.0 <= 832.0 and w.position.x > 805.0 and w.vx == 0.0, "x=%.2f" % w.position.x)
+	th.check("stops at the wall (right edge < 832), vx 0", w.position.x + 16.0 <= 832.0 and w.position.x > 805.0 and w.vx == 0.0, "x=%.2f" % w.position.x)
 	# ---- falls off a ledge: gap columns 51..54 (x 816..879)
 	var h3 := _grid(51, 54)
 	var so3 := _so(h3)
@@ -142,7 +138,7 @@ func _init() -> void:
 	while f.on_floor and guard < 600:
 		f.update(DT, [pf])
 		guard += 1
-	_check("pushed over the edge until both probes lose the floor (centre past x 830)", not f.on_floor and f.position.x > 829.0, "x=%.1f" % f.position.x)
+	th.check("pushed over the edge until both probes lose the floor (centre past x 830)", not f.on_floor and f.position.x > 829.0, "x=%.1f" % f.position.x)
 	var y0 := f.position.y
 	var vmax := 0.0
 	for i in 90:
@@ -150,10 +146,10 @@ func _init() -> void:
 		vmax = maxf(vmax, f.vy)
 		if f.on_floor:
 			break
-	_check("fall: vy grows 500 px/s^2, no push in the air, vx 0, capped at 500 px/s", f.vx == 0.0 and vmax <= 500.0 and f.position.y > y0, "vmax=%.1f y=%.1f" % [vmax, f.position.y])
+	th.check("fall: vy grows 500 px/s^2, no push in the air, vx 0, capped at 500 px/s", f.vx == 0.0 and vmax <= 500.0 and f.position.y > y0, "vmax=%.1f y=%.1f" % [vmax, f.position.y])
 	for i in 10:
 		f.update(DT, [])
-	_check("falls through the gap and keeps vy at the 500 px/s cap", f.vy == 500.0 and not f.on_floor)
+	th.check("falls through the gap and keeps vy at the 500 px/s cap", f.vy == 500.0 and not f.on_floor)
 	# ---- stack: the lower crate cannot be pushed
 	var h4 := _grid()
 	var so4 := _so(h4)
@@ -161,10 +157,9 @@ func _init() -> void:
 	var up := GimmickPushBox.add_to(so4, {"x": 800, "y": 206, "index": 1, "params": []})
 	_run(lo, [], 0.1)
 	_run(up, [], 0.1)
-	_check("the upper crate stands on the lower one (floor probe sees the crate)", up.on_floor and up.position.y == 206.0, str(up.position))
+	th.check("the upper crate stands on the lower one (floor probe sees the crate)", up.on_floor and up.position.y == 206.0, str(up.position))
 	var ps := _player_at(lo, 1)
 	x0 = lo.position.x
 	_run(lo, [ps], 1.0)
-	_check("a crate with a crate on it is not pushed", lo.on_top == 1 and lo.position.x == x0)
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("a crate with a crate on it is not pushed", lo.on_top == 1 and lo.position.x == x0)
+	th.finish()

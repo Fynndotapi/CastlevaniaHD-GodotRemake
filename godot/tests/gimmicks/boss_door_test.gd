@@ -1,11 +1,9 @@
 # Headless: godot --headless --path godot -s res://tests/gimmicks/boss_door_test.gd
 # footSwitch -> bossDoor link (docs/STAGES.md "Boss door and footSwitch"), stage00_00: switch 105 -> door 106 (hold 0.8 s), switch 107 -> door 108 (hold 7 s).
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 func check(c: bool, msg: String) -> void:
-	print(("ok   " if c else "FAIL ") + msg)
-	if not c:
-		fails += 1
+	th.check(msg, c)
 func run(so: StageObjects, secs: float) -> void:
 	for i in int(secs * 60.0):
 		so._physics_process(1.0 / 60.0)
@@ -67,5 +65,4 @@ func _init() -> void:
 	var pl := {"fx": 1792.0, "fy": 624.0, "on_ground": true, "dead": false}
 	check(sw.is_contact([pl]), "a player standing on it presses it")
 	check(d1.z_index == DrawOrder.layer_depth(3, 20196.608) and d1.z_index > DrawOrder.PLAYER and d1.z_index < DrawOrder.SHOT, "door z: layer 3 depth 20196.608 = in front of the players, below enemy bone shots")
-	print("FAILS: %d" % fails)
-	quit(fails)
+	th.finish()

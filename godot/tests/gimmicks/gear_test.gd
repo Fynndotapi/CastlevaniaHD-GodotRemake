@@ -2,11 +2,8 @@
 # gear0 / gearobj (docs/gimmicks/gearobj.md, Opus checklist run 1 fix list 1-5): one-way circle, loop SE 0xf8 for every gear0 and stopped when freed,
 # type >= 11 -> type 1, gearobj types 0..25 only.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 func _gear(so: Node, type: int, period: float) -> Node2D:
 	return GimmickGear.add_to(so, {"x": 400, "y": 300, "params": [type, _be_word(period)]})
@@ -27,39 +24,38 @@ func _init() -> void:
 	so.hit = h
 	SePlayer.played.clear()
 	var g0: GimmickGear = _gear(so, 0, 6.0)
-	_check("type 0: radius 48 one-way circle (not solid)", g0.radius == 48.0 and not g0.solid_kind() and g0.enabled and g0 in h.movers)
-	_check("top row of the circle: centre y - r at the centre, higher up the rim lower", g0.oneway_y(400) == 252 and g0.oneway_y(400 + 48) == 300 and g0.oneway_y(400 + 49) == -1 and g0.oneway_y(400 + 30) > 252)
-	_check("one-way floor on the top rim, none below the centre line or outside", h.oneway_floor(400, 252) and not h.oneway_floor(400, 348) and not h.oneway_floor(400 + 60, 252) and not h.solid(400, 300))
-	_check("loop SE 0xf8 started", SePlayer.cue(0xf8) != "" and SePlayer.cue(0xf8) in SePlayer.played, SePlayer.cue(0xf8))
+	th.check("type 0: radius 48 one-way circle (not solid)", g0.radius == 48.0 and not g0.solid_kind() and g0.enabled and g0 in h.movers)
+	th.check("top row of the circle: centre y - r at the centre, higher up the rim lower", g0.oneway_y(400) == 252 and g0.oneway_y(400 + 48) == 300 and g0.oneway_y(400 + 49) == -1 and g0.oneway_y(400 + 30) > 252)
+	th.check("one-way floor on the top rim, none below the centre line or outside", h.oneway_floor(400, 252) and not h.oneway_floor(400, 348) and not h.oneway_floor(400 + 60, 252) and not h.solid(400, 300))
+	th.check("loop SE 0xf8 started", SePlayer.cue(0xf8) != "" and SePlayer.cue(0xf8) in SePlayer.played, SePlayer.cue(0xf8))
 	var g1: GimmickGear = _gear(so, 1, 6.0)
-	_check("non-solid type 1 (no collider) also starts the loop SE", g1.radius == 0.0 and not g1.enabled and SePlayer.played.count(SePlayer.cue(0xf8)) == 2, str(SePlayer.played.count(SePlayer.cue(0xf8))))
+	th.check("non-solid type 1 (no collider) also starts the loop SE", g1.radius == 0.0 and not g1.enabled and SePlayer.played.count(SePlayer.cue(0xf8)) == 2, str(SePlayer.played.count(SePlayer.cue(0xf8))))
 	var g11: GimmickGear = _gear(so, 11, 6.0)
-	_check("type 11 -> the ctor default type 1 (kept, no collider)", g11 != null and g11.radius == 0.0 and not g11.enabled)
+	th.check("type 11 -> the ctor default type 1 (kept, no collider)", g11 != null and g11.radius == 0.0 and not g11.enabled)
 	var g99: GimmickGear = _gear(so, 99, 6.0)
-	_check("type 99 -> type 1", g99 != null and g99.radius == 0.0)
+	th.check("type 99 -> type 1", g99 != null and g99.radius == 0.0)
 	var gl: GimmickGear = _gear(so, 10, -6.0)
-	_check("type 10: radius 104, reverse direction", gl.radius == 104.0 and gl.rate < 0.0)
+	th.check("type 10: radius 104, reverse direction", gl.radius == 104.0 and gl.rate < 0.0)
 	g1._exit_tree()   # Unload 0x82393380: the loop SE handle is stopped and dropped
-	_check("unload drops the loop handle", g1.loop == null)
+	th.check("unload drops the loop handle", g1.loop == null)
 	var deco_ok := true
 	for t in [0, 3, 4, 25]:
 		deco_ok = deco_ok and GimmickGearDeco.add_to(so, {"x": 0, "y": 0, "params": [t, 0]}) != null
-	_check("gearobj types 0..25 built", deco_ok)
-	_check("gearobj type 26 / 27 dropped (reads past the table / skipped)", GimmickGearDeco.add_to(so, {"x": 0, "y": 0, "params": [26, 0]}) == null and GimmickGearDeco.add_to(so, {"x": 0, "y": 0, "params": [27, 0]}) == null)
-	_check("gear z: radius types depth 20196.608 -> +3, non-radius 20000 -> +0, in front of the fg tiles, behind the candles", g0.z_index == DrawOrder.GEAR_DECO + 3 and DrawOrder.gear_z(20000.0) == DrawOrder.GEAR_DECO and DrawOrder.gear_z(20065.535) == DrawOrder.GEAR_DECO + 1 and DrawOrder.gear_z(20131.072) == DrawOrder.GEAR_DECO + 2 and g0.z_index > DrawOrder.STAGE_FG and g0.z_index < DrawOrder.BG_OBJECT)
+	th.check("gearobj types 0..25 built", deco_ok)
+	th.check("gearobj type 26 / 27 dropped (reads past the table / skipped)", GimmickGearDeco.add_to(so, {"x": 0, "y": 0, "params": [26, 0]}) == null and GimmickGearDeco.add_to(so, {"x": 0, "y": 0, "params": [27, 0]}) == null)
+	th.check("gear z: radius types depth 20196.608 -> +3, non-radius 20000 -> +0, in front of the fg tiles, behind the candles", g0.z_index == DrawOrder.GEAR_DECO + 3 and DrawOrder.gear_z(20000.0) == DrawOrder.GEAR_DECO and DrawOrder.gear_z(20065.535) == DrawOrder.GEAR_DECO + 1 and DrawOrder.gear_z(20131.072) == DrawOrder.GEAR_DECO + 2 and g0.z_index > DrawOrder.STAGE_FG and g0.z_index < DrawOrder.BG_OBJECT)
 	# fix 6 / 7: direction + tangent step
 	var gp: GimmickGear = _gear(so, 0, 6.0)
 	var gn: GimmickGear = _gear(so, 0, -6.0)
 	var da := 0.1
 	var sr := gp.rider_step(gp.position + Vector2(48, 0), da)
-	_check("rider at the right moves up by radius x da (positive rate = counter-clockwise)", absf(sr.x) < 1e-4 and absf(sr.y - (-4.8)) < 1e-4, str(sr))
+	th.check("rider at the right moves up by radius x da (positive rate = counter-clockwise)", absf(sr.x) < 1e-4 and absf(sr.y - (-4.8)) < 1e-4, str(sr))
 	var st := gp.rider_step(gp.position + Vector2(0, -48), da)
-	_check("rider at the top moves left", absf(st.x - (-4.8)) < 1e-4 and absf(st.y) < 1e-4, str(st))
-	_check("negative rate reverses the step", gn.rider_step(gn.position + Vector2(48, 0), -da).y > 0.0)
-	_check("|da| < 1e-5 -> no step", gp.rider_step(gp.position + Vector2(48, 0), 1e-6) == Vector2.ZERO)
-	_check("step length independent of the rider distance", absf(gp.rider_step(gp.position + Vector2(10, 0), da).length() - 4.8) < 1e-4)
+	th.check("rider at the top moves left", absf(st.x - (-4.8)) < 1e-4 and absf(st.y) < 1e-4, str(st))
+	th.check("negative rate reverses the step", gn.rider_step(gn.position + Vector2(48, 0), -da).y > 0.0)
+	th.check("|da| < 1e-5 -> no step", gp.rider_step(gp.position + Vector2(48, 0), 1e-6) == Vector2.ZERO)
+	th.check("step length independent of the rider distance", absf(gp.rider_step(gp.position + Vector2(10, 0), da).length() - 4.8) < 1e-4)
 	gp.rate = 1.0
 	gp.update(0.5, [])
-	_check("sprite rotation = -angle for a positive rate (counter-clockwise)", gp.spr == null or absf(gp.spr.rotation + 0.5) < 1e-5)
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.check("sprite rotation = -angle for a positive rate (counter-clockwise)", gp.spr == null or absf(gp.spr.rotation + 0.5) < 1e-5)
+	th.finish()

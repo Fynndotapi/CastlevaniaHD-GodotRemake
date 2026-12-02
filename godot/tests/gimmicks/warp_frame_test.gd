@@ -2,7 +2,7 @@
 # warpFrame (docs/gimmicks/warpFrame.md) + light: an inactive frame ignores RT; an active frame warps the player to (p2, p3) in about 3.5 s; the lever on the light
 # switches which of its two frames works; a frame removed mid-sequence frees the player.
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 class StubSo extends Node2D:
 	var hit: StageHit = null
 	var players: Array = []
@@ -26,9 +26,6 @@ class StubLever extends Node:
 	func lock() -> void: locks += 1
 	func unlock() -> void: locks = maxi(locks - 1, 0)
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 func _init() -> void:
 	call_deferred("_run")
 func _frames(n: int) -> void:
@@ -50,14 +47,14 @@ func _run() -> void:
 	lamp.attach(f1)
 	var lever := StubLever.new()
 	so.add_child(lever)
-	_check("Init: index, destination, range", f0.index == 0 and f1.index == 1 and f0.dest == Vector2(2671, 1502) and f1.range_px == 30.0)
-	_check("light placed the frames at the beam ends (mirrored)", f0.floor_pt.distance_to(lamp.beam_point(false)) < 0.01 and f1.floor_pt.distance_to(lamp.beam_point(true)) < 0.01)
-	_check("side 0: frame 0 active, frame 1 not", f0.active and not f1.active)
-	_check("prompt text is the exe's 'Enter painting' (text 1137)", f0.prompt.text == "Enter painting")
+	th.check("Init: index, destination, range", f0.index == 0 and f1.index == 1 and f0.dest == Vector2(2671, 1502) and f1.range_px == 30.0)
+	th.check("light placed the frames at the beam ends (mirrored)", f0.floor_pt.distance_to(lamp.beam_point(false)) < 0.01 and f1.floor_pt.distance_to(lamp.beam_point(true)) < 0.01)
+	th.check("side 0: frame 0 active, frame 1 not", f0.active and not f1.active)
+	th.check("prompt text is the exe's 'Enter painting' (text 1137)", f0.prompt.text == "Enter painting")
 	var mesh := GimmickWarpFrame.model_mesh()
 	var mb := mesh.get_aabb() if mesh != null else AABB()
-	_check("fix 9: wpicture.model mesh (214 vertices, 144 triangles) drives the frame and destination parts", mesh != null and mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() == 214 and mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() == 432 and f0._frame_draw.mesh == mesh and f0._dest_draw.mesh == mesh)
-	_check("fix 9: mesh height = FRAME_SIZE.y, bottom-centre anchored (y up -> screen y up from 0), width 0.162 / 0.205 of the height", absf(mb.size.y - GimmickWarpFrame.FRAME_SIZE.y) < 0.1 and absf(mb.end.y) < 0.01 and absf(mb.position.x + mb.end.x) < 0.5 and absf(mb.size.x / mb.size.y - 0.1616 / 0.2048) < 0.002, str(mb))
+	th.check("fix 9: wpicture.model mesh (214 vertices, 144 triangles) drives the frame and destination parts", mesh != null and mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() == 214 and mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() == 432 and f0._frame_draw.mesh == mesh and f0._dest_draw.mesh == mesh)
+	th.check("fix 9: mesh height = FRAME_SIZE.y, bottom-centre anchored (y up -> screen y up from 0), width 0.162 / 0.205 of the height", absf(mb.size.y - GimmickWarpFrame.FRAME_SIZE.y) < 0.1 and absf(mb.end.y) < 0.01 and absf(mb.position.x + mb.end.x) < 0.5 and absf(mb.size.x / mb.size.y - 0.1616 / 0.2048) < 0.002, str(mb))
 	# range (0x823ad9f0): standing, |dx| <= 30, floor - 64 <= y <= floor
 	pl.position = Vector2(f0.frame_pt.x + 31.0, f0.floor_pt.y)
 	var r_far := f0.in_range(pl)
@@ -67,7 +64,7 @@ func _run() -> void:
 	var r_high := f0.in_range(pl)
 	pl.position = Vector2(f0.frame_pt.x, f0.floor_pt.y + 1.0)
 	var r_low := f0.in_range(pl)
-	_check("range: dx 31 out, dx 30 / 64 above in, 65 above out, below the floor out", not r_far and r_edge and not r_high and not r_low, str([r_far, r_edge, r_high, r_low]))
+	th.check("range: dx 31 out, dx 30 / 64 above in, 65 above out, below the floor out", not r_far and r_edge and not r_high and not r_low, str([r_far, r_edge, r_high, r_low]))
 	# fix 9: the range test uses the body-box centre (0x82448730), not the feet
 	var pb := StubBody.new()
 	so.add_child(pb)
@@ -79,24 +76,24 @@ func _run() -> void:
 	var b_high_in := f0.in_range(pb)
 	pb.position = Vector2(f0.frame_pt.x + 31.0, f0.floor_pt.y)
 	var b_far := f0.in_range(pb)
-	_check("body centre: feet 10 below the floor in, centre 64.5 above out, 63.5 above in, dx 31 out", b_low_in and not b_high_out and b_high_in and not b_far, str([b_low_in, b_high_out, b_high_in, b_far]))
+	th.check("body centre: feet 10 below the floor in, centre 64.5 above out, 63.5 above in, dx 31 out", b_low_in and not b_high_out and b_high_in and not b_far, str([b_low_in, b_high_out, b_high_in, b_far]))
 	pb.queue_free()
-	_check("swirl camera zoom 2 - 0.8 sin(phase) (1.2 .. 2.8)", absf(f0.cam_zoom_now() - 2.0) < 1e-6)
+	th.check("swirl camera zoom 2 - 0.8 sin(phase) (1.2 .. 2.8)", absf(f0.cam_zoom_now() - 2.0) < 1e-6)
 	f0.phase = PI * 0.5
-	_check("zoom 1.2 at phase pi / 2", absf(f0.cam_zoom_now() - 1.2) < 1e-6)
+	th.check("zoom 1.2 at phase pi / 2", absf(f0.cam_zoom_now() - 1.2) < 1e-6)
 	f0.phase = 0.0
 	f0.mid = (f0.frame_pt + f0.dest) * 0.5
-	_check("sprite path: segment 0 starts at the frame point, segment 1 ends at the destination, segments meet at mid", f0._spline(0, 0.0).is_equal_approx(f0.frame_pt) and f0._spline(1, 1.0).is_equal_approx(f0.dest) and f0._spline(0, 1.0).is_equal_approx(f0.mid) and f0._spline(1, 0.0).is_equal_approx(f0.mid))
+	th.check("sprite path: segment 0 starts at the frame point, segment 1 ends at the destination, segments meet at mid", f0._spline(0, 0.0).is_equal_approx(f0.frame_pt) and f0._spline(1, 1.0).is_equal_approx(f0.dest) and f0._spline(0, 1.0).is_equal_approx(f0.mid) and f0._spline(1, 0.0).is_equal_approx(f0.mid))
 	var held := [true]
 	f0.use_pressed = func(): return held[0]
 	f1.use_pressed = func(): return held[0]
 	pl.position = Vector2(f1.floor_pt.x, f1.floor_pt.y)
 	await _frames(20)
-	_check("inactive frame ignores RT (not busy, player free)", not f1.busy and pl.held_by == null and not pl.use_script)
+	th.check("inactive frame ignores RT (not busy, player free)", not f1.busy and pl.held_by == null and not pl.use_script)
 	held[0] = false
 	pl.position = Vector2(f0.floor_pt.x - 10.0, f0.floor_pt.y)
 	await _frames(3)
-	_check("prompt shown near the active frame", f0.prompt.visible, str([f0.state, f0.busy, f0.active, f0.in_range(pl), pl.position, f0.floor_pt]))
+	th.check("prompt shown near the active frame", f0.prompt.visible, str([f0.state, f0.busy, f0.active, f0.in_range(pl), pl.position, f0.floor_pt]))
 	held[0] = true
 	await _frames(1)
 	held[0] = false
@@ -116,29 +113,28 @@ func _run() -> void:
 				mid_run += 1
 	var secs := n / 60.0
 	# pass 3 (fix 10-15)
-	_check("fix 10: frame 62.8 x 79.6 px (360 x 1.08 per model unit)", absf(GimmickWarpFrame.PX_UNIT - 388.8) < 1e-6 and GimmickWarpFrame.FRAME_SIZE == Vector2(62.8, 79.6))
+	th.check("fix 10: frame 62.8 x 79.6 px (360 x 1.08 per model unit)", absf(GimmickWarpFrame.PX_UNIT - 388.8) < 1e-6 and GimmickWarpFrame.FRAME_SIZE == Vector2(62.8, 79.6))
 	var pm := f0.frame_pt + (f0.mid - f0.dest) * 0.0
 	var s05: Vector2 = f0.frame_pt + 0.5 * 0.5 * (-3.0 * f0.frame_pt + 4.0 * f0.mid - f0.dest) + 0.25 * 0.5 * (f0.frame_pt - 2.0 * f0.mid + f0.dest)
-	_check("fix 11: the path is one parabola (quadratic end segments)", f0._spline(0, 0.5).is_equal_approx(s05) and f0._spline(1, 0.5).is_equal_approx(f0.frame_pt + 1.5 * 0.5 * (-3.0 * f0.frame_pt + 4.0 * f0.mid - f0.dest) + 2.25 * 0.5 * (f0.frame_pt - 2.0 * f0.mid + f0.dest)))
-	_check("fix 12: spin 20.944 rad/s, one SE 0x13e per turn, wrapped to [0, 2 pi) and 0 at the end", absf(GimmickWarpFrame.SPIN - 20.943952) < 1e-6 and max_angle > PI and max_angle < TAU and f0.whooshes >= 3 and f0.whooshes <= 12 and f0.angle == 0.0, str([max_angle, f0.whooshes, f0.angle]))
-	_check("fix 14: the flying frame part (+0xf0) is shown from state 6 to 8", fly_vis and fly_n > 100 and not f0.fly_draw.visible)
-	_check("fix 16: depth factor 1 / (1 - 0.7037 x zoom x sin(phase)): zoom 1.2 at phase pi / 2 -> 6.43; phase 0 -> 1", absf(GimmickWarpFrame.depth_factor(PI * 0.5, 1.2) - 6.43) < 0.01 and absf(GimmickWarpFrame.depth_factor(0.0, 2.0) - 1.0) < 1e-6)
-	_check("fix 17: factor applied about the view centre (100 px off -> 100 x factor)", GimmickWarpFrame.depth_point(Vector2(1100, 500), Vector2(1000, 500), 6.43).is_equal_approx(Vector2(1643, 500)))
-	_check("active frame warped the player to (p2, p3) = (2671, 1502)", f0.warps == 1 and pl.position == Vector2(2671, 1502), str([f0.warps, pl.position]))
-	_check("0.5 s + walk + 0.6 s + (6 / 7 clock to 1.8 s, dt x 0.15 over 0.8..1.0: 2.93 s) + 0.6 s: about 4.7 s from the press", secs > 4.3 and secs < 5.3, str(secs))
-	_check("voice WARP1 / WARP2 played through the character bank", SePlayer.played.any(func(c): return c == "VX_SOM_WARP1" or c == "VX_SOM_WARP2"), str(SePlayer.played))
-	_check("player released: no script input, not held, visible", not pl.use_script and pl.held_by == null and pl.visible)
+	th.check("fix 11: the path is one parabola (quadratic end segments)", f0._spline(0, 0.5).is_equal_approx(s05) and f0._spline(1, 0.5).is_equal_approx(f0.frame_pt + 1.5 * 0.5 * (-3.0 * f0.frame_pt + 4.0 * f0.mid - f0.dest) + 2.25 * 0.5 * (f0.frame_pt - 2.0 * f0.mid + f0.dest)))
+	th.check("fix 12: spin 20.944 rad/s, one SE 0x13e per turn, wrapped to [0, 2 pi) and 0 at the end", absf(GimmickWarpFrame.SPIN - 20.943952) < 1e-6 and max_angle > PI and max_angle < TAU and f0.whooshes >= 3 and f0.whooshes <= 12 and f0.angle == 0.0, str([max_angle, f0.whooshes, f0.angle]))
+	th.check("fix 14: the flying frame part (+0xf0) is shown from state 6 to 8", fly_vis and fly_n > 100 and not f0.fly_draw.visible)
+	th.check("fix 16: depth factor 1 / (1 - 0.7037 x zoom x sin(phase)): zoom 1.2 at phase pi / 2 -> 6.43; phase 0 -> 1", absf(GimmickWarpFrame.depth_factor(PI * 0.5, 1.2) - 6.43) < 0.01 and absf(GimmickWarpFrame.depth_factor(0.0, 2.0) - 1.0) < 1e-6)
+	th.check("fix 17: factor applied about the view centre (100 px off -> 100 x factor)", GimmickWarpFrame.depth_point(Vector2(1100, 500), Vector2(1000, 500), 6.43).is_equal_approx(Vector2(1643, 500)))
+	th.check("active frame warped the player to (p2, p3) = (2671, 1502)", f0.warps == 1 and pl.position == Vector2(2671, 1502), str([f0.warps, pl.position]))
+	th.check("0.5 s + walk + 0.6 s + (6 / 7 clock to 1.8 s, dt x 0.15 over 0.8..1.0: 2.93 s) + 0.6 s: about 4.7 s from the press", secs > 4.3 and secs < 5.3, str(secs))
+	th.check("voice WARP1 / WARP2 played through the character bank", SePlayer.played.any(func(c): return c == "VX_SOM_WARP1" or c == "VX_SOM_WARP2"), str(SePlayer.played))
+	th.check("player released: no script input, not held, visible", not pl.use_script and pl.held_by == null and pl.visible)
 	await _frames(100)
-	_check("frame ready again (state 1, not busy)", f0.state == 1 and not f0.busy)
+	th.check("frame ready again (state 1, not busy)", f0.state == 1 and not f0.busy)
 	lamp.message(true, lever)
 	await _frames(60)
-	_check("after the lamp swing frame 1 is active, frame 0 not, lever unlocked", f1.active and not f0.active and lever.locks == 0, str([f0.active, f1.active, lever.locks]))
+	th.check("after the lamp swing frame 1 is active, frame 0 not, lever unlocked", f1.active and not f0.active and lever.locks == 0, str([f0.active, f1.active, lever.locks]))
 	pl.position = Vector2(f1.floor_pt.x, f1.floor_pt.y)
 	f1.use_pressed = func(): return true
 	await _frames(70)
-	_check("sequence running: player captured", f1.state >= 2 and pl.use_script)
+	th.check("sequence running: player captured", f1.state >= 2 and pl.use_script)
 	f1.queue_free()
 	await _frames(2)
-	_check("frame removed mid-sequence: player is freed", not pl.use_script and pl.held_by == null and pl.visible)
-	print("fails ", fails)
-	quit(1 if fails > 0 else 0)
+	th.check("frame removed mid-sequence: player is freed", not pl.use_script and pl.held_by == null and pl.visible)
+	th.finish()

@@ -1,11 +1,8 @@
 # Headless test: godot --headless --path godot --script res://tests/gimmicks/enemy_switch_test.gd   (docs/gimmicks/enemySwitch.md fix list 1-5)
 extends SceneTree
-var fails := 0
+var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
 
-func _check(name: String, ok: bool, info := "") -> void:
-	if not ok: fails += 1
-	print("PASS " if ok else "FAIL ", name, " ", info)
 
 class FakeEnemy extends Node2D:
 	var removed := false
@@ -32,8 +29,7 @@ func _run(g: GimmickEnemySwitch, secs: float) -> void:
 		g.step(DT)
 
 func _init() -> void:
-	GameInput.setup()
-	SePlayer.enabled = false
+	await th.setup()
 	var p := Player.new()
 	root.add_child(p)
 	p.set_physics_process(false)
@@ -54,14 +50,14 @@ func _init() -> void:
 			var kids := 0
 			for s in sw:
 				kids += s.children.size()
-			_check("%s %s: %d enemySwitch, all mode 1, bossDoor children linked" % [stage, "Hard" if hard else "Normal", n], sw.size() == n and sw.all(func(s): return s.mode == 1) and kids >= n, "n=%d kids=%d" % [sw.size(), kids])
+			th.check("%s %s: %d enemySwitch, all mode 1, bossDoor children linked" % [stage, "Hard" if hard else "Normal", n], sw.size() == n and sw.all(func(s): return s.mode == 1) and kids >= n, "n=%d kids=%d" % [sw.size(), kids])
 			if stage == "00_10":
 				var s74: GimmickEnemySwitch = so.nodes_by_index[74]
-				_check("#74 has the two doors 75 / 76", s74.children.size() == 2, str(s74.children.size()))
+				th.check("#74 has the two doors 75 / 76", s74.children.size() == 2, str(s74.children.size()))
 				for i in 150:
 					s74.step(DT)
 				var tn: String = s74.target.get_script().resource_path.get_file() if s74.target != null else "none"
-				_check("#74 finds the guardian of its room within 2.5 s (Medusa)", s74.target != null and tn == "enemy_dll_fcmedusa.gd" and not s74.done, tn)
+				th.check("#74 finds the guardian of its room within 2.5 s (Medusa)", s74.target != null and tn == "enemy_dll_fcmedusa.gd" and not s74.done, tn)
 			so.queue_free()
 	# ---- synthetic behaviour
 	var st := FakeStage.new()
@@ -78,18 +74,18 @@ func _init() -> void:
 	st.add_child(d1)
 	st.add_child(d2)
 	g.children = [d1, d2]
-	_check("first look delay = (index % 100) x 0.01 = 0.74 s", absf(g.delay - 0.74) < 1e-6)
+	th.check("first look delay = (index % 100) x 0.01 = 0.74 s", absf(g.delay - 0.74) < 1e-6)
 	_run(g, 0.7)
-	_check("no look before the delay", not g.target_found)
+	th.check("no look before the delay", not g.target_found)
 	_run(g, 0.2)
-	_check("the nearest live enemy of the same room is the target (not the far room one)", g.target == e and g.target_found)
+	th.check("the nearest live enemy of the same room is the target (not the far room one)", g.target == e and g.target_found)
 	_run(g, 2.0)
-	_check("enemy alive: nothing sent", d1.got.is_empty() and not g.done)
+	th.check("enemy alive: nothing sent", d1.got.is_empty() and not g.done)
 	e.killed = true   # dying
 	_run(g, 0.1)
-	_check("a dying enemy counts as dead: 0x20a byte 1 to both doors", d1.got == [true] and d2.got == [true] and g.done, str(d1.got))
+	th.check("a dying enemy counts as dead: 0x20a byte 1 to both doors", d1.got == [true] and d2.got == [true] and g.done, str(d1.got))
 	_run(g, 0.1)
-	_check("the switch removes itself after sending once", g.dead)
+	th.check("the switch removes itself after sending once", g.dead)
 	# no enemy in the room: gives up after the 11th try (about 10.x s), doors open
 	var st2 := FakeStage.new()
 	root.add_child(st2)
@@ -101,9 +97,9 @@ func _init() -> void:
 	while not g2.done and t < 20.0:
 		g2.step(DT)
 		t += DT
-	_check("no enemy: done about 10.05 s after load (11 tries, first look 0.05 s)", absf(t - 10.05) < 0.1 and g2.tries == 11, "t=%.2f tries=%d" % [t, g2.tries])
+	th.check("no enemy: done about 10.05 s after load (11 tries, first look 0.05 s)", absf(t - 10.05) < 0.1 and g2.tries == 11, "t=%.2f tries=%d" % [t, g2.tries])
 	_run(g2, 0.1)
-	_check("... and the doors get the request", d3.got == [true])
+	th.check("... and the doors get the request", d3.got == [true])
 	# modes 0 / 2
 	var st3 := FakeStage.new()
 	root.add_child(st3)
@@ -114,12 +110,11 @@ func _init() -> void:
 	g3.done = true
 	g3.step(DT)
 	g3.step(DT)
-	_check("mode 2 sends 0x20a byte 0", d4.got == [false])
+	th.check("mode 2 sends 0x20a byte 0", d4.got == [false])
 	# a client does not check the target
 	var st4 := FakeStage.new()
 	root.add_child(st4)
 	var g4 := GimmickEnemySwitch.add_to(st4, {"x": 520, "y": 500, "index": 0, "params": [1]})
 	g4.target_found = true
 	g4.target = null
-	print("DONE fails=", fails)
-	quit(1 if fails else 0)
+	th.finish()
