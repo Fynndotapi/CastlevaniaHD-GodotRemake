@@ -1292,7 +1292,9 @@ func _physics_process(delta: float) -> void:
 	elif turn_t > 0.0 and on_ground and (dir == 0 or vx == 0.0):
 		_play("a%03d" % A_TURN)
 	elif dir != 0 and vx != 0.0:
-		if exe_state == 3:   # state 3: the walk loop (anim 0xc)
+		if exe_state == 5:   # state 5 turn with a direction held: its own anim (0x11), so walk start 9 begins with state 2 (it used to run out under the turn and hold its last frame through state 2: the "walk slides" report, Discord 2026-12-01)
+			_play("a%03d" % A_TURN)
+		elif exe_state == 3:   # state 3: the walk loop (anim 0xc)
 			_play("a%03d" % A_WALK)
 		elif exe_state == 0x15 or exe_state == 0x11:   # walk out of a light landing: anim 0xb
 			_play_dll(0xb)
