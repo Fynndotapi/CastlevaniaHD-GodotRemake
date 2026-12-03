@@ -319,6 +319,10 @@ func _casting() -> bool:
 func _swinging() -> bool:   # weapon swing or soul cast: the attack states 0x17 / 0x18 / 0x19
 	return (attack != null and attack.attacking) or _casting()
 
+func _crouch_turn(dir: int, locked: bool) -> void:
+	if crouching and slide_t < 0.0 and dir != 0 and not locked:
+		facing = dir   # crouch update 0x830aec60 writes facing +0x250 from left / right while +0x22c == 1 (no turn state), BEFORE the jump / slide check: crouch + opposite side + jump slides toward the new side
+
 func action_facing_locked() -> bool:
 	# dllSoma move helper FUN_830ab410 writes facing (+0x250) only while +0x260 == 6 (no attack / soul running), so the lock holds for every character (CONFIRMED (code), 0x830ab410).
 	# Attack/cast timers include endlag. Skills run their own states and are not covered.
@@ -1127,8 +1131,7 @@ func _physics_process(delta: float) -> void:
 			land = 0
 	crouching = on_ground and not hard_landing() and (down_held or slide_t >= 0.0)
 	var facing_locked := action_facing_locked()
-	if crouching and slide_t < 0.0 and dir != 0 and not facing_locked:
-		facing = dir   # crouch update 0x830aec60 writes facing +0x250 from left / right while +0x22c == 1 (no turn state), BEFORE the jump / slide check below: crouch + opposite side + jump slides toward the new side
+	_crouch_turn(dir, facing_locked)
 	if crouching and pressed and slide_t < 0.0:   # crouch state 7 update 0x830aebc0
 		pressed = false
 		if _on_oneway(x, y):   # FUN_830abed0: drop through -> fall state 0xf
