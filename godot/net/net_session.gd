@@ -572,11 +572,11 @@ func _physics_process(dt: float) -> void:
 		ps.append(session.total())
 	var vm := [VIS, local_slot, vis.collect()]
 	net.send(0 if is_host() else 1, ps, false)
-	net.send(0 if is_host() else 1, vm, false)
+	_send_vis(0 if is_host() else 1, vm)
 	if is_host():
 		var wd := vis.collect_world()   # what the host's enemies made this tick (scythe, glyph, mold threads): every client draws it
 		if not wd.is_empty():
-			net.send(0, [VIS, NetVisuals.WORLD, wd], false)
+			_send_vis(0, [VIS, NetVisuals.WORLD, wd])
 	if measure:
 		player_bytes_total += var_to_bytes(ps).size()
 		vis_bytes_total += var_to_bytes(vm).size()
@@ -679,7 +679,10 @@ func _on_packet(from: int, m: Array) -> void:
 			if is_host() and roster.size() > 2:   # relay to the other clients (a client only talks to the host)
 				for r in roster:
 					if int(r[0]) != 1 and int(r[0]) != from:
-						net.send(int(r[0]), m, false)
+						if int(m[0]) == VIS:
+							_send_vis(int(r[0]), m)
+						else:
+							net.send(int(r[0]), m, false)
 			if int(m[0]) == PLAYER:
 				_apply_player(m)
 			else:
@@ -1474,3 +1477,9 @@ func _lobby_client_msg(m: Array) -> void:
 			disbanded.emit(str(m[1]))
 		NOTICE:
 			member_left.emit(str(m[1]))
+
+# A VIS message above one packet (a new node's full variable set, a keyframe) goes reliable: unreliable fragments are dropped often enough that a new
+# replica came late (attack_visual_sync_test). Small diffs stay unreliable (the next one replaces a lost one).
+const VIS_MTU := 1200
+func _send_vis(to: int, msg: Array) -> void:
+	net.send(to, msg, var_to_bytes(msg).size() > VIS_MTU)
