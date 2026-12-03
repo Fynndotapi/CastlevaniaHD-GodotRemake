@@ -53,6 +53,7 @@ var pen: AnimatedSprite2D = null
 var bone: BoneScroll = null     # skull scrollbar (shown only when the rows do not fit)
 var bone_y := 0.0                  # bone track offset from the list top (px)
 var bone_len := -1.0                # bone track length (px); -1 = the visible rows
+var pen_hold := 0.0             # > 0 while the pen holds its check pose after an equip (reset after 2.0 s, 0x823e8d60 pen +0x14)
 var _check_t := -1.0            # > 0 while the check animation runs (input ignored)
 
 static var record := false      # tests: log every kind played
@@ -239,7 +240,17 @@ func _check_time() -> float:
 		t += pen.sprite_frames.get_frame_duration("a001", i)
 	return t / 60.0
 
+# the pen shows the check and returns to idle after `seconds` (equipment list: 2.0 s)
+func pen_check_hold(seconds: float) -> void:
+	if pen:
+		pen.play("a001")
+		pen_hold = seconds
+
 func _process(delta: float) -> void:
+	if pen_hold > 0.0:
+		pen_hold -= delta
+		if pen_hold <= 0.0 and pen:
+			pen.play("a000")
 	if _check_t > 0.0:
 		_check_t -= delta
 		if _check_t <= 0.0:

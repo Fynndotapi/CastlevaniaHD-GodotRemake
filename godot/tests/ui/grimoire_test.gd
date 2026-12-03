@@ -356,6 +356,12 @@ var max_mp := 100.0
 	# list page
 	ge.open_slot(0)
 	_eq("list: frame 60 at (320, 330.67) own size x 2/3; portrait (320, 154.67) 213.33 x 160", [ge.pick_frame.visible, ge.pick_frame.position, snappedf(ge.pick_frame.size.x, 0.01), ge.face.position, ge.face.size], [true, Vector2(320, 330.67), 410.67, Vector2(320, 154.67), Vector2(213.33, 160)])
+	_eq("list: right page picture equip_R0 (black header strip) at (778.67, 96), none on the other modes", [ge.pic_r != null and ge.pic_r.texture.resource_path.ends_with("equip_R0.png"), ge.pic_r.position], [true, Vector2(778.67, 96)])
+	ge.list.pen_check_hold(2.0)
+	_eq("pen holds the check (a001) after an equip", [String(ge.list.pen.animation), ge.list.pen_hold], ["a001", 2.0])
+	ge.list.pen_hold = 0.01
+	await th.wait_until(func(): return ge.list.pen.animation == "a000")
+	_eq("pen back to idle (a000) when the 2.0 s run out", ge.list.pen.animation, "a000")
 	_eq("list: LB / RB frames, no drawn boxes", [ge.lb_rb[0].visible, ge.lb_rb[0].position, ge.lb_rb[1].visible], [true, Vector2(309.33, 96), true])
 	_eq("list: tab 0 current = plain frame 11, tab 1 dim frame 63 (+51); tab x 373.33 / 416; y 106.67", [ge.tab_icons[0].texture.resource_path.ends_with("011.png"), ge.tab_icons[1].texture.resource_path.ends_with("063.png"), ge.tab_icons[0].position, ge.tab_icons[1].position], [true, true, Vector2(373.33, 106.67), Vector2(416, 106.67)])
 	_eq("list: bone scroll bar at (1198.67, 210), length 358; wrap on a fresh press only; tab change kind 2", [ge.list.position.x + ge.list.size.x - 18.0, ge.list.position.y + ge.list.bone_y, ge.list.bone_len, ge.list.wrap_fresh_only, ge.list.tab_se], [1198.67, 210.0, 358.0, true, 2])

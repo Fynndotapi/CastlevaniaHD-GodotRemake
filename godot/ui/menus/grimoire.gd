@@ -332,6 +332,7 @@ static func martial_arts(s: SaveData, char: int) -> Array:   # owned martial art
 
 func _enter(m: Mode, row := 0) -> void:
 	mode = m
+	set_page_pictures("", "equip_R0" if m == Mode.PICK else "")   # +0x2a4: the list's right picture holds the black header strip (shared-widgets.md 6)
 	_set_deco()
 	pages.queue_redraw()
 	match m:
@@ -623,6 +624,7 @@ func equip_current() -> bool:
 	if id == 0:
 		return false
 	if model.equip_slot(id, pick_slot):
+		list.pen_check_hold(2.0)   # the pen holds the check and resets after 2.0 s (pen +0x14)
 		_pick_rows(id)
 		pages.queue_redraw()
 		return true
@@ -942,11 +944,10 @@ func _pick_page(f: Font, id: int, cur: Dictionary, aft: Dictionary) -> void:
 		_item_icon(id, Vector2(520, 795))
 		pk_box.enabled = true   # item box marker 0x823db828(1) at (514.67, 494)
 	_desc_box(f, id, pick_slot)
-	pages.draw_rect(Rect2(808, 140, 280, 34), Color(0.05, 0.04, 0.04))   # header strip
 	pages.draw_string(f, Vector2(1230 * S, _bl(f, 255, BODY)), PICK_TITLE[pick_slot], HORIZONTAL_ALIGNMENT_LEFT, 260, BODY, Color.WHITE)   # widget 46 (white)
 	pages.draw_string(f, Vector2(1300 * S, _bl(f, 314, BODY)), "Items", HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, INK)   # widget 47, text 0x100250
 	pages.draw_string(f, Vector2(1750 * S - 84, _bl(f, 314, BODY)), "Qty.", HORIZONTAL_ALIGNMENT_RIGHT, 84, BODY, INK)   # widget 48 right-aligned, 0x10019f
-	pages.draw_string(f, Vector2(1580 * S, _bl(f, 978, BODY)), sort_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, INK)   # widget 73, left-aligned
+	pages.draw_string(f, Vector2(1580 * S, _bl(f, 978, BODY)), sort_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, Color.WHITE)   # widget 73, left-aligned, white on the picture's lower black strip
 
 # quantity column (0x823eab10): "×" + `% 2d`, left-aligned at x 1136 (1704 x 2/3), in the row colour
 func _draw_quantities(f: Font) -> void:
