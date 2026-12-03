@@ -721,9 +721,23 @@ func _process(dt: float) -> void:
 	advance(dt)
 
 # ---- widgets
-func _w(key: String, text: String, style: int, x: float, y: float, sx: float, sy: float, align := 0, t := -100.0, col := BLACK, red := false) -> void:
-	var trk := t * 0.001 * (36.0 if style == 0 else 24.0) * K
-	widgets.append({"key": key, "text": text, "style": style, "x": x * K, "y": y * K, "sx": sx * K, "sy": sy * K, "align": align, "track": trk, "col": col, "red": red})
+# table of the page being drawn: the top table in MAIN / CATALOG, the Buy or Sell table in LIST (exe widget tables, MenuWidgetTable)
+func _tbl() -> MenuWidgetTable:
+	if mode != Mode.LIST:
+		return MenuWidgetTable.load_page("shop_top")
+	return MenuWidgetTable.load_page("shop_sell" if selling else "shop_buy")
+
+# widget `i` of the page table with the page's text / colour; x / y (1080p) override the values the page code places
+func _t(key: String, text: String, i: int, col := BLACK, red := false, x := NAN, y := NAN) -> void:
+	var tb := _tbl()
+	var w := tb.at(i)
+	var p := tb.pos(i)
+	if not is_nan(x):
+		p.x = x * K
+	if not is_nan(y):
+		p.y = y * K
+	var sc := tb.scale_of(i)
+	widgets.append({"key": key, "text": text, "style": int(w.style), "x": p.x, "y": p.y, "sx": sc.x, "sy": sc.y, "align": int(w.align), "track": tb.tracking(i), "col": col, "red": red})
 
 func widget(key: String) -> Dictionary:
 	for w in widgets:
@@ -741,59 +755,58 @@ func _collect() -> void:
 	var gold := gold_shown()
 	match mode:
 		Mode.MAIN, Mode.CATALOG:
-			_w("shop", "Shop", 0, 530, 248, 1.5, 1.5, 0, -120.0)
+			_t("shop", "Shop", 1)
 			for k in 3:
 				var cur := mode == Mode.MAIN and list.index == k
-				_w("row%d" % k, ["Buy", "Sell", "Exit Shop"][k], 0, 600, 368.0 + 85.0 * k, 1.5, 1.5, 0, -120.0, PURE_RED if cur else BLACK, cur)
-			_w("gold_label", "Gold", 1, 790, 705, 1.5, 1.5, 0, -120.0)
-			_w("gold", str(gold), 1, 1064, 705, 1.5, 1.5, 2, -120.0)
+				_t("row%d" % k, ["Buy", "Sell", "Exit Shop"][k], 2 + k, PURE_RED if cur else BLACK, cur)
+			_t("gold_label", "Gold", 5)
+			_t("gold", str(gold), 6)
 			if mode == Mode.CATALOG:
-				_w("catalog", "Catalog", 0, 1250, 268, 1.5, 1.5, 0, -120.0)
+				_t("catalog", "Catalog", 7)
 				var n := cat_count()
-				var pitch := 74.0 if n == 7 else 63.43
+				var pitch := 74.0 if n == 7 else 63.43   # y re-laid by 0x82437a28
 				for t in n:
 					var cur := list.index == t
-					_w("cat%d" % t, TABS[t], 0, 1420, 368.0 + pitch * t, 1.35, 1.5, 0, -120.0, PURE_RED if cur else BLACK, cur)
+					_t("cat%d" % t, TABS[t], 8 + t, PURE_RED if cur else BLACK, cur, NAN, 368.0 + pitch * t)
 		Mode.LIST:
 			_collect_list(gold)
-	_w("ok", "OK", 1, 656, 1010, 1.5, 1.5, 0, -120.0 if mode != Mode.LIST else -100.0)
-	_w("back", "Back", 1, 896, 1010, 1.5, 1.5, 0, -120.0 if mode != Mode.LIST else -100.0)
+	_t("ok", "OK", 17 if mode != Mode.LIST else 78)
+	_t("back", "Back", 18 if mode != Mode.LIST else 79)
 
 func _collect_list(gold: int) -> void:
-	_w("shop", "Shop", 0, 530, 248, 1.5, 1.5)
-	_w("mode", "Sell" if selling else "Buy", 0, 655, 391, 1.5, 1.5, 1)
+	_t("shop", "Shop", 1)
+	_t("mode", "Sell" if selling else "Buy", 2)
 	var id := current_id()
 	var d := ItemDef.of(id) if id != 0 else null
 	var cur := GrimoireStats.compute(save, char_id)
 	var aft: Dictionary = cur if (d == null or selling or tab_index == 0 or tab_index == HUNTER_TAB) else GrimoireStats.compute(save, char_id, words_for(id))
 	for k in GrimoireStats.ORDER.size():
 		var n: String = GrimoireStats.ORDER[k]
-		var y := 250.0 + 40.0 * k
-		_w("stat%d" % k, n, 1, 808, y, 1.5, 1.5, 0, -50.0)
-		_w("cur%d" % k, str(cur[n]), 1, 975, y, 1.5, 1.5, 2, -50.0)
+		_t("stat%d" % k, n, 3 + k)
+		_t("cur%d" % k, str(cur[n]), 10 + k)
 		var col := BLACK
 		if aft[n] != cur[n]:
 			col = Color8(0, 64, 255) if aft[n] > cur[n] else PURE_RED
-		_w("new%d" % k, str(aft[n]), 1, 1078, y, 1.5, 1.5, 2, -50.0, col)
+		_t("new%d" % k, str(aft[n]), 17 + k, col)
 	var rv := resist_values(id)
 	for k in 11:
-		_w("res%d" % k, "%+d" % rv[k], 1, 620.0 + 144.0 * (k & 3), 538.0 + 48.0 * (k >> 2), 1.5, 1.5, 2, -50.0)
+		_t("res%d" % k, "%+d" % rv[k], 24 + k)
 	if d != null:
-		_w("name", d.item_name, 1, 576, 830, 1.5, 1.5)
+		_t("name", d.item_name, 36)
 		var lines := _wrap(d.desc, 360.0)
 		var pitch := floorf(28.0 - lines.size() + 0.5)
 		for k in lines.size():
-			_w("desc%d" % k, lines[k], 1, 504, 876.0 - lines.size() * 1.5 + pitch * 1.5 * k, 1.5, 1.5)
+			_t("desc%d" % k, lines[k], 37, BLACK, false, NAN, 876.0 - lines.size() * 1.5 + pitch * 1.5 * k)
 		for k in use_line(id).size():
 			var u: Array = use_line(id)[k]
-			_w("use%d" % k, u[0], 1, u[2], 960, 1.5, 1.5, 0, -50.0, u[1])
+			_t("use%d" % k, u[0], 38, u[1], false, u[2])
 	var owned := save.count(id) if d != null else -1
 	var unit := 0 if d == null else (sell_price(id) if selling else price(id))
-	_w("stock_label", "Stock:", 1, 518, 705, 1.5, 1.5)
-	_w("gold_label", "Gold", 1, 790, 705, 1.5, 1.5)
+	_t("stock_label", "Stock:", 46)
+	_t("gold_label", "Gold", 47)
 	if d != null:
-		_w("stock", str(owned), 1, 710, 705, 1.5, 1.5, 2, -50.0, PURE_RED if owned >= MAX_COUNT else BLACK)
-	_w("gold", str(gold), 1, 1064, 705, 1.5, 1.5, 2, -50.0, PURE_RED if (d != null and not selling and save.gold() < unit) else BLACK)
+		_t("stock", str(owned), 48, PURE_RED if owned >= MAX_COUNT else BLACK)
+	_t("gold", str(gold), 49, PURE_RED if (d != null and not selling and save.gold() < unit) else BLACK)
 	for k in ROWS_SHOWN:
 		var i := list.top + k
 		if i >= list.rows.size():
@@ -802,13 +815,13 @@ func _collect_list(gold: int) -> void:
 		var is_cur := i == list.index
 		var col := PURE_RED if is_cur else (PURE_GREEN if r.equipped else BLACK)
 		var red := is_cur or bool(r.equipped)
-		_w("name%d" % k, r.text, 1, 1256, 362.0 + 48.0 * k, 1.5, 1.5, 0, -100.0, col, red)
-		_w("price%d" % k, str(r.price), 1, 1766, 362.0 + 48.0 * k, 1.5, 1.5, 2, -50.0, col, red)
-	_w("cat_title", TABS[tab_index], 1, 1230, 255, 1.5, 1.5, 0, -100.0, WHITE)
-	_w("items", "Items", 1, 1300, 314, 1.5, 1.5)
-	_w("cost", "Cost", 1, 1670, 314, 1.5, 1.5)
-	_w("sort", "Sort", 1, 1320, 962, 1.5, 1.5)
-	_w("sort_label", sort_label(), 1, 1580, 978, 1.5, 1.5, 0, -100.0, WHITE)   # widget 77 (MN-shop-11): white arrab at (1053.33, 652), the current sort label
+		_t("name%d" % k, r.text, 50 + k, col, red)
+		_t("price%d" % k, str(r.price), 62 + k, col, red)
+	_t("cat_title", TABS[tab_index], 74, WHITE)
+	_t("items", "Items", 75)
+	_t("cost", "Cost", 76)
+	_t("sort", "Sort", 80)
+	_t("sort_label", sort_label(), 77, WHITE)   # widget 77 (MN-shop-11): white arrab, the current sort label
 
 # label of the current sort ("" for the default record order, the mode name, "By Type" for every weapon-type key)
 func sort_label() -> String:

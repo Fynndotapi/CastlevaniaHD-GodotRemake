@@ -39,7 +39,7 @@ const DEFAULT_VOLUME := 100                     # 0x821d4774
 const INK := Color(0.1, 0.07, 0.05)
 const RED := Color8(255, 0, 0)
 const GREY := Color8(96, 96, 96)
-const PICTURES := [[155, Vector2(533, 534)], [156, Vector2(1237, 255)]]   # "sound00" / "sound01" (0x823dae00 frames 0x9b / 0x9c) at (464, 144) / (1168, 144) + OPD origin (69, 390) / (69, 111)
+const PICTURES := [[155, Vector2(464, 144)], [156, Vector2(1168, 144)]]   # "sound00" / "sound01" (0x823dae00 frames 0x9b / 0x9c) at these points + the frame's OPD origin (69, 390) / (69, 111), applied in _picture
 # jukebox (1080p)
 const SLOT_AT := Vector2(548.0, 610.0)           # widgets 20..22, pitch 100
 const SLOT_SONG_AT := Vector2(560.0, 650.0)      # widgets 23..25, pitch 100
@@ -177,7 +177,7 @@ func _ready() -> void:
 	list.confirmed.connect(_on_confirm)
 	back.connect(func(): _leave())
 
-func _picture(frame: int, at: Vector2) -> void:   # top-left (origin applied), own size x 2/3
+func _picture(frame: int, at: Vector2) -> void:   # at + the frame's OPD origin (as Window Settings), own size x 2/3
 	var path := EQUIP + "/frames/%03d.png" % frame
 	if not ResourceLoader.exists(path):
 		return
@@ -185,10 +185,13 @@ func _picture(frame: int, at: Vector2) -> void:   # top-left (origin applied), o
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	r.texture = load(path)
-	r.position = at * K
-	r.size = r.texture.get_size() * K
+	var o := Vector2.ZERO
 	if FileAccess.file_exists(EQUIP + "/object.json"):
 		r.material = OpdLoader.make_material(EQUIP)
+		var fr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(EQUIP + "/object.json")).frames[frame]
+		o = Vector2(float(fr.ox), float(fr.oy))
+	r.position = (at + o) * K
+	r.size = r.texture.get_size() * K
 	root.add_child(r)
 	root.move_child(r, list.get_index())
 
