@@ -394,7 +394,7 @@ func _load_charge_assets() -> void:
 	_p_off = sf.get_meta("offsets")["a000"][2]
 	_plow.material = _mat_norm
 	_pfront.material = _mat_norm
-	_start_spr = AnimatedSprite2D.new()
+	_start_spr = StepSprite.new()
 	_start_spr.sprite_frames = sf
 	_start_spr.material = _mat_norm
 	_start_spr.centered = false

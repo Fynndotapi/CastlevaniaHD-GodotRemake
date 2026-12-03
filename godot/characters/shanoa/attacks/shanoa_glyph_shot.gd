@@ -236,7 +236,7 @@ func _ready() -> void:
 			add_child(body_node)
 
 func _anim_sprite(an: String) -> AnimatedSprite2D:
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = sf
 	s.material = mat
 	s.centered = false

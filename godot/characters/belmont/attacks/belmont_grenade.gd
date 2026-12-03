@@ -102,7 +102,7 @@ func _fx_at(at: Vector2) -> void:
 	if _fx_sf == null:
 		_fx_sf = OpdLoader.load_object(FX_DIR)
 		_fx_mat = OpdLoader.make_material(FX_DIR)
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = _fx_sf
 	s.material = _fx_mat
 	s.centered = false

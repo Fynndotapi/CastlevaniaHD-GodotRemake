@@ -31,7 +31,7 @@ var target: Node2D = null
 var wander := Vector2.ZERO
 var silent := false                   # Tetra Spirit: only the first of the four plays the cast sound (+0x180)
 var targets: Callable = Callable()   # -> Array of enemies (CharacterSpells._targets)
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 
 var cast_point := Vector2.ZERO   # the ripple's centre (`0x82548090(cast point, 30, 0xffffffff, 0, 0, 16, 15)`)
 

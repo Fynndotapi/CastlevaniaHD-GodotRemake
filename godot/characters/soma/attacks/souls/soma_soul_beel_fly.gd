@@ -26,7 +26,7 @@ func _ready() -> void:
 	base = position
 	if FileAccess.file_exists(DIR + "/object.json"):
 		_sf = OpdLoader.load_object(DIR, true)
-		spr = AnimatedSprite2D.new()
+		spr = StepSprite.new()
 		spr.sprite_frames = _sf
 		spr.material = OpdLoader.make_material(DIR)
 		if spr.material is ShaderMaterial:

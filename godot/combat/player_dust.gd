@@ -58,7 +58,7 @@ func _feet() -> Vector2:   # owner body-rect bottom centre (0x82448998)
 	var r := owner_player.body_rect()
 	return Vector2(r.get_center().x, r.end.y)
 
-func _process(dt: float) -> void:
+func _physics_process(dt: float) -> void:
 	if owner_player == null or not is_instance_valid(owner_player):
 		queue_free()
 		return

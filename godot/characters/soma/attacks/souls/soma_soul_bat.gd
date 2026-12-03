@@ -84,7 +84,7 @@ func setup_bat(i: int, count: int, facing: int, dmg: float, origin: Vector2) -> 
 func _ready() -> void:
 	if not FileAccess.file_exists(DIR + "/object.json"):
 		return
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = OpdLoader.load_object(DIR, true)   # object position = canvas pivot (SPRITES.md "Frame pivot")
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false

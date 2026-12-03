@@ -19,6 +19,7 @@ const SE_LEARN := 0x181            # SE_PL_GRIFF_LEARN (loop) during the flight
 const SE_GET := 0x180              # SE_PL_GRIFF_GET on arrival
 const ITEM_BASE := 0x80d           # learn item 2061 + kind (glyph category 9: Ignis, Grando, Fulgur)
 const RARITY := [1, 1, 2, 3]       # glyphset rows 0..3 record +0x38 (3 = Nitesco, the Nova Skeleton's kind-3 glyph)
+const NET_SKIP := ["target", "tri", "se_loop", "_mat"]   # online replica (NetVisuals): variables its _draw does not read
 const RARITY_BASE := [15, 1500, 1200, 800, 200, 50]   # 0x821d4924, x5 for glyphs
 
 var kind := 0
@@ -64,7 +65,8 @@ func _ready() -> void:
 		for c in 5:
 			var h := Vector2(c * 0.25 * SIZE - 0.5 * SIZE, r * 0.25 * SIZE - 0.5 * SIZE)
 			parts.append({"off": h, "home": h, "dir": Vector2.ZERO, "v": 0.0, "w": 0.0, "k": 0.0, "delay": 0.0, "acc": 0.0, "arrived": false})
-	MazeSpellStreaks.spawn(get_parent(), position)   # 0x82231808: 20 streaks implode from a 42 px ring
+	if not has_meta(NetVisuals.REPLICA):   # a copy on another console (NetVisuals replica) draws the glyph only: no effects of its own
+		MazeSpellStreaks.spawn(get_parent(), position)   # 0x82231808: 20 streaks implode from a 42 px ring
 
 ## The maze's per-frame drive (Think state 4 sub 3): a new target while running / absorbing; switching away mid-absorb aborts.
 func set_target(tgt: Node2D) -> void:

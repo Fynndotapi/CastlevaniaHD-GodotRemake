@@ -141,6 +141,7 @@ func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_c
 	session.other_scores.clear()
 	_interp.clear()
 	vis.setup(objs.get_parent() as Node2D, players, local_slot)   # the level: attack objects are added under it
+	vis.world_source = is_host()   # the host streams what its enemies make (NetVisuals.collect_world)
 	if local_slot >= 0 and local_slot < players.size():
 		var own: Player = players[local_slot]
 		if not own.sound_made.is_connected(_sound_send):
@@ -410,6 +411,7 @@ func _send_shots() -> Array:   # announces / retires shots (reliable); returns t
 				gone.append(sh.id)
 			sh["sent"] = false
 			sh["done"] = true
+			vis.forget_shot(sh.id)
 			continue
 		if not sh.sent:
 			sh["sent"] = true
@@ -420,12 +422,13 @@ func _send_shots() -> Array:   # announces / retires shots (reliable); returns t
 		if n is Node2D:
 			var lk := shot_look(n)   # only when it changed, and every SHOT_LOOK_HEAL s (the stream is unreliable): bytes (M5/34 bandwidth)
 			sh["look_t"] = float(sh.get("look_t", 0.0)) + 1.0 / SEND_HZ
-			if lk != sh.get("look") or sh.look_t >= SHOT_LOOK_HEAL:
+			var heal: bool = sh.look_t >= SHOT_LOOK_HEAL
+			if lk != sh.get("look") or heal:
 				sh["look"] = lk
 				sh["look_t"] = 0.0
 			else:
 				lk = []
-			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead, lk])
+			live.append([sh.id, n.position.x, n.position.y, n.rotation, n.visible, ("dead" in n) and n.dead, lk, vis.shot_vars(n, sh.id, heal)])   # [7] script variables of a shot that draws in _draw()
 	if not gone.is_empty():
 		_send_members([SHOT_DEL, gone])
 	objs.shots = objs.shots.filter(func(sh): return not sh.get("done", false))
@@ -444,6 +447,8 @@ func _shots_apply(list: Array) -> void:
 				s.dead = true
 			if e.size() > 6:
 				_shot_look_apply(s, e[6])
+			if e.size() > 7 and not (e[7] as Dictionary).is_empty():
+				vis.apply_shot_vars(s, e[7])
 
 ## A client's shot runs no script (StageObjects.spawn_net_shot), so whatever its script does to its body sprite (`spr`: frame stepping, spin, fades,
 ## flips) froze there (M5/34). Generic: the node's modulate plus its `spr` anim / frame / rotation / scale / flip / modulate / visible. [] = no `spr`.
@@ -568,6 +573,10 @@ func _physics_process(dt: float) -> void:
 	var vm := [VIS, local_slot, vis.collect()]
 	net.send(0 if is_host() else 1, ps, false)
 	net.send(0 if is_host() else 1, vm, false)
+	if is_host():
+		var wd := vis.collect_world()   # what the host's enemies made this tick (scythe, glyph, mold threads): every client draws it
+		if not wd.is_empty():
+			net.send(0, [VIS, NetVisuals.WORLD, wd], false)
 	if measure:
 		player_bytes_total += var_to_bytes(ps).size()
 		vis_bytes_total += var_to_bytes(vm).size()

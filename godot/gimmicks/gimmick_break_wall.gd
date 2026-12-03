@@ -276,7 +276,7 @@ func dust() -> Array:
 	var r := rect()
 	var n := "a%03d" % DUST_ANIM
 	for i in DUST_COUNT:
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = _com
 		s.material = _com_mat
 		s.centered = false

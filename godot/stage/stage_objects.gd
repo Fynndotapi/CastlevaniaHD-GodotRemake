@@ -431,6 +431,7 @@ func track_shot(s: Node, owner_enemy: Node) -> void:
 	if not (("harmful" in s) or s.has_method("hit_rects")) or scr == null or String(scr.resource_path).is_empty():
 		return
 	shots.append({"id": _shot_seq, "node": s, "owner": owner_enemy, "sent": false})
+	s.set_meta("net_shot", true)   # streamed by the shot stream: NetVisuals' world source leaves it alone
 	_shot_seq += 1
 
 static func _plain(v: Variant, depth := 0) -> bool:   # data only: no Object / Callable anywhere inside
@@ -870,6 +871,8 @@ func _add_static_enemy(en: Dictionary) -> void:
 	e.stat_f = boss_stat_floats() if e.boss else normal_stat_floats()   # set.dat floats [3..5] with obj+0xec else [0..2] (0x82240538): normal file / _set_hard.dat (Dracula Hard: x2 HP / ATK / DEF per form)
 	e.setup(dir, json, session.nearest_player(e.position), hard)
 	static_enemies.append(e)
+	if e is EnemyMenace:   # his five LastBombs follow him in the list on every console (net snapshot indices)
+		e.make_bombs()
 	if en.name in BOSS_NAMES or e.boss:
 		if boss == null:
 			boss = e

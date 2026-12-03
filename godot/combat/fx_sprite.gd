@@ -1,7 +1,7 @@
 # A generic effect object of the p_com00 set (class vtable 0x821e08c8: ctors 0x8222d4d0 (anims 0 1 2 3 4 5 10 11), 0x8222d6d0 (hit anims), 0x8222de38 (anims
 # 0x34..0x36), 0x8222dd18 (smoke 0x21)). Base update 0x822285a8: pos += vel x dt, vel += accel x dt (px/s, px/s^2). Plays its anim once (or loops for `life`), then is
 # removed. Runs itself and frees itself.
-class_name FxSprite extends AnimatedSprite2D
+class_name FxSprite extends StepSprite
 
 const DIR := "res://assets/fx/common/com00"
 static var _sf: SpriteFrames = null
@@ -86,6 +86,7 @@ func _place() -> void:
 	offset = o
 
 func _physics_process(dt: float) -> void:
+	super(dt)
 	position += vel * dt
 	vel += accel * dt
 	rotation += spin * dt

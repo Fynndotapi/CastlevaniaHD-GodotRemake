@@ -68,7 +68,7 @@ func _ready() -> void:
 ## FS-G1: the 0x4c-byte glow object 0x821eb500 around part 0's sprite: optcam, amount 1, power 0.2 at the launch, normal blend, anim 0, scale 0 at the start.
 func _build_lens() -> void:
 	var sf := OpdLoader.load_object(SPR, true)
-	lens = AnimatedSprite2D.new()
+	lens = StepSprite.new()
 	lens.sprite_frames = sf
 	lens.centered = false
 	lens.rotation = heading.angle() - PI / 2.0
@@ -226,7 +226,7 @@ func _trails() -> void:
 
 ## One p_com00 trail effect: the grey smoke puff (ani_smoke02, palette row 161, 0.3 s, scale b -> 1.2 b, b = 0.8..1.2, colour 0x999999) or the additive fire spark
 ## (ani_fire00..02, palette row 171, white alpha 128, plays once).
-class Trail extends AnimatedSprite2D:
+class Trail extends StepSprite:
 	const DIR := "res://assets/fx/common/com00"
 	static var _sf: SpriteFrames = null
 	static func frames() -> SpriteFrames:
@@ -278,6 +278,7 @@ class Trail extends AnimatedSprite2D:
 			offset = sprite_frames.get_meta("offsets")[animation][frame]
 
 	func _physics_process(dt: float) -> void:
+		super(dt)
 		if not smoke:
 			return
 		age += dt

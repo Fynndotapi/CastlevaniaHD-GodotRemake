@@ -24,7 +24,7 @@ static func _load() -> bool:
 static func _sprite(anim: int, pos: Vector2) -> AnimatedSprite2D:
 	var n := "a%03d" % anim
 	var offs: Array = _sf.get_meta("offsets")[n]
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = _sf
 	s.material = _mat
 	s.centered = false

@@ -349,3 +349,26 @@ func contact_damage(player_rect: Rect2, player_def: float, player_mnd: float, pl
 	if hp <= 0.0 or not visible or not HitCheck.any(contact_shapes(), player_rect):
 		return 0.0
 	return CvDamage.enemy_hits_player(float(power), flags, player_def, player_mnd, player_max_hp, p_resist)
+
+# ---- online copy (M5/34): Menace's AI launches the bombs on the host; a copy takes state / anim / visible from the snapshot and these fields (part scale, mirror,
+# tint, no-box flag, box power: all set by the host's think only). Layout INFERRED, ours (exe layout M5/30). The death bursts are local effects: the copy starts them
+# when it sees the kill (the host's think does the same in state 10).
+var _p_bursted := false
+
+func net_extra() -> Array:
+	return [part_scale, flip, tint.to_rgba32(), gone, power]
+
+func net_apply_extra(a: Array) -> void:
+	part_scale = float(a[0])
+	flip = int(a[1])
+	tint = Color.hex(int(a[2]))
+	gone = bool(a[3])
+	power = int(a[4])
+	_apply_look()
+	_place_sprite()
+
+func _puppet_step(_dt: float) -> void:
+	if _net_dead != _p_bursted:
+		_p_bursted = _net_dead
+		if _net_dead:
+			_death_bursts(position)

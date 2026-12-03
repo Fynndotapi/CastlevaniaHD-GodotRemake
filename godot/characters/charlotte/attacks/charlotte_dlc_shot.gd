@@ -251,7 +251,7 @@ func _emit_scythe() -> void:
 	var v := u * SCYTHE_SPEED
 	var holder := Node2D.new()
 	holder.position = spec_pos + u * rng.randf_range(SPAWN_DIST.x, SPAWN_DIST.y)
-	var spr := AnimatedSprite2D.new()
+	var spr := StepSprite.new()
 	spr.sprite_frames = _scythe_sf
 	spr.material = OpdLoader.make_material(SCYTHE_DIR)
 	spr.centered = false

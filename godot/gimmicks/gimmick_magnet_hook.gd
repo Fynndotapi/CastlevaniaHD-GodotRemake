@@ -42,7 +42,7 @@ func build() -> void:
 	var mat := OpdLoader.make_material(DIR)
 	var n := "a%03d" % ANIM
 	for pt in points:
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = sf
 		s.material = mat
 		s.centered = false

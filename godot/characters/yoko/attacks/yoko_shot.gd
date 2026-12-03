@@ -164,7 +164,7 @@ func _ready() -> void:
 			sf_fire = OpdLoader.load_object(SPR_FIRE)
 			mat_fire = OpdLoader.make_material(SPR_FIRE)
 			for k in 2:
-				var s := AnimatedSprite2D.new()
+				var s := StepSprite.new()
 				s.sprite_frames = sf_fire
 				s.material = mat_fire
 				s.centered = false
@@ -198,7 +198,7 @@ func _ready() -> void:
 		2:
 			sf_ice = OpdLoader.load_object(SPR_ICE)
 			mat_ice = OpdLoader.make_material(SPR_ICE)
-			var s := AnimatedSprite2D.new()
+			var s := StepSprite.new()
 			s.sprite_frames = sf_ice
 			s.material = mat_ice
 			s.centered = false

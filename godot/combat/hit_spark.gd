@@ -5,7 +5,7 @@
 # blood emitter 0x822287d8 (BloodEffect, CONFIRMED), without blood the generic spark type 0 (value 0xd5) = anim 0x3f; fire = flame class 0x82228780, NOT traced:
 # stand-in anim 0x0d hit_fire (INFERRED).
 # Played once at 60 ticks/s, then freed. Draw order above the enemy (z) INFERRED; the +0x58 value 0xd5 is not decoded.
-class_name HitSpark extends AnimatedSprite2D
+class_name HitSpark extends StepSprite
 const DIR := "res://assets/fx/common/com00"
 const TYPE_ANIM := [0x3f, 0x0e, 0x0f, 0x10, 0x11, 0x3e]
 const ELEMENT_TYPE := [[0x1000, 3], [0x800, 4], [0x400, 2], [0x200, 1], [0x100, 6], [0x20, 6], [0x80, 6], [0x40, 0]]

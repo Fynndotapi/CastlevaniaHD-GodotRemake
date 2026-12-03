@@ -70,7 +70,7 @@ func _make_sprites() -> void:
 	sf = OpdLoader.load_object(DIR)
 	var mat := OpdLoader.make_material(DIR)
 	for i in 3:
-		var a := AnimatedSprite2D.new()
+		var a := StepSprite.new()
 		a.sprite_frames = sf
 		a.material = mat
 		a.centered = false
@@ -81,7 +81,7 @@ func _make_sprites() -> void:
 	_play(1, 1, false)
 	_play(2, door_anim, false)
 	if FileAccess.file_exists(BLOOD_DIR + "/object.json"):
-		blood = AnimatedSprite2D.new()
+		blood = StepSprite.new()
 		blood.sprite_frames = OpdLoader.load_object(BLOOD_DIR)
 		blood.material = OpdLoader.make_material(BLOOD_DIR)
 		blood.centered = false

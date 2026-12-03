@@ -44,7 +44,7 @@ var is_solid := Callable()          # not used by the block test (AL-I-2)
 var overlay_at := Callable()        # 0x823c2230 overlay byte test (StageHit.overlay_point); set by _add_shot (AL-I-2)
 var room_of := Callable()   # StageHit.room_px (set by _add_shot)
 var room0 := -1
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 var slot_t := PackedFloat32Array()
 var started := false
 
@@ -146,12 +146,13 @@ func _puff() -> void:   # "bom" puff at a polar offset rand[8, 16], drifting wit
 	get_parent().add_child(p)
 	p.play(ANIM_BOM)
 
-class DarkPuff extends AnimatedSprite2D:
+class DarkPuff extends StepSprite:
 	const LIFE := 0.7   # 0x822338e0(0.7, fx, 1): alpha (0.7 - t) / 0.7, removed at t >= 0.7
 	var v := Vector2.ZERO
 	var acc := Vector2.ZERO
 	var age := 0.0
 	func _physics_process(delta: float) -> void:
+		super(delta)
 		var dt := minf(delta, Player.DT_MAX)
 		position += v * dt   # 0x822285a8: pos += vel dt, then vel += accel dt
 		v += acc * dt
@@ -180,7 +181,7 @@ func _make_glow() -> void:
 	glow_holder = Node2D.new()
 	glow_holder.scale = Vector2(1.5, 1.5)
 	glow_holder.z_index = -1
-	glow = AnimatedSprite2D.new()
+	glow = StepSprite.new()
 	glow.sprite_frames = spr.sprite_frames
 	glow_mat = Optcam.material(spr.material, 1.0, 0.05, OpdLoader.BLEND_NORMAL)   # DI-G2: shader index 5, amount 1.0, power 0.05, normal blend (0x824bee18)
 	glow.material = glow_mat

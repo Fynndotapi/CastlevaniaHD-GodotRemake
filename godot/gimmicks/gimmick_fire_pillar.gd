@@ -123,7 +123,7 @@ func build() -> void:
 	_make_segments()   # states 0/1 (0x82390ae0, 0x82390bf0) are folded in; the 3-frame start is kept by `state`
 
 func _make_sprite(anim: int) -> AnimatedSprite2D:
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = frames
 	s.material = mat
 	s.centered = false

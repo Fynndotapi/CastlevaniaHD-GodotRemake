@@ -110,7 +110,7 @@ func build() -> void:
 		pedestal.position = Vector2(fr.ox, fr.oy)
 		pedestal.z_index = Z_BOOK
 		add_child(pedestal)
-		kira = AnimatedSprite2D.new()
+		kira = StepSprite.new()
 		kira.sprite_frames = sf
 		var add_mat := ShaderMaterial.new()   # V 2026-10-26: the sparkle frames are a dark base + cyan glint overlay, drawn ADDITIVE at alpha 0x80 (0x82399b10); normal blend turned the gold blue
 		add_mat.shader = load("res://formats/palette_sprite_add.gdshader")
@@ -124,7 +124,7 @@ func build() -> void:
 		kira.animation_finished.connect(func():
 			kira.visible = false
 			kira_flag = false)
-		book = AnimatedSprite2D.new()
+		book = StepSprite.new()
 		book.sprite_frames = sf
 		book.material = mat
 		book.centered = false
@@ -172,7 +172,7 @@ func _build_fx() -> void:
 		var mat := OpdLoader.make_material(COM_DIR)
 		for i in SPARKS:
 			var sp := Spark.new()
-			sp.spr = AnimatedSprite2D.new()
+			sp.spr = StepSprite.new()
 			sp.spr.sprite_frames = sf
 			sp.spr.material = mat
 			sp.spr.centered = false

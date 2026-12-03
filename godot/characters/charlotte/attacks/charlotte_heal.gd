@@ -179,7 +179,7 @@ func _sparkle() -> void:
 
 ## Heal sparkle (class 0x82507300, vtable 0x821edcf8): p_com00 anim 0x1e / 0x1f looped at anim speed 0.3, additive, rising and slowing, alpha = clamp(life - age, 0, 1).
 ## Frees itself at the end of its life (it outlives the zone, as in the exe).
-class HealSparkle extends AnimatedSprite2D:
+class HealSparkle extends StepSprite:
 	const DIR := "res://assets/fx/common/com00"
 	static var _sf: SpriteFrames = null
 	static var _mat: Material = null
@@ -210,6 +210,7 @@ class HealSparkle extends AnimatedSprite2D:
 			offset = sprite_frames.get_meta("offsets")[animation][frame]
 
 	func _physics_process(dt: float) -> void:
+		super(dt)
 		dt = minf(dt, Player.DT_MAX)
 		age += dt
 		if age > life:

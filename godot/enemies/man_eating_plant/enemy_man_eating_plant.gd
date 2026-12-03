@@ -485,6 +485,7 @@ func _on_death() -> void:   # OnDeath 0x8235abe0
 
 func _reset() -> void:
 	seen = false
+	_puppet_dead = false
 	entry = false
 	death_t = 0.0
 	fx_done = 0
@@ -492,3 +493,37 @@ func _reset() -> void:
 		head.rotation = 0.0
 	position = spawn_pos
 	_init_state()
+
+# ---- online copy (M5/34, COOP.md): the host's think moves the parts; a puppet takes state / facing / head anim from the snapshot and runs the draw clocks itself.
+# net_extra: awake (the open boxes a client's attack tests), the sway / bulb clocks at 0.5 s steps (the copy corrects a drift above 0.75 s; INFERRED, ours: exe layout M5/30).
+var _puppet_dead := false     # the copy has started its death run (timer, effects)
+
+func net_extra() -> Array:
+	return [awake, snappedf(sway, 0.5), snappedf(clock, 0.5)]
+
+func net_apply_extra(a: Array) -> void:
+	_puppet_ready()
+	awake = bool(a[0])
+	if absf(wrapf(float(a[1]) - sway, -SWAY_T * 0.5, SWAY_T * 0.5)) > 0.75:
+		sway = float(a[1])
+	if state < S_DEAD and absf(wrapf(float(a[2]) - clock, -CLOCK_WRAP * 0.5, CLOCK_WRAP * 0.5)) > 0.75:
+		clock = float(a[2])
+
+func _puppet_ready() -> void:   # the copy never ran Init (the session clears _first): the head and the nine parts exist from the first snapshot on
+	if head == null:
+		var st := state
+		_init_state()
+		state = st
+
+func _puppet_step(dt: float) -> void:
+	_puppet_ready()
+	if state == S_DEAD:
+		if not _puppet_dead:
+			_puppet_dead = true
+			entry = true   # the death entry block: anim 0, SE 0x6b, t = 0
+		_death(dt)
+	elif state < S_DEAD:
+		_sway(dt)
+		_clock(dt)
+		if awake:
+			parity ^= 1   # the open registration flips it every update (0x8235b8f8)

@@ -24,7 +24,7 @@ var atk: AlucardAttack
 var hand := -1             # -1 = no shield raised
 var item: ItemDef = null
 var sf: SpriteFrames = null
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 var anim_index := -1       # +0x3c: -1 at the raise
 var last_facing := 1       # +0x44: the facing drawn last
 var _clock := 0.0

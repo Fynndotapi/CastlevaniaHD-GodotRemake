@@ -67,7 +67,7 @@ func _solid(p: Vector2) -> bool:
 
 ## An animated part of the OPD (anim index n), uncentred, placed by the frame offsets (SpriteFlip.place).
 func new_part(anim: int, looped: bool, mirror: bool, parent: Node = null) -> AnimatedSprite2D:
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	var nm := "a%03d" % anim
 	sf.set_animation_loop(nm, looped)
 	s.sprite_frames = sf

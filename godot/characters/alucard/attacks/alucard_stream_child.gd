@@ -52,7 +52,7 @@ func _ready() -> void:
 			Player.attack_se(self, 0xbf, position)
 		if FileAccess.file_exists(SP06 + "/object.json"):
 			var sf := OpdLoader.load_object(SP06)
-			spr = AnimatedSprite2D.new()
+			spr = StepSprite.new()
 			spr.sprite_frames = sf
 			spr.material = OpdLoader.make_material(SP06)
 			spr.centered = false

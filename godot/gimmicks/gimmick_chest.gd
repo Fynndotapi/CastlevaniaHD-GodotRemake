@@ -109,7 +109,7 @@ func build() -> void:
 	if not FileAccess.file_exists(dir + "/object.json"):
 		return
 	var sf := OpdLoader.load_object(dir)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = sf
 	spr.material = OpdLoader.make_material(dir)
 	spr.material.set_shader_parameter("palette_offset", PALETTE[type] if type < PALETTE.size() else 0)

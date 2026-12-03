@@ -42,7 +42,7 @@ func build() -> void:
 	if not FileAccess.file_exists(DIR + "/object.json"):
 		return
 	frames = OpdLoader.load_object(DIR)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = frames
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false

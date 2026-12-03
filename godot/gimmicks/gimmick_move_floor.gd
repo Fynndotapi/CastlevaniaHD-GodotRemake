@@ -57,7 +57,7 @@ func setup(at: Vector2, reverse: bool) -> void:
 		seg = 1 if path.size() > 1 else 0
 	if FileAccess.file_exists(DIR + "/object.json"):
 		var sf := OpdLoader.load_object(DIR)
-		spr = AnimatedSprite2D.new()
+		spr = StepSprite.new()
 		spr.sprite_frames = sf
 		spr.material = OpdLoader.make_material(DIR)
 		spr.centered = false

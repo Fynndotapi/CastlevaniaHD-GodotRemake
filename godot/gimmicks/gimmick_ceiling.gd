@@ -265,7 +265,7 @@ func dust(a: Vector2, b: Vector2, n: int) -> Array:
 	for i in n:
 		var pos := a + (line * (float(i) / float(maxi(n - 1, 1))) if n > 1 else Vector2.ZERO)
 		pos += along * randf_range(-0.5, 0.5) * s + across * randf_range(-0.2, 0.2) * s
-		var sp := AnimatedSprite2D.new()
+		var sp := StepSprite.new()
 		sp.sprite_frames = _com
 		sp.material = _com_mat
 		sp.centered = false

@@ -1,7 +1,7 @@
 # gearobj (background gear animation, class 2, vtable 0x821e64c0), docs/gimmicks/gearobj.md. p0 type 0..26 (table 0x821d6958):
 # 0..3 = p_gear00 anims 0..3, 4..25 = p_gear01 anims 0..21; p1 == 1 mirrored. No collider, sound or messages.
 # Draw: layer 2 (BG band), depth runtime global [0x829225b4] (p_gear00) / [0x829225b0] (p_gear01): values read 2026-11-16: p_gear00 20131.072, p_gear01 20065.535 (DrawOrder.gear_z: in front of the fg tiles, behind the candles).
-class_name GimmickGearDeco extends AnimatedSprite2D
+class_name GimmickGearDeco extends StepSprite
 const DIR := "res://assets/gimmicks/gearobj/"
 
 static func add_to(so: Node, o: Dictionary) -> Node2D:

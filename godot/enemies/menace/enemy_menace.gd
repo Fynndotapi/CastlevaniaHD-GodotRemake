@@ -277,7 +277,7 @@ func _think(dt: float) -> void:
 	_refresh_target()
 	_weak_flags()
 	_burn(dt)
-	_make_bombs()
+	make_bombs()
 	_overlays(dt)
 	match state:
 		S_READY: _ready_step()
@@ -618,7 +618,9 @@ func _death_step() -> void:   # 0x822a6320
 
 # ---- LastBomb children (docs/enemies/LastBomb.md "Menace's side") ----
 # 0x8229ddb0 (his set.dat-param call, first update): 5 LastBomb objects at (-100, -100), max HP 1 (Hard 20), idle in state 1.
-func _make_bombs() -> void:
+# Online (M5/34): StageObjects calls it at stage build on every console, right after he joins the list, so the five are in the same place of the enemy list
+# everywhere (the snapshot indices must match); the copy's bombs are puppets (the session marks every listed enemy) and the host's AI launches them.
+func make_bombs() -> void:
 	if _bombs_made or get_parent() == null:
 		return
 	_bombs_made = true
