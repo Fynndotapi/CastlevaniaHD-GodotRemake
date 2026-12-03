@@ -23,6 +23,7 @@ const CUT_FALL_GRAVITY := 627.2   # DAT_830921ec: state 0x10 Enter 0x830ad380 (a
 # dive kick = state 0x16 (air, down + jump after the double jump), Enter 0x830adec0 / Update 0x830ae0d8
 const KICK_VX := 260.0     # DAT_830921b0, digital direction (analog stick scaling not built)
 const KICK_VY := 450.0     # DAT_830921b4, no gravity while kicking
+const KICK_LEDGE_STEP := 10   # Provisional incoming kick/lip correction; original limit still needs measurement.
 const KICK_BOUNCE_HOLD := 0.5   # 0x830ae0d8: the bounce rise counts as held for 0.5 s (past CUT_TIME, so it is never cut)
 const KICK_BOUNCE_VY := -300.0  # DAT_830921c0: kick hit something (obj+0x27c set by the exe hit code 0x8244b258) -> state 0xb
 # slide = state 0xa (crouch + jump on solid floor), Enter 0x830acc18 / Update 0x830acd70 (CHARACTER_PHYSICS.md "Slide")
@@ -851,6 +852,17 @@ func _blocked(x: int, y: int, box := Rect2()) -> bool:   # collision box with fe
 		yy -= 8
 	return hit.solid(x1, top) or hit.solid(x2, top) or hit.solid(x, top)
 
+func _kick_ledge_lift(x: int, y: int) -> int:
+	if not bool(ProjectSettings.get_setting("gameplay/intentional_bugs/dive_kick_ledge_correction", false)):
+		return 0
+	if air != Air.KICK or kick_vx == 0.0 or vel.y <= 0.0:
+		return 0
+	# Recreate a shallow incoming corner catch without raising normal jumps or ignoring walls.
+	for lift in range(1, KICK_LEDGE_STEP + 1):
+		if not _blocked(x, y - lift) and _floor_below(x, y - lift, false):
+			return lift
+	return 0
+
 func _floor_below(x: int, y: int, check_oneway: bool) -> bool:  # support directly under feet row y
 	var b := col_box()
 	for dx in [int(b.position.x), 0, int(b.end.x)]:   # the same edge columns as _blocked: an inset probe let an edge resting on a ledge's last column fall past it into the ledge (bug report 2026-12-01)
@@ -1225,12 +1237,20 @@ func _physics_process(delta: float) -> void:
 	var target := fx + vx + pull_x
 	while int(floor(target)) != x:
 		var nx := x + (1 if target > x else -1)
-		if not _blocked(nx, y):
+		var blocked := _blocked(nx, y)
+		var kick_lift := _kick_ledge_lift(nx, y) if blocked and not on_ground else 0
+		if not blocked:
 			x = nx
 		elif on_ground and not _blocked(nx, y - 1):
 			x = nx; y -= 1
 		elif on_ground and not _blocked(nx, y - 2):
 			x = nx; y -= 2
+		elif kick_lift > 0:
+			x = nx; y -= kick_lift
+			fy = float(y)
+			on_ground = true
+			_land(vel.y)
+			vel.y = 0.0
 		else:
 			target = x; vx = 0; slide_vx = 0.0; dash_vx = 0.0; land_vx = 0.0; air_mvx = 0.0
 			break
