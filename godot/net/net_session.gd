@@ -676,13 +676,8 @@ func _on_packet(from: int, m: Array) -> void:
 		PLAYER, VIS:
 			if players.is_empty():
 				return   # back in the lobby while the others are still in the stage
-			if is_host() and roster.size() > 2:   # relay to the other clients (a client only talks to the host)
-				for r in roster:
-					if int(r[0]) != 1 and int(r[0]) != from:
-						if int(m[0]) == VIS:
-							_send_vis(int(r[0]), m)
-						else:
-							net.send(int(r[0]), m, false)
+			if is_host() and roster.size() > 2:
+				_relay(from, m)
 			if int(m[0]) == PLAYER:
 				_apply_player(m)
 			else:
@@ -1483,3 +1478,11 @@ func _lobby_client_msg(m: Array) -> void:
 const VIS_MTU := 1200
 func _send_vis(to: int, msg: Array) -> void:
 	net.send(to, msg, var_to_bytes(msg).size() > VIS_MTU)
+
+func _relay(from: int, m: Array) -> void:   # host: a PLAYER / VIS message on to the other clients (a client only talks to the host)
+	for r in roster:
+		if int(r[0]) != 1 and int(r[0]) != from:
+			if int(m[0]) == VIS:
+				_send_vis(int(r[0]), m)
+			else:
+				net.send(int(r[0]), m, false)
