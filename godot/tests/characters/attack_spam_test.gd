@@ -5,10 +5,23 @@ extends SceneTree
 var th := TestHarness.new(self)
 var p: Player
 var a: SomaAttack
+# The body anim runs on process (wall-clock) time, the weapon tick on physics frames: they only agree while frames stay near 60 fps.
+# A hitch (a frame longer than HITCH_USEC) during a swing taints it: the body-vs-weapon sync check is skipped until the next swing
+# (a loaded machine or a long first frame is not a game fault). The check must still have run on SYNC_MIN frames overall.
+const HITCH_USEC := 30000
+const SYNC_MIN := 100
+var last_usec := 0
+var last_tick := 0.0
+var tainted := false
+var sync_checked := 0
+var sync_skipped := 0
 
 func _frame(tag: String) -> void:
 	await physics_frame
 	await process_frame
+	var now := Time.get_ticks_usec()
+	var hitch := last_usec != 0 and now - last_usec > HITCH_USEC
+	last_usec = now
 	var kids := 0
 	for c in a.get_children():
 		if c is AnimatedSprite2D:
@@ -18,6 +31,10 @@ func _frame(tag: String) -> void:
 		th.check(tag + " hidden when idle", not a.spr.visible)
 		return
 	th.check(tag + " body anim", p.cur_anim == a.body_anim() or p.cur_anim == "" or a.seek_body, "%s vs %s" % [p.cur_anim, a.body_anim()])   # seek_body: the frame an air swing landed, Player switches next frame
+	if a.tick < last_tick:
+		tainted = false   # a new swing
+	tainted = tainted or hitch
+	last_tick = a.tick
 	var t1 := a.tick
 	a.tick = maxf(a.tick - 1.0, 0.0)   # _physics_process shows the frame, then advances the tick by one
 	var st := a._step()
@@ -37,7 +54,11 @@ func _frame(tag: String) -> void:
 		for i in p.spr.frame:
 			el += bf.get_frame_duration(p.cur_anim, i)
 		el += p.spr.frame_progress * bf.get_frame_duration(p.cur_anim, p.spr.frame)
-		th.check(tag + " body frame in sync with weapon", absf(el - a.tick) <= 3.0 or (el == 0.0 and a.tick <= 4.0), "body %s weapon tick %s" % [el, a.tick])
+		if tainted:
+			sync_skipped += 1
+		else:
+			sync_checked += 1
+			th.check(tag + " body frame in sync with weapon", absf(el - a.tick) <= 3.0 or (el == 0.0 and a.tick <= 4.0), "body %s weapon tick %s" % [el, a.tick])
 
 func _spam(tag: String, period: int, frames: int, down := false, air := false) -> void:
 	for i in frames:
@@ -96,6 +117,8 @@ func _init() -> void:
 		if not a.attacking:
 			break
 		await physics_frame
+	print("sync checks run ", sync_checked, ", skipped after a hitch ", sync_skipped)
+	th.check("sync check ran often enough", sync_checked >= SYNC_MIN, "%d run, %d skipped" % [sync_checked, sync_skipped])
 	th.check("soul B accepted", sa.request(SomaSouls.SLOT_B))
 	var swung := false
 	var busy_frames := 0

@@ -41,11 +41,33 @@ func _init() -> void:
 	var fx: FxPieces = p.pieces
 	th.check("death starts the piece emitter in the stage", fx != null and fx.get_parent() == stage and fx.textures.size() == 4)
 	p.queue_free()
-	var peak := 0
-	for i in 120:
+	# FxPieces runs on process time (dt), so watch its own clock instead of counting frames: it spawns for 2.5 s. `pieces` keeps dead pieces
+	# until the emitter ends, so spawns are the growth steps of that list and the live count is the entries still alive.
+	var spawn_sizes: Array[int] = []
+	var spawn_clocks: Array[float] = []
+	var first_at_once := not fx.pieces.is_empty()   # spawn timer starts at 0.21: the first spawn is in the emitter's first update
+	var seen := fx.pieces.size()
+	var alive_peak := 0
+	var wall0 := Time.get_ticks_msec()
+	while is_instance_valid(fx) and fx.clock < fx.duration + 0.1 and Time.get_ticks_msec() - wall0 < 30000:
 		await process_frame
-		if is_instance_valid(fx): peak = maxi(peak, fx.pieces.size())
-	th.check("pieces spawn every 0.2 s (1..3 each)", peak >= 5 and peak <= 18, str(peak))
+		if not is_instance_valid(fx):
+			break
+		if fx.pieces.size() > seen:
+			spawn_sizes.append(fx.pieces.size() - seen)
+			spawn_clocks.append(fx.clock)
+			seen = fx.pieces.size()
+		alive_peak = maxi(alive_peak, fx.pieces.filter(func(q): return q.alive).size())
+	var gaps_ok := true
+	for i in range(1, spawn_clocks.size()):
+		gaps_ok = gaps_ok and spawn_clocks[i] - spawn_clocks[i - 1] >= fx.interval - 0.0001
+	var sizes_ok := not spawn_sizes.is_empty()
+	for n in spawn_sizes:
+		sizes_ok = sizes_ok and n >= 1 and n <= 3
+	th.check("pieces spawn 1..3 at a time", sizes_ok, str(spawn_sizes))
+	th.check("first spawn at once, the rest no more often than every 0.2 s", first_at_once and gaps_ok, str(spawn_clocks))
+	th.check("2.5 s of spawning: 8..12 more spawns (0.2 s apart, a slow frame stretches a gap)", spawn_sizes.size() >= 8 and spawn_sizes.size() <= 12, str(spawn_sizes.size()))
+	th.check("live pieces at once: 5..18 (each lives 1 s)", alive_peak >= 5 and alive_peak <= 18, str(alive_peak))
 	th.check("trail freed with its owner", not is_instance_valid(tr))
 	var t0 := Time.get_ticks_msec()
 	while is_instance_valid(fx) and Time.get_ticks_msec() - t0 < 8000:

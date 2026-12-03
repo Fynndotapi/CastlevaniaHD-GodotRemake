@@ -7,12 +7,19 @@ class FakePlayer extends Node2D:
 	var forced_dir := 0
 	var dead := false
 
+# Setup() re-randomizes the imp's own RNG and rolls its hover band (near 30..70, far 80..120) and the first attack clock (0..3 s). The test seeds
+# the RNG (attack pick, possession lanes) and pins those three rolls to mid-range values with the 7 s attack clock at 0: with a random clock a
+# long chase phase let it reach 7 and the imp picked its next attack in the middle of a check ("back to chase after the 1.5 s hold").
 func _make(target: Node2D, param: int) -> EnemyImp:
 	var m := EnemyImp.new()
 	m.position = Vector2(400, 300)
 	m.param = param
 	root.add_child(m)
 	m.setup("res://assets/enemies/imp", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/imp/enemy.json")), target)
+	m.rng.seed = 20261203
+	m.near = 50.0
+	m.far = 100.0
+	m.attack_t = 0.0
 	return m
 
 func _init() -> void:
@@ -144,7 +151,7 @@ func _init() -> void:
 		for i in 30: await physics_frame
 		th.check("Sickle Moon frees itself after the 0.3 s end", not is_instance_valid(sm))
 	for i in 20: await physics_frame
-	th.check("back to chase after the 1.5 s hold", m.state == EnemyImp.S_CHASE)
+	th.check("back to chase after the 1.5 s hold", m.state == EnemyImp.S_CHASE, "state=%d sub=%d attack clock %f" % [m.state, m.sub, m.attack_t])
 	# possession
 	m.state = EnemyImp.S_POSSESS
 	m.sub = 0

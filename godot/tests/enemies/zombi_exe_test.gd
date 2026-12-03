@@ -45,7 +45,8 @@ func _init() -> void:
 	var z := _make(p, 100)
 	await _frames(2)
 	th.check("hp 8 from EnemyParam", z.stats.record.o06 == 8, str(z.stats.record.o06))
-	th.check("state 4 hidden, wait rand(1,20) x 0.1 in [0.1, 2.0]", z.state == EnemyZombie.S_HIDDEN and z.timer >= 0.1 and z.timer <= 2.0, str(z.state, z.timer))
+	# the hidden wait counts down every physics frame: the 2 frames awaited above already took up to 2 x DT off a rolled 0.1 (rand = 1, 1 in 20)
+	th.check("state 4 hidden, wait rand(1,20) x 0.1 in [0.1, 2.0] (minus the 2 elapsed frames)", z.state == EnemyZombie.S_HIDDEN and z.timer >= 0.1 - 2.0 * DT - 1e-6 and z.timer <= 2.0, str(z.state, z.timer))
 
 	# ---- rise: set the wait to 0 and tick (state 0 rise is transient -> state 1 rising same frame)
 	z.timer = 0.0
