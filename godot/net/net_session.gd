@@ -964,6 +964,7 @@ func _on_peer_left(id: int) -> void:
 			_lobby_remove(id, "")
 		return
 	_gone[id] = true
+	vis.drop(slot_of(id))
 	_loops_stop(slot_of(id))   # its loops end with it (clients are told below)
 	if is_host() and net != null and slot_of(id) >= 0:
 		_loop_gone(slot_of(id))

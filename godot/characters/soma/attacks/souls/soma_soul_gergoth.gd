@@ -472,7 +472,7 @@ func _charge_step(dt: float) -> void:
 		_start_spr.position = Vector2.ZERO
 		_start_spr.scale = Vector2.ONE * c
 	if _sf_glow != null and get_parent() != null:   # 0x824b83b8: every draw of state 1
-		var g := FxSprite.spawn_from(get_parent(), _sf_glow, _mat_add, 0, q, true)
+		var g := AttackFx.fx_sprite_from(get_parent(), _sf_glow, _mat_add, 0, q, true)
 		if g != null:
 			g.rotation = rng.randf_range(-PI / 4.0, PI / 4.0)
 			g.scale = Vector2.ONE * c

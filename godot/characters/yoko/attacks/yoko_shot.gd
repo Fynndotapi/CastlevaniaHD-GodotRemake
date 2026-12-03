@@ -293,7 +293,7 @@ func _flame_spark(anim: int, at: Vector2) -> void:
 	var d := Vector2(cos(ang) + 0.5 * f, sin(ang))   # not normalised
 	var u := d.normalized()
 	var point := at + Vector2((30.0 if u.x * f >= 0.0 else 0.0) * u.x, 20.0 * u.y)
-	var s := FxSprite.spawn_from(get_parent(), FxSprite._sf, _spark_mat, anim, point)
+	var s := AttackFx.fx_sprite_from(get_parent(), FxSprite._sf, _spark_mat, anim, point)
 	if s == null:
 		return
 	s.vel = d * randf_range(20.0, 60.0)

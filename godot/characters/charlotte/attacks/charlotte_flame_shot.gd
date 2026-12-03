@@ -126,7 +126,7 @@ static func end_bursts(par: Node, at: Vector2) -> void:
 	if par == null:
 		return
 	FxBurst.start(par, at, 15.0, 0.3, 5, func(p: Vector2) -> void:   # 0x824cc150: smoke 0x8222dd18, colour 0xCCCCCCFF, life 0.5 s
-		var f := FxSprite.spawn(par, 0x21, p, true)
+		var f := AttackFx.fx_sprite(par, 0x21, p, true)
 		if f == null:
 			return
 		var sc := randf_range(1.6, 2.0)
@@ -137,7 +137,7 @@ static func end_bursts(par: Node, at: Vector2) -> void:
 		_fly(f)
 		f.z_index = DrawOrder.FRONT)
 	FxBurst.start(par, at, 10.0, 0.3, 5, func(p: Vector2) -> void:   # 0x824cc308: fire spark 0x8222d4d0, row 0xab, additive, alpha 0x80
-		var f := FxSprite.spawn_from(par, Trail.frames(), Trail.spark_mat(), randi() % 3, p)
+		var f := AttackFx.fx_sprite_from(par, Trail.frames(), Trail.spark_mat(), randi() % 3, p)
 		if f == null:
 			return
 		f.scale = Vector2.ONE * randf_range(1.6, 2.0)

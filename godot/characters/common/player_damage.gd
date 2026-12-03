@@ -365,7 +365,7 @@ func take_hit(d: float, src_x := 0.0, strong := false, flags := 0x40000009, cont
 		post_inv = POST_INV
 	# 0x8244bf10 -> hit effect 0x82228d38(pos, attack flags, 0, 0): same element spark + SE_HIT_* as on enemies (ENEMY_AI.md)
 	player.se_cue(SePlayer.hit_cue(flags), player.body_rect().get_center())
-	HitSpark.spawn(player.get_parent(), player.body_rect().get_center(), flags)   # position INFERRED (body centre)
+	AttackFx.hit_spark(player.get_parent(), player.body_rect().get_center(), flags)   # position INFERRED (body centre)
 	DamageNumber.spawn_player(player, int(d), DamageNumber.ROW_PLAYER)   # red (V-OBSERVED); position INFERRED
 	if player.hp <= 0.0:   # 0x830ab1b0 tests P+0x134 (dead) before the hit type: state 0x1f, no flinch / knockback / hurt voice
 		player.die(hit_type)

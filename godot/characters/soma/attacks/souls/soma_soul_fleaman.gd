@@ -113,12 +113,12 @@ func _burn_fx() -> void:
 		return
 	var r := rng
 	FxBurst.start(par, position, 10.0, 0.7, 30, func(p: Vector2) -> void:
-		var f := FxSprite.spawn(par, 0, p)
+		var f := AttackFx.fx_sprite(par, 0, p)
 		if f != null:
 			f.vel = Vector2(0, -5)
 			f.accel = Vector2(0, -r.randf_range(100.0, 400.0)))
 	FxBurst.start(par, position + Vector2(0, 10), 6.0, 0.4, 31, func(p: Vector2) -> void:
-		FxBlob.spawn(par, p, Vector2(r.randf_range(-0.5, 0.5), -r.randf_range(1.0, 1.5)), Vector2(r.randf_range(0.85, 0.95), r.randf_range(0.85, 0.95)), FxBlob.COLOR, 0.6))
+		AttackFx.blob(par, p, Vector2(r.randf_range(-0.5, 0.5), -r.randf_range(1.0, 1.5)), Vector2(r.randf_range(0.85, 0.95), r.randf_range(0.85, 0.95)), FxBlob.COLOR, 0.6))
 
 func _physics_process(dt: float) -> void:
 	step(minf(dt, Player.DT_MAX))

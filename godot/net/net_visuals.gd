@@ -5,17 +5,43 @@
 # their children), and sends texture path, atlas region, transform relative to the player, offset / flip / centered, z, modulate and
 # material at the state rate. The copy draws them as plain Sprite2D nodes (no script, no boxes: they cannot hit anything), placed at the
 # copy's interpolated position so the whip stays in the copy's hand.
-# Gaps: nodes that draw with _draw() (e.g. Hellfire, Mist, glyph lances), textures without a resource path, shader materials built in
-# code, sounds (the owner's attack sounds are not played on the other consoles), changes to the body sprite itself (Mist hiding it).
+# Shared combat effects of an attack (HitSpark, FxSprite, FxBlob made through AttackFx, tagged) are sprites too, but anchored in the world (item[10]).
+# Nodes that draw with _draw() (res://characters/ and res://combat/ scripts, M5/34 "VIS gaps", INFERRED, ours): the owner sends the node's script path,
+# its pose in the level and its script variables (VIS [2]: [[id, script, full, transform, z, modulate, material, vars], ...]; encodable values only: numbers,
+# vectors, colours, textures (path + region), a Player reference, arrays / dictionaries of those; changed variables only, all of them every KEYFRAME
+# messages). The copy builds a replica of the same script (processing disabled, its children hidden: the sprites come through the item path), sets the
+# variables and redraws it. A replica has no process, so it never hits, sounds or frees itself; it is removed when the owner stops listing it or
+# when the owner's messages stop for EXPIRE_MS (owner left, stage ended).
+# Gaps: textures without a resource path, shader materials built in code, Callable / Node variables (a _draw that needs one draws nothing), changes
+# to the body sprite itself (Mist hiding it), scripts whose _init takes arguments.
 class_name NetVisuals extends RefCounted
 const SCRIPTS := "res://characters/"
+const COMBAT := "res://combat/"
+const SKIP := ["res://characters/common/player_status_look.gd", "res://combat/stone_dust.gd",   # the copies run these themselves (NetSession._copy_looks)
+	"res://combat/player_dust.gd", "res://characters/shanoa/attacks/shanoa_luminatio.gd"]   # gaps: need the owner's loaded frames / setup in _ready
+const REPLICA := "net_replica"    # meta on the holders and replicas: never collected again (two consoles in one test process)
+const KEYFRAME := 20              # messages between full variable sets of one node
+const EXPIRE_MS := 2000
 
 var level: Node2D
 var players: Array = []
 var local_slot := 0
 var _roots: Array = []            # owner: world nodes of the local player's attacks
+var _cands: Array = []            # owner: combat/ nodes added since the last collect (kept when AttackFx tagged them)
 var _pools := {}                  # copy slot -> Node2D holding the mirror sprites
+var _holders := {}                # copy slot -> Node2D (world anchored): "sprites" (tagged effects) and "replicas"
+var _reps := {}                   # copy slot -> {owner node id -> replica node}
+var _seen := {}                   # copy slot -> msec of its last VIS
+var _sent := {}                   # owner: node id -> variables sent last time
+var _sent_n := {}                 # owner: node id -> messages since its keyframe
 var _mats := {}                   # material definition (var_to_str) -> Material
+var _tex := {}                    # [path, region] (var_to_str) -> Texture2D
+var _repl_ok := {}                # script -> bool (draws with _draw and can be built without arguments)
+var _bad := false                 # _enc met a value that cannot cross
+var _incomplete := false          # _enc dropped an object reference: the replica is kept hidden (a _draw that reads it would fail)
+var _dec_bad := false             # _dec could not resolve a node path
+var _ctx: Node = null              # _enc: the replicated root (references to nodes below it cross as paths)
+var _dec_root: Node = null         # _dec: the replica
 
 func setup(p_level: Node2D, p_players: Array, p_local: int) -> void:
 	level = p_level
@@ -30,40 +56,56 @@ func _on_node_added(n: Node) -> void:
 	if not (n is CanvasItem) or n is Player or level == null or not is_instance_valid(level) or not level.is_ancestor_of(n):
 		return
 	var s: Script = n.get_script()
-	if s == null or not s.resource_path.begins_with(SCRIPTS):
+	if s == null:
 		return
-	var a := n.get_parent()   # nodes inside a Player are collected through the player walk
+	var combat := s.resource_path.begins_with(COMBAT)
+	if not combat and not s.resource_path.begins_with(SCRIPTS):
+		return
+	var a := n.get_parent()   # nodes inside a Player are collected through the player walk; replicas never
 	while a != null and a != level:
-		if a is Player:
+		if a is Player or a.has_meta(REPLICA):
 			return
 		a = a.get_parent()
-	_roots.append(n)
+	if combat:
+		_cands.append(n)   # AttackFx tags it right after the add
+	else:
+		_roots.append(n)
 
 # ---- owner side
 func collect() -> Array:
 	var me: Player = players[local_slot]
 	var mats := []
 	var items := []
+	var nodes := []
 	var seen := {}
-	_roots = _roots.filter(func(r): return is_instance_valid(r) and r.is_inside_tree())
+	_roots = _roots.filter(func(r: Variant) -> bool: return is_instance_valid(r) and r.is_inside_tree())
+	for c in _cands:
+		if is_instance_valid(c) and c.is_inside_tree() and c.has_meta(AttackFx.META):
+			_roots.append(c)
+	_cands.clear()
 	var origin := Transform2D(0.0, -me.position) * level.global_transform.affine_inverse()
 	for c in me.get_children():
 		if c != me.spr:
-			_walk(c, origin, mats, items, seen)
+			_walk(c, origin, mats, [items, nodes, seen], me)
 	for r in _roots:
-		_walk(r, origin, mats, items, seen)
-	return [mats, items]
+		_walk(r, origin, mats, [items, nodes, seen], me)
+	_forget_sent(nodes)
+	return [mats, items, nodes]
 
-func _walk(n: Node, origin: Transform2D, mats: Array, items: Array, seen: Dictionary) -> void:
+func _walk(n: Node, origin: Transform2D, mats: Array, out: Array, me: Player) -> void:   # out = [items, nodes, seen]
 	if n is CanvasItem and not (n as CanvasItem).visible:
 		return
-	if (n is Sprite2D or n is AnimatedSprite2D) and not seen.has(n):
-		seen[n] = true
+	if (n is Sprite2D or n is AnimatedSprite2D) and not out[2].has(n):
+		out[2][n] = true
 		var it := _item(n, origin, mats)
 		if not it.is_empty():
-			items.append(it)
+			out[0].append(it)
+	var drivers := []
+	if _replicable(n, me, drivers) and not out[2].has(n):
+		out[2][n] = true
+		out[1].append(_node_entry(n, mats, drivers))
 	for c in n.get_children():
-		_walk(c, origin, mats, items, seen)
+		_walk(c, origin, mats, out, me)
 
 func _item(n, origin: Transform2D, mats: Array) -> Array:   # n = Sprite2D or AnimatedSprite2D (same draw fields)
 	var tex: Texture2D = null
@@ -76,15 +118,18 @@ func _item(n, origin: Transform2D, mats: Array) -> Array:   # n = Sprite2D or An
 		tex = (n as Sprite2D).texture
 	if tex == null or not n.is_visible_in_tree():
 		return []
-	var region = null
-	var path := tex.resource_path
-	if tex is AtlasTexture:
-		region = (tex as AtlasTexture).region
-		path = (tex as AtlasTexture).atlas.resource_path if (tex as AtlasTexture).atlas != null else ""
-	elif n is Sprite2D and (n as Sprite2D).region_enabled:
-		region = (n as Sprite2D).region_rect
-	if path == "":
+	var enc := _enc_texture(tex)
+	if enc.is_empty():
 		return []
+	var world: bool = n.has_meta(AttackFx.META)   # a shared effect of an attack: stays where it was spawned
+	var xf: Transform2D = (level.global_transform.affine_inverse() if world else origin) * n.global_transform
+	var lk := _look(n)
+	var region: Variant = enc[2]
+	if region == null and n is Sprite2D and (n as Sprite2D).region_enabled:
+		region = (n as Sprite2D).region_rect
+	return [enc[1], region, xf, n.offset, n.centered, n.flip_h, n.flip_v, lk[0], lk[1], _mat_index(n.material, mats), world]
+
+func _look(n: CanvasItem) -> Array:   # [absolute z, accumulated modulate (self modulate included)]
 	var mod := Color.WHITE
 	var z := 0
 	var p: Node = n
@@ -96,8 +141,139 @@ func _item(n, origin: Transform2D, mats: Array) -> Array:   # n = Sprite2D or An
 			z += ci.z_index
 			z_rel = ci.z_as_relative
 		p = p.get_parent()
-	mod *= n.self_modulate
-	return [path, region, origin * n.global_transform, n.offset, n.centered, n.flip_h, n.flip_v, z, mod, _mat_index(n.material, mats)]
+	return [z, mod * n.self_modulate]
+
+# [path, region] of a texture the copy can load again, [] when it has none.
+func _enc_texture(tex: Texture2D) -> Array:
+	if tex is AtlasTexture:
+		var at := tex as AtlasTexture
+		return ["@t", at.atlas.resource_path, at.region] if at.atlas != null and at.atlas.resource_path != "" else []
+	return ["@t", tex.resource_path, null] if tex.resource_path != "" else []
+
+# ---- owner side: script replicas of nodes that draw with _draw()
+# A node is replicated when its script (res:// path: characters/ or combat/) draws with _draw(), or when scripted nodes below it do (inner classes
+# have no path: they are driven through the replica's own copy of them, found by node path). `drivers` gets those descendants.
+func _replicable(n: Node, me: Player, drivers: Array) -> bool:
+	if not (n is Node2D) or n is Player or n == me.body_trail or n.get_script() == null:
+		return false
+	var s: Script = n.get_script()
+	if SKIP.has(s.resource_path) or not (s.resource_path.begins_with(SCRIPTS) or s.resource_path.begins_with(COMBAT)):
+		return false
+	_find_drivers(n, drivers)
+	return _draws(s) or not drivers.is_empty()
+
+func _replicable_script(s: Script, path: String) -> bool:   # a class on its own (the audit tool)
+	return s != null and not SKIP.has(path) and (path.begins_with(SCRIPTS) or path.begins_with(COMBAT)) and _draws(s)
+
+func _find_drivers(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		var s: Script = c.get_script()
+		if c is Node2D and s != null and s.resource_path == "" and _draws(s):
+			out.append(c)
+		if not (c is Node2D and s != null and s.resource_path != ""):   # a node with its own path is its own entry
+			_find_drivers(c, out)
+
+func _draws(s: Script) -> bool:   # defines _draw somewhere in its chain and every _init argument has a default (cached)
+	if _repl_ok.has(s):
+		return _repl_ok[s]
+	var draws := false
+	var ok := true
+	var c := s
+	while c != null:
+		for m in c.get_script_method_list():
+			if m.name == "_draw":
+				draws = true
+			elif m.name == "_init" and m.args.size() > m.default_args.size():
+				ok = false
+		c = c.get_base_script()
+	_repl_ok[s] = draws and ok and s.can_instantiate()
+	return _repl_ok[s]
+
+func _node_entry(n: Node2D, mats: Array, drivers: Array) -> Array:
+	var id := n.get_instance_id()
+	_incomplete = false
+	var driven := []   # [path below the replica, its parent's path, inner class name in the root's script ("" = built by _ready)]
+	for k in drivers:
+		driven.append([str(n.get_path_to(k)), str(n.get_path_to(k.get_parent())), _inner_name(n.get_script(), k.get_script())])
+	var st := {"|@driven": driven}   # first: the replica builds the missing ones before their state arrives
+	st.merge(_state(n, n, ""))
+	for i in drivers.size():
+		var k: Node2D = drivers[i]
+		var rel: String = driven[i][0]
+		st[rel + "|@xf"] = k.transform
+		st[rel + "|@vis"] = k.visible
+		st[rel + "|@mod"] = k.modulate * k.self_modulate
+		st[rel + "|@z"] = k.z_index
+		st[rel + "|@mat"] = _mat_index(k.material, mats)
+		st.merge(_state(k, n, rel + "|"))
+	st["|@incomplete"] = _incomplete
+	var last: Dictionary = _sent.get(id, {})
+	var k: int = _sent_n.get(id, KEYFRAME)
+	var full := k >= KEYFRAME
+	var vars := {}
+	for name in st:
+		if full or not last.has(name) or last[name] != st[name]:
+			vars[name] = st[name]
+	_sent[id] = st
+	_sent_n[id] = 0 if full else k + 1
+	var lk := _look(n)
+	return [id, n.get_script().resource_path, full, level.global_transform.affine_inverse() * n.global_transform, lk[0], lk[1], _mat_index(n.material, mats), vars]
+
+func _forget_sent(nodes: Array) -> void:   # drop the bookkeeping of nodes that are no longer listed
+	var live := {}
+	for e in nodes:
+		live[e[0]] = true
+	for id in _sent.keys():
+		if not live.has(id):
+			_sent.erase(id)
+			_sent_n.erase(id)
+
+func _state(n: Node, root: Node, prefix: String) -> Dictionary:   # script variables the copy can take (keys prefixed for a driven descendant)
+	var out := {}
+	_ctx = root
+	for p in n.get_property_list():
+		if int(p.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			_bad = false
+			var v: Variant = _enc(n.get(p.name))
+			if not _bad:
+				out[prefix + p.name] = v
+	return out
+
+# Net form of a value: itself, a texture / Player as a marker array ["@t", path, region] / ["@p", slot]; sets _bad when something cannot cross.
+func _enc(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_VECTOR2, TYPE_VECTOR2I, TYPE_RECT2, TYPE_RECT2I, TYPE_VECTOR3, TYPE_COLOR, \
+		TYPE_TRANSFORM2D, TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_COLOR_ARRAY:
+			return v
+		TYPE_STRING_NAME:
+			return String(v)
+		TYPE_OBJECT:
+			if v is Texture2D and not _enc_texture(v).is_empty():
+				return _enc_texture(v)
+			if v is Player and players.has(v):
+				return ["@p", players.find(v)]
+			if _ctx != null and v is Node and (v == _ctx or _ctx.is_ancestor_of(v)):
+				return ["@n", str(_ctx.get_path_to(v))]
+			if v != null:
+				_incomplete = true   # an object the copy cannot have: what _draw reads of it is missing
+		TYPE_ARRAY:
+			return _enc_array(v)
+		TYPE_DICTIONARY:
+			return _enc_dict(v)
+	_bad = true
+	return null
+
+func _enc_array(v: Array) -> Array:
+	var arr := []
+	for e in v:
+		arr.append(_enc(e))
+	return arr
+
+func _enc_dict(v: Dictionary) -> Dictionary:
+	var d := {}
+	for k in v:
+		d[_enc(k)] = _enc(v[k])
+	return d
 
 func _mat_index(m: Material, mats: Array) -> int:
 	var d = null
@@ -122,17 +298,47 @@ func _mat_index(m: Material, mats: Array) -> int:
 	return i
 
 # ---- copy side
+# ---- copy side
 func apply(slot: int, data: Array) -> void:
 	if level == null or slot == local_slot or slot < 0 or slot >= players.size() or data.size() < 2:
 		return
+	_seen[slot] = Time.get_ticks_msec()
+	var pool := _pool(slot)
+	var mats: Array = data[0]
+	var follow_items := []
+	var world_items := []
+	for it in data[1]:
+		(world_items if it.size() > 10 and it[10] else follow_items).append(it)
+	_fill(pool, follow_items, mats)
+	_fill(_holder(slot).get_node("sprites"), world_items, mats)
+	_apply_nodes(slot, data[2] if data.size() > 2 else [], mats)
+	follow()
+
+func _pool(slot: int) -> Node2D:
 	var pool: Node2D = _pools.get(slot)
 	if pool == null or not is_instance_valid(pool):
 		pool = Node2D.new()
 		pool.name = "NetVisuals%d" % slot
+		pool.set_meta(REPLICA, true)
 		level.add_child(pool)
 		_pools[slot] = pool
-	var mats: Array = data[0]
-	var items: Array = data[1]
+	return pool
+
+func _holder(slot: int) -> Node2D:   # world anchored: "sprites" (tagged effects), "replicas"
+	var h: Node2D = _holders.get(slot)
+	if h == null or not is_instance_valid(h):
+		h = Node2D.new()
+		h.name = "NetReplicas%d" % slot
+		h.set_meta(REPLICA, true)
+		for nm in ["sprites", "replicas"]:
+			var c := Node2D.new()
+			c.name = nm
+			h.add_child(c)
+		level.add_child(h)
+		_holders[slot] = h
+	return h
+
+func _fill(pool: Node2D, items: Array, mats: Array) -> void:
 	while pool.get_child_count() < items.size():
 		var s := Sprite2D.new()
 		s.z_as_relative = false
@@ -143,14 +349,12 @@ func apply(slot: int, data: Array) -> void:
 			s.visible = false
 			continue
 		var it: Array = items[i]
-		var tex := load(String(it[0])) as Texture2D if ResourceLoader.exists(String(it[0])) else null
+		var tex := _texture(String(it[0]), it[1])
 		s.visible = tex != null
 		if tex == null:
 			continue
 		s.texture = tex
-		s.region_enabled = it[1] != null
-		if it[1] != null:
-			s.region_rect = it[1]
+		s.region_enabled = false
 		s.transform = it[2]
 		s.offset = it[3]
 		s.centered = it[4]
@@ -159,17 +363,175 @@ func apply(slot: int, data: Array) -> void:
 		s.z_index = int(it[7])
 		s.modulate = it[8]
 		s.material = _material(mats[int(it[9])]) if int(it[9]) >= 0 and int(it[9]) < mats.size() else null
-	follow()
 
-func follow() -> void:   # every frame: the mirror rides on the copy's interpolated position
+func _texture(path: String, region) -> Texture2D:   # a plain texture, or the atlas region of one
+	var key := var_to_str([path, region])
+	if _tex.has(key):
+		return _tex[key]
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+		if tex != null and region != null:
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = region
+			tex = at
+	_tex[key] = tex
+	return tex
+
+# Replicas: build on the first full message, set the variables, place, redraw; free what the owner no longer lists.
+func _apply_nodes(slot: int, nodes: Array, mats: Array) -> void:
+	var reps: Dictionary = _reps.get_or_add(slot, {})
+	var live := {}
+	for e in nodes:
+		var id := int(e[0])
+		live[id] = true
+		var n: Node2D = reps.get(id)
+		if n == null or not is_instance_valid(n):
+			if not bool(e[2]):
+				continue   # a lost first message: wait for the next keyframe
+			n = _make_replica(slot, e, mats)
+			if n == null:
+				continue
+			reps[id] = n
+		else:
+			_set_vars(n, e[7], mats)
+		n.transform = e[3]
+		n.z_index = int(e[4])
+		n.modulate = e[5]
+		n.material = _material(mats[int(e[6])]) if int(e[6]) >= 0 and int(e[6]) < mats.size() else null
+		n.queue_redraw()
+	for id in reps.keys():
+		if not live.has(id):
+			_free_replica(reps, id)
+
+func _make_replica(slot: int, e: Array, mats: Array) -> Node2D:
+	var path := String(e[1])
+	if not ResourceLoader.exists(path):
+		return null
+	var n: Object = (load(path) as Script).new()
+	if not (n is Node2D):
+		if n is Node:
+			n.free()
+		return null
+	n.set_meta(REPLICA, true)
+	n.process_mode = Node.PROCESS_MODE_DISABLED
+	n.z_as_relative = false
+	_set_vars(n, e[7], mats)
+	_holder(slot).get_node("replicas").add_child(n)
+	_set_vars(n, e[7], mats)   # again: references to the nodes its _ready built resolve now
+	return n
+
+func _free_replica(reps: Dictionary, id: int) -> void:
+	if is_instance_valid(reps[id]):
+		reps[id].queue_free()
+	reps.erase(id)
+
+# Keys: "name" = a variable of the replica, "path|name" = one of a driven descendant, "path|@xf" / "@vis" / "@mod" / "@z" / "@mat" its pose, "|@driven" = the driven paths.
+func _set_vars(n: Node, vars: Dictionary, mats: Array) -> void:
+	_dec_root = n
+	_dec_bad = false
+	for key in vars:
+		var v: Variant = _dec(vars[key])
+		var target: Node = n
+		var name: String = key
+		if "|" in key:
+			var parts: PackedStringArray = (key as String).split("|", true, 1)
+			target = n.get_node_or_null(parts[0]) if parts[0] != "" else n
+			name = parts[1]
+		if target == null:
+			continue
+		if name == "@incomplete":
+			n.set_meta("inc", bool(v))
+		elif name == "@driven":
+			_ensure_drivers(n, v)
+			var rels: Array = v.map(func(d: Array) -> String: return d[0])
+			n.set_meta("driven", rels)
+			_hide_undriven(n, rels)
+		elif name.begins_with("@"):
+			_set_pose(target, name, v, mats)
+		else:
+			_set_var(target, name, v)
+	n.visible = not (bool(n.get_meta("inc", false)) or _dec_bad)   # kept hidden while it lacks something its _draw reads
+
+func _set_var(target: Node, name: String, v: Variant) -> void:
+	var cur: Variant = target.get(name)
+	if cur is Array and v is Array:
+		(cur as Array).assign(v)   # typed arrays take it too
+	elif cur is Dictionary and v is Dictionary:
+		(cur as Dictionary).assign(v)
+	else:
+		target.set(name, v)
+
+func _set_pose(t: Node, what: String, v: Variant, mats: Array) -> void:   # a driven descendant's own pose
+	match what:
+		"@xf": t.transform = v
+		"@vis": t.visible = v
+		"@mod": t.modulate = v
+		"@z": t.z_index = int(v)
+		"@mat": t.material = _material(mats[int(v)]) if int(v) >= 0 and int(v) < mats.size() else null
+
+# What the replica's own _ready built draws through the sprite items (or its own entry), not here: only the driven nodes and their parents stay shown.
+func _hide_undriven(n: Node, driven: Array) -> void:
+	for c in n.get_children():
+		var rel := str(_dec_root.get_path_to(c))
+		var keep := driven.has(rel) or driven.any(func(d: Variant) -> bool: return String(d).begins_with(rel + "/"))
+		if c is CanvasItem and not keep:
+			c.visible = false
+		if keep:
+			_hide_undriven(c, driven)
+
+func _dec(v: Variant) -> Variant:   # back from the net form: ["@t", path, region] / ["@p", slot] / ["@n", path below the replica]
+	if v is Array:
+		if v.size() == 3 and v[0] is String and v[0] == "@t":
+			return _texture(String(v[1]), v[2])
+		if v.size() == 2 and v[0] is String and v[0] == "@p":
+			var i := int(v[1])
+			return players[i] if i >= 0 and i < players.size() else null
+		if v.size() == 2 and v[0] is String and v[0] == "@n":
+			var found: Node = _dec_root.get_node_or_null(String(v[1])) if _dec_root != null else null
+			_dec_bad = _dec_bad or found == null
+			return found
+		return v.map(func(e: Variant) -> Variant: return _dec(e))
+	if v is Dictionary:
+		var d := {}
+		for k in v:
+			d[_dec(k)] = _dec(v[k])
+		return d
+	return v
+
+func follow() -> void:   # every frame: the mirror rides on the copy's interpolated position; a slot whose messages stopped is cleared
+	var now := Time.get_ticks_msec()
 	for slot in _pools:
 		var pool: Node2D = _pools[slot]
 		if is_instance_valid(pool) and slot < players.size() and is_instance_valid(players[slot]):
 			pool.position = players[slot].position
 			pool.visible = players[slot].visible
+		if now - int(_seen.get(slot, now)) > EXPIRE_MS:
+			drop(slot)
+
+func drop(slot: int) -> void:   # the owner left / went silent: nothing of its attacks stays
+	_seen.erase(slot)
+	_hide_sprites(_pools.get(slot))
+	_hide_sprites(_holders.get(slot))
+	var reps: Dictionary = _reps.get(slot, {})
+	for id in reps.keys():
+		_free_replica(reps, id)
+
+func _hide_sprites(n: Node) -> void:   # every mirror sprite below it (the holders' groups included)
+	if n == null or not is_instance_valid(n):
+		return
+	for c in n.get_children():
+		if c is Sprite2D:
+			c.visible = false
+		else:
+			_hide_sprites(c)
 
 func mirror(slot: int) -> Node2D:   # tests: the mirror node of a copy slot (null before its first message)
 	return _pools.get(slot)
+
+func replicas(slot: int) -> Array:   # tests: the replica nodes of a copy slot
+	return _reps.get(slot, {}).values().filter(func(n: Variant) -> bool: return is_instance_valid(n))
 
 func _material(d: Array) -> Material:
 	var key := var_to_str(d)
@@ -191,3 +553,33 @@ func _material(d: Array) -> Material:
 		m = cm
 	_mats[key] = m
 	return m
+
+func _inner_name(root: Script, inner: Script) -> String:   # the constant that holds an inner class in the root's script chain
+	var c := root
+	while c != null:
+		var m := c.get_script_constant_map()
+		for k in m:
+			if m[k] is Script and m[k] == inner:
+				return k
+		c = c.get_base_script()
+	return ""
+
+func _inner_script(root: Script, nm: String) -> Script:
+	var c := root
+	while c != null and nm != "":
+		var m := c.get_script_constant_map()
+		if m.has(nm) and m[nm] is Script:
+			return m[nm]
+		c = c.get_base_script()
+	return null
+
+func _ensure_drivers(n: Node, driven: Array) -> void:   # build the inner-class children the copy lacks
+	for d in driven:
+		if n.get_node_or_null(String(d[0])) != null:
+			continue
+		var s := _inner_script(n.get_script(), String(d[2]))
+		var parent := n.get_node_or_null(String(d[1]))
+		if s != null and parent != null and _draws(s):
+			var c: Node = s.new()
+			c.name = String(d[0]).get_file()
+			parent.add_child(c)

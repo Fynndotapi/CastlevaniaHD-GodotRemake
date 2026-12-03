@@ -212,7 +212,7 @@ func step(dt: float) -> void:
 		_spark_t += dt
 		if _spark_t >= SPARK_EVERY:
 			_spark_t = 0.0
-			var fx := FxSprite.spawn(get_parent(), SPARK_ANIM, link_pos(tip))
+			var fx := AttackFx.fx_sprite(get_parent(), SPARK_ANIM, link_pos(tip))
 			if fx != null:
 				fx.life = SPARK_FADE
 				fx.fade_out = true

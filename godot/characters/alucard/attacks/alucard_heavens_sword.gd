@@ -71,7 +71,7 @@ func _update(dt: float) -> void:
 				_turn()
 			elif is_solid.is_valid() and is_solid.call(position):
 				if get_parent() != null:
-					HitSpark.spawn(get_parent(), position + Vector2(0.0, 4.0 * dir), 0x20)   # HS-B1 (b): slash spark, +0x34 = 4 f
+					AttackFx.hit_spark(get_parent(), position + Vector2(0.0, 4.0 * dir), 0x20)   # HS-B1 (b): slash spark, +0x34 = 4 f
 				_turn()   # +0x6c: a wall turns it at once
 		1:
 			vel += acc * dt

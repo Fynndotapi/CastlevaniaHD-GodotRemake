@@ -106,7 +106,7 @@ func finish() -> void:
 func _spawn_fx() -> void:
 	if dead or get_parent() == null:
 		return
-	_fx = FxSprite.spawn(get_parent(), FLAME_FRAME_ANIM, position)
+	_fx = AttackFx.fx_sprite(get_parent(), FLAME_FRAME_ANIM, position)
 	if _fx != null:
 		_fx.scale = Vector2.ONE * 0.5
 		_fx.flip_x = dir < 0

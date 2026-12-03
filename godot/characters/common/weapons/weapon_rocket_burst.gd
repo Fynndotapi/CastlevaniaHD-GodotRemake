@@ -51,7 +51,7 @@ func _show() -> void:
 	if _sf == null:
 		_sf = OpdLoader.load_object(DIR)
 		_mat = OpdLoader.make_material(DIR)
-	var fx := FxSprite.spawn_from(w, _sf, _mat, 0, position)
+	var fx := AttackFx.fx_sprite_from(w, _sf, _mat, 0, position)
 	if fx != null:
 		fx.flip_x = (dir < 0) != ((randi() & 8) == 0)   # flipped for dir < 0, and again when the random value lacks bit 3
 		fx._place()

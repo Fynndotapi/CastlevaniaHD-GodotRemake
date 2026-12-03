@@ -77,7 +77,7 @@ func struck(guard := false) -> void:
 	_end()
 	if guard and not spark_made and get_parent() != null:
 		spark_made = true
-		HitSpark.spawn(get_parent(), probe(), 0)
+		AttackFx.hit_spark(get_parent(), probe(), 0)
 
 func hit_rects() -> Array:
 	if dead or state != 0:

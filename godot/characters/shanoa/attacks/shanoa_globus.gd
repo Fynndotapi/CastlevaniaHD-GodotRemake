@@ -158,7 +158,7 @@ func _tile_step() -> void:
 
 ## Bounce spark (vt+0x4a0, pass 3): p_com00 anim 0x3f `hit` once at the probe point, normal blend, frees itself at its anim end (HitSpark type 0).
 func _spark(at: Vector2) -> void:
-	HitSpark.spawn(get_parent() if get_parent() != null else self, at, 0)
+	AttackFx.hit_spark(get_parent() if get_parent() != null else self, at, 0)
 
 ## Afterimage of the anim part (vt+0x494): recording from the first velocity while flying.
 func _after_step(_dt: float) -> void:

@@ -64,7 +64,7 @@ func step(dt: float) -> void:
 func struck(spark := false) -> void:
 	if state == 0:
 		if spark:
-			HitSpark.spawn(get_parent(), position + Vector2(float(dir) * PROBE_X, 0.0), 0)
+			AttackFx.hit_spark(get_parent(), position + Vector2(float(dir) * PROBE_X, 0.0), 0)
 			SePlayer.play(0x2a, position)
 		state = 1
 

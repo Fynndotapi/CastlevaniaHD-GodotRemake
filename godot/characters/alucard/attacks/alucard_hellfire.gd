@@ -179,7 +179,7 @@ func _explode() -> void:   # state 2 -> 3: hide, the burst (0x824d9390 spark, 0x
 	burst_n = int(applied * 4.0) + 1
 	_emit(2, position + Vector2(0.0, -8.0), 0.0)
 	if get_parent() != null:
-		HitSpark.spawn(get_parent(), position, 0)
+		AttackFx.hit_spark(get_parent(), position, 0)
 
 func _emit(n: int, at: Vector2, radius: float) -> void:   # flame blobs 0x824970a0
 	for i in n:

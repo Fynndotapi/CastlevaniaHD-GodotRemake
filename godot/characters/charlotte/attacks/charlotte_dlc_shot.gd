@@ -269,7 +269,7 @@ func _pop_scythe(c: Dictionary) -> void:
 	if _common_sf == null:
 		_common_sf = OpdLoader.load_object(COMMON_DIR)
 		_common_mat = OpdLoader.make_material(COMMON_DIR)
-	var fx := FxSprite.spawn_from(self, _common_sf, _common_mat, 2, n.position)
+	var fx := AttackFx.fx_sprite_from(self, _common_sf, _common_mat, 2, n.position)
 	if fx != null:
 		fx.z_index = DrawOrder.SHOT
 		pops.append(fx)

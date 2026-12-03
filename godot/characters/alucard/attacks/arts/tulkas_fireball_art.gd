@@ -114,7 +114,7 @@ func _flame() -> void:
 	if dead:
 		return
 	var host := get_parent()
-	var f := FxSprite.spawn(host, 0, position)
+	var f := AttackFx.fx_sprite(host, 0, position)
 	if f != null:
 		var m := OpdLoader.make_material(FxSprite.DIR, OpdLoader.BLEND_ADD)
 		m.set_shader_parameter("palette_offset", FLAME_ROW)

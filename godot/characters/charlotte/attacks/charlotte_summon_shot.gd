@@ -111,7 +111,7 @@ func _on_solid() -> void:
 	if not part.is_empty():
 		part.spr.visible = false
 	if get_parent() != null:
-		FxSprite.spawn(get_parent(), 0, position)
+		AttackFx.fx_sprite(get_parent(), 0, position)
 
 func _impact() -> void:
 	if state != 1:

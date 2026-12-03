@@ -85,7 +85,7 @@ func stop(spark := true) -> void:
 	if pivot != null:
 		pivot.visible = false
 	if spark:
-		HitSpark.spawn(get_parent(), global_position + Vector2(probe_dx, 0.0), 0)
+		AttackFx.hit_spark(get_parent(), global_position + Vector2(probe_dx, 0.0), 0)
 		SePlayer.play(HIT_SE, global_position)
 
 func _physics_process(dt: float) -> void:
