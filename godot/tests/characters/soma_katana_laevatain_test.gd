@@ -4,17 +4,6 @@
 extends SceneTree
 var th := TestHarness.new(self)
 
-class PlayerStub extends Node2D:
-	var facing := 1
-	var on_ground := true
-	var crouching := false
-	var soul = null
-	func mp_available() -> float:
-		return 100.0
-	func spend_mp(_c: float) -> void:
-		pass
-	func target_point() -> Vector2:
-		return position + Vector2(0, -20)
 
 class Dummy extends Node2D:
 	var hp := 100000.0
@@ -42,7 +31,7 @@ func _init() -> void:
 func _mk(row: int, stance: String, foes: Array = []) -> Array:
 	var world := Node2D.new()
 	root.add_child(world)
-	var pl := PlayerStub.new()
+	var pl := TestPlayerStub.new()
 	pl.position = Vector2(100, 200)
 	pl.crouching = stance == "crouch"
 	pl.on_ground = stance != "air"

@@ -1,0 +1,163 @@
+# Headless test: godot --headless --path godot --script res://tests/net/enemy_objects_sync_test.gd
+# M5/34 "Enemy objects host-only": 2 peers. Nodes the host's enemies make in their think reach the client through the VIS world source (NetVisuals WORLD:
+# a thrown scythe, the Aliorumnas glyph, the Moldy Corpse threads); the plant and Menace's LastBombs are driven on the client (_puppet_step / net_extra);
+# a shot that draws from script state (Merman water) carries its variables.
+extends SceneTree
+var th := TestHarness.new(self)
+var _port := 25029
+
+func _boot(stage: String) -> Array:   # [sessions, loaders]
+	_port += 1
+	var t := [th.net_node("H" + stage), th.net_node("C" + stage)]
+	t[0].char_id = 1
+	t[0].host_lobby({"max": 2, "hard": false, "chapter": 2}, _port)
+	t[1].char_id = 2
+	t[1].join_lobby("127.0.0.1", _port)
+	await th.wait_until(func(): return t[0].roster.size() == 2 and t[1].in_team)
+	t[0].finalize()
+	await th.wait_until(func(): return t.all(func(x): return x.state == NetSession.State.FINALIZED))
+	for x in t:
+		x.set_ready(true)
+	await th.wait_until(func(): return t[0].all_ready())
+	t[0].try_start()
+	await th.wait_until(func(): return t.all(func(x): return x.started))
+	var ld := []
+	for n in t:
+		var specs := []
+		for r in n.roster:
+			specs.append({"char": int(r[NetSession.R_CHAR]), "color": 0})
+		seed(n.start_seed)
+		var l := StageLoader.new()
+		l.build(n.get_parent(), stage, specs, n.local_slot)
+		n.attach(l.players, l.objs, l.session, l.chests())
+		ld.append(l)
+	return [t, ld]
+
+func _first(objs: StageObjects, script: Script) -> EnemyBase:
+	for e in objs.all_enemies():
+		if is_instance_of(e, script):
+			return e
+	return null
+
+func _world_sprites(n: NetSession) -> int:   # visible mirror sprites of the world source on that console
+	var h: Node2D = n.vis._holders.get(NetVisuals.WORLD)
+	if h == null:
+		return 0
+	return h.get_node("sprites").get_children().filter(func(c): return c.visible).size()
+
+func _init() -> void:
+	await th.setup()
+	await _stage_01()
+	await _stage_02()
+	th.finish()
+
+func _stage_01() -> void:
+	var b: Array = await _boot("00_01")
+	var t: Array = b[0]
+	var ld: Array = b[1]
+	var o0: StageObjects = ld[0].objs
+	var o1: StageObjects = ld[1].objs
+	# the plant: parts exist on the copy, draw clocks run, the open flag arrives, the death plays
+	var hp: EnemyManEatingPlant = _first(o0, EnemyManEatingPlant)
+	var cp: EnemyManEatingPlant = _first(o1, EnemyManEatingPlant)
+	th.check("00_01 has a Man-eating Plant on both consoles", hp != null and cp != null)
+	if hp != null and cp != null:
+		th.check("the copy built its head and nine parts", await th.wait_for(func(): return cp.head != null and cp.parts.size() == 9, 120))
+		var sway0: float = cp.sway
+		await th.wait_seconds(0.4)
+		th.check("the copy's sway clock runs without the AI", cp.sway != sway0)
+		hp.set_physics_process(false)   # hold the host's plant: its think would recompute the flag
+		hp.awake = true
+		hp.state = EnemyManEatingPlant.S_BALLS
+		th.check("the host's open flag reaches the copy", await th.wait_for(func(): return cp.awake, 120))
+		hp.hp = 0.0
+		hp.kill()
+		th.check("the host's kill: the copy runs its death timer", await th.wait_for(func(): return cp.death_t > 0.3, 240))
+	# Moldy Corpse threads: host-made in a think, drawn on the client as world sprites
+	var hm: EnemyMoldyCorpse = _first(o0, EnemyMoldyCorpse)
+	if hm != null:
+		var before := _world_sprites(t[1])
+		_think_on()
+		var part := MoldPart.thread(hm, 0, false)
+		_think_off()
+		th.check("a host-made mold thread is a sprite on the client", await th.wait_for(func(): return _world_sprites(t[1]) > before, 120))
+		if part != null:
+			part.queue_free()
+		th.check("it is gone on the client with the host's", await th.wait_for(func(): return _world_sprites(t[1]) == before, 120))
+	# a scythe thrown by an enemy in its think
+	var scythe := EvilScythe.make(ld[0].players[0].position + Vector2(0, -60), false, hm.sf if hm != null else null, null)
+	if hm != null:
+		var before2 := _world_sprites(t[1])
+		_think_on()
+		o0.add_child(scythe)
+		_think_off()
+		scythe.set_physics_process(false)
+		th.check("the scythe's sprite shows on the client", await th.wait_for(func(): return _world_sprites(t[1]) > before2, 120))
+	scythe.queue_free()
+	# the glyph (draws from script state): a replica on the client with the host's variables
+	_think_on()
+	var spell := EnemyMazeSpell.spawn(o0, ld[0].players[0].position + Vector2(0, -80), 1, false, 5)
+	_think_off()
+	spell.set_physics_process(false)
+	spell.state = 2
+	spell.t = 0.7
+	th.check("the glyph is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).size() == 1, 120))
+	var rep: Node = t[1].vis.replicas(NetVisuals.WORLD)[0] if t[1].vis.replicas(NetVisuals.WORLD).size() == 1 else null
+	th.check("with the host's state and glyph kind", rep != null and rep.state == 2 and rep.kind == 1 and rep.parts.size() == 25, str(rep))
+	spell.queue_free()
+	th.check("the replica goes with the glyph", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).is_empty(), 120))
+	# a shot that draws from script state
+	var owner_e: EnemyBase = null
+	for e in o0.all_enemies():
+		if "spawn_shot" in e and e.spawn_shot.is_valid():
+			owner_e = e
+			break
+	var shot := EnemyMermanShot.new()
+	shot.position = ld[1].players[1].position + Vector2(300, -20)
+	owner_e.spawn_shot.call(shot)
+	var sid: int = o0.shots.back().id
+	th.check("the client builds the merman shot", await th.wait_for(func(): return o1.net_shots.has(sid), 120))
+	shot.set_physics_process(false)   # hold it: the test sets what its script would
+	shot.scale_f = 6.0
+	th.check("its _draw variable (scale) reaches the client", await th.wait_for(func(): return is_instance_valid(o1.net_shots.get(sid)) and absf(o1.net_shots[sid].scale_f - 6.0) < 0.01, 120))
+	shot.queue_free()
+	await _down(t)
+
+func _stage_02() -> void:
+	var b: Array = await _boot("00_02")
+	var t: Array = b[0]
+	var ld: Array = b[1]
+	var h_es: Array = ld[0].objs.all_enemies()
+	var c_es: Array = ld[1].objs.all_enemies()
+	var bi := []
+	for i in h_es.size():
+		if h_es[i] is EnemyLastBomb:
+			bi.append(i)
+	th.check("00_02: Menace's five LastBombs are in the list on both consoles at the same indices", bi.size() == 5 and h_es.size() == c_es.size() and bi.all(func(i): return c_es[i] is EnemyLastBomb))
+	if bi.size() == 5:
+		var hb: EnemyLastBomb = h_es[bi[0]]
+		var cb: EnemyLastBomb = c_es[bi[0]]
+		th.check("the copy's bomb is a puppet", cb.puppet)
+		hb.set_physics_process(false)   # hold it: the test sets what its think would
+		hb.position = Vector2(300, 200)
+		hb.state = EnemyLastBomb.S_CHASE
+		hb.visible = true
+		hb.part_scale = 1.0
+		hb.flip = 2
+		hb.power = 7
+		hb.tint = Color(1, 1, 1, 0.5)
+		th.check("a launched bomb shows, hits and looks the same on the copy", await th.wait_for(func(): return cb.visible and cb.state == EnemyLastBomb.S_CHASE and cb.power == 7 and cb.flip == 2 and absf(cb.scale.x - 1.0) < 0.01 and absf(cb.spr.modulate.a - 0.5) < 0.01 and not cb.boxes().is_empty(), 180), "%s %s %s %s %s %s" % [cb.visible, cb.state, cb.power, cb.flip, cb.scale, cb.spr.modulate])
+	await _down(t)
+
+func _down(t: Array) -> void:
+	for n in t:
+		n.shutdown()
+		n.get_parent().queue_free()
+	await process_frame
+	await process_frame
+
+func _think_on() -> void:
+	root.get_tree().set_meta(EnemyBase.THINK, 1)
+
+func _think_off() -> void:
+	root.get_tree().set_meta(EnemyBase.THINK, 0)

@@ -3,14 +3,12 @@
 extends SceneTree
 var th := TestHarness.new(self)
 
-class PlayerStub extends Node2D:
-	var facing := 1
 
 func _init() -> void:
 	SePlayer.enabled = false
 	var stage := StageObjects.new()
 	root.add_child(stage)
-	var pl := PlayerStub.new()
+	var pl := TestPlayerStub.new()
 	root.add_child(pl)
 	var ca := CharacterAttack.new()
 	ca.player = pl

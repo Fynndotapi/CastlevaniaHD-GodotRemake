@@ -5,22 +5,6 @@
 extends SceneTree
 var th := TestHarness.new(self)
 
-class PlayerStub extends Node2D:
-	var mp := 100.0
-	var facing := 1
-	var on_ground := true
-	var crouching := false
-	var room := true
-	var dash_t := -1.0
-	var hurt_t := 0.0
-	var dead := false
-	var damage = null
-	func mp_available() -> float:
-		return mp
-	func spend_mp(c: float) -> void:
-		mp -= c
-	func can_stand() -> bool:
-		return room
 
 class RehitStub extends RefCounted:
 	var rehit_list := {}
@@ -40,14 +24,14 @@ class Dummy extends Node2D:
 		return power
 
 var world: Node2D
-var pl: PlayerStub
+var pl: TestPlayerStub
 var atk: SomaSoulAttack
 var dummy: Dummy
 
 func _setup(id: int, level: int, dummy_at: Vector2, dummy_size := Vector2(16, 40), facing := 1) -> void:
 	world = Node2D.new()
 	root.add_child(world)
-	pl = PlayerStub.new()
+	pl = TestPlayerStub.new()
 	pl.position = Vector2(100, 200)
 	pl.facing = facing
 	world.add_child(pl)

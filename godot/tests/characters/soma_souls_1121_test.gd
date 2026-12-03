@@ -3,26 +3,9 @@
 extends SceneTree
 var th := TestHarness.new(self)
 
-class PlayerStub extends Node2D:
-	var slide_t := -1.0
-	var mp := 100000.0
-	var facing := 1
-	var dead := false
-	func mp_available() -> float:
-		return mp
-	func spend_mp(c: float) -> void:
-		mp -= c
-	func target_point() -> Vector2:
-		return position + Vector2(0, -20)
-
-class PlayerStub2 extends PlayerStub:
-	var succubus_heal := 0.0
-	var hp := 100.0
-	var max_hp := 300.0
-	var equip_stat := {}
-	func on_dealt_damage() -> void:
-		if succubus_heal >= 1.0:
-			hp += float(int(succubus_heal))
+class PlayerStub extends TestPlayerStub:
+	func _init() -> void:
+		mp = 100000.0
 
 class Dummy extends Node2D:
 	var hp := 100000.0
@@ -293,7 +276,7 @@ func _p_batch() -> void:
 	var foe := Dummy.new()
 	foe.position = pl.position + Vector2(40, 0)
 	world.add_child(foe)
-	var shotman := PlayerStub2.new()
+	var shotman := PlayerStub.new()
 	shotman.position = pl.position
 	shotman.succubus_heal = sp3.succubus_heal
 	shotman.hp = 100.0

@@ -4,13 +4,6 @@
 extends SceneTree
 var th := TestHarness.new(self)
 
-class PlayerStub extends Node2D:
-	var mp := 100.0
-	var facing := 1
-	func mp_available() -> float:
-		return mp
-	func spend_mp(c: float) -> void:
-		mp -= c
 
 class Dummy extends Node2D:
 	var hp := 1000.0
@@ -25,7 +18,7 @@ class Dummy extends Node2D:
 func _fire(id: int, dummy_at: Vector2, frames: int) -> Dictionary:
 	var world := Node2D.new()
 	root.add_child(world)
-	var pl := PlayerStub.new()
+	var pl := TestPlayerStub.new()
 	pl.position = Vector2(100, 200)
 	world.add_child(pl)
 	var d := Dummy.new()

@@ -14,8 +14,6 @@ class StubGergoth extends EnemyGergoth:
 	func contact_boxes() -> Array:
 		return hurt_boxes()
 
-class PlayerStub extends Node2D:
-	var facing := 1
 
 class Shot extends Node2D:
 	var dead := false
@@ -50,7 +48,7 @@ func _init() -> void:
 
 	# --- shots (CharacterSpells: soul bullets, subweapons)
 	var sp := CharacterSpells.new()
-	var pl := PlayerStub.new()
+	var pl := TestPlayerStub.new()
 	world.add_child(pl)
 	world.add_child(sp)
 	sp.setup(pl, world, [g], null)

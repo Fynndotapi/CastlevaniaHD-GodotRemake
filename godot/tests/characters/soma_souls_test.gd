@@ -4,13 +4,6 @@ extends SceneTree
 var th := TestHarness.new(self)
 
 # Stand-in for Player: mp, facing, mp_available / spend_mp as in player.gd.
-class PlayerStub extends Node2D:
-	var mp := 100.0
-	var facing := 1
-	func mp_available() -> float:
-		return mp
-	func spend_mp(c: float) -> void:
-		mp -= c
 
 # Stand-in for an enemy: hurt box 16x40 above its position, records hits.
 class Dummy extends Node2D:
@@ -106,7 +99,7 @@ func _init() -> void:
 	# Shot: B fires, MP 12 taken at once, bone hits a dummy in front of Soma: damage 6 + (6/64 + 0.25) * INT 5 (0x82533878 category 0)
 	var world := Node2D.new()
 	root.add_child(world)
-	var pl := PlayerStub.new()
+	var pl := TestPlayerStub.new()
 	pl.position = Vector2(100, 200)
 	world.add_child(pl)
 	var d := Dummy.new()

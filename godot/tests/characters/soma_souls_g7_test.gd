@@ -4,21 +4,9 @@ extends SceneTree
 var th := TestHarness.new(self)
 const DT := 1.0 / 60.0
 
-class PlayerStub extends Node2D:
-	var mp := 100000.0
-	var facing := 1
-	var dead := false
-	var slide_t := -1.0
-	var in_water_at := Callable()
-	var healed := 0
-	func heal_int(n: int) -> void:
-		healed += n
-	func mp_available() -> float:
-		return mp
-	func spend_mp(c: float) -> void:
-		mp -= c
-	func target_point() -> Vector2:
-		return position + Vector2(0, -20)
+class PlayerStub extends TestPlayerStub:
+	func _init() -> void:
+		mp = 100000.0
 
 class Dummy extends Node2D:
 	var hp := 100000.0
