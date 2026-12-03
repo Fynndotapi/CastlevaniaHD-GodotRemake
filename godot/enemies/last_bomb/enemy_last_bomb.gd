@@ -367,8 +367,23 @@ func net_apply_extra(a: Array) -> void:
 	_apply_look()
 	_place_sprite()
 
-func _puppet_step(_dt: float) -> void:
+var _p_fade_t := -1.0   # copy: the fade's own clock (60 Hz ticks) while the host's state is S_FADE; -1 = not fading
+
+func _puppet_step(dt: float) -> void:
 	var start: bool = _net_dead and not _p_bursted
 	_p_bursted = _net_dead
 	if start:
 		_death_bursts(position)
+	_puppet_fade_se(dt)
+
+# The fade SE (0xab, every 7th frame of state 0xc, 19 times) on a copy: the host's think plays it at the bomb; the copy runs the same schedule from its own clock
+# while the snapshot says S_FADE (INFERRED, ours: the exe's online sound rule is M5/30; the other enemy sounds on copies also play locally).
+func _puppet_fade_se(dt: float) -> void:
+	if state != S_FADE:
+		_p_fade_t = -1.0
+		return
+	if _p_fade_t < 0.0:
+		_p_fade_t = 0.0
+	if int(_p_fade_t * 0.5) % 7 == 0 and _p_fade_t < 255.0:
+		_se(SE_FIRE_OUT, Vector2(int(position.x), int(position.y)))
+	_p_fade_t += dt * 120.0

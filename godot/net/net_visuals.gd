@@ -21,6 +21,7 @@ const SKIP := ["res://characters/common/player_status_look.gd", "res://combat/st
 	"res://combat/player_dust.gd", "res://characters/shanoa/attacks/shanoa_luminatio.gd"]   # gaps: need the owner's loaded frames / setup in _ready
 const ENEMY_NODES := "res://enemies/"   # world source: nodes of enemy scripts (M5/34 "enemy objects")
 const WORLD := 255                # VIS slot of the host's world source (no player has it)
+const INNER := "net_inner"       # meta on an inner-class node an enemy adds to the level: the res:// path of the script that holds the class (NetVisuals.tag_inner)
 const REPLICA := "net_replica"    # meta on the holders and replicas: never collected again (two consoles in one test process)
 const KEYFRAME := 20              # messages between full variable sets of one node
 const EXPIRE_MS := 2000
@@ -64,7 +65,7 @@ func _on_node_added(n: Node) -> void:
 	var s: Script = n.get_script()
 	if s == null:
 		return
-	if world_source and int(level.get_tree().get_meta(EnemyBase.THINK, 0)) > 0 and s.resource_path.begins_with(ENEMY_NODES) and not (n is EnemyBase) and not n.has_meta("net_shot"):
+	if world_source and _world_made(n, s):
 		_add_world_root(n)
 		return
 	var combat := s.resource_path.begins_with(COMBAT)
@@ -80,13 +81,35 @@ func _on_node_added(n: Node) -> void:
 	else:
 		_roots.append(n)
 
-func _add_world_root(n: Node) -> void:   # not below an enemy (the puppet has its own parts), a replica or a streamed shot
+## Host: does this new node belong to the world source? An enemy-script node or one of the effects (hit sparks, blood, FxSprite / FxBlob) added in an enemy's
+## think (not the puppets' death scatter, nor a hit's feedback, which run outside it), or an inner-class node an enemy tagged (tag_inner).
+func _world_made(n: Node, s: Script) -> bool:
+	if n.has_meta(INNER):
+		return true
+	if int(level.get_tree().get_meta(EnemyBase.THINK, 0)) <= 0 or n is EnemyBase or n.has_meta("net_shot"):
+		return false
+	return s.resource_path.begins_with(ENEMY_NODES) or (n is HitSpark or n is FxSprite or n is FxBlob or n is BloodEffect)
+
+## Marks an inner-class node an enemy adds to the level (no res:// path of its own): `outer` = the script that holds the class. Call before add_child.
+static func tag_inner(n: Node, outer: Script) -> void:
+	n.set_meta(INNER, outer.resource_path)
+
+func _add_world_root(n: Node) -> void:
+	if _world_root_ok(n):
+		_wroots.append(n)
+
+func _world_root_ok(n: Node) -> bool:   # not below an enemy (the puppet has its own parts), a replica or a streamed shot
 	var a := n.get_parent()
 	while a != null and a != level:
 		if a is EnemyBase or a is Player or a.has_meta(REPLICA) or a.has_meta("net_shot"):
-			return
+			return false
 		a = a.get_parent()
-	_wroots.append(n)
+	return true
+
+## Would the host's world source stream this new node? (the puppet audit lists the nodes that are not streamed)
+func streams_world(n: Node) -> bool:
+	var s: Script = n.get_script()
+	return world_source and s != null and n is CanvasItem and _world_made(n, s) and _world_root_ok(n)
 
 # ---- owner side
 ## Host: what its enemies made in their think (a thrown scythe, a spell glyph, the mold's threads) as one VIS message for slot WORLD: world anchored sprites and
@@ -190,6 +213,8 @@ func _replicable(n: Node, me: Player, drivers: Array) -> bool:
 	if not (n is Node2D) or n is Player or (me != null and n == me.body_trail) or n.get_script() == null:
 		return false
 	var s: Script = n.get_script()
+	if n.has_meta(INNER):   # an enemy's inner-class node on the level: replicated from the outer script's constant map (script_ref)
+		return _draws(s)
 	if SKIP.has(s.resource_path) or not (s.resource_path.begins_with(SCRIPTS) or s.resource_path.begins_with(COMBAT) or s.resource_path.begins_with(ENEMY_NODES)):
 		return false
 	_find_drivers(n, drivers)
@@ -250,7 +275,7 @@ func _node_entry(n: Node2D, mats: Array, drivers: Array) -> Array:
 	_sent[id] = st
 	_sent_n[id] = 0 if full else k + 1
 	var lk := _look(n)
-	return [id, n.get_script().resource_path, full, level.global_transform.affine_inverse() * n.global_transform, lk[0], lk[1], _mat_index(n.material, mats), vars]
+	return [id, script_ref(n), full, level.global_transform.affine_inverse() * n.global_transform, lk[0], lk[1], _mat_index(n.material, mats), vars]
 
 ## Enemy shots that draw in _draw() from script state (the 13 of M5/34): their changed script variables ride with the shot look (NetSession._send_shots), all of
 ## them when `full` (new shot / heal). {} = nothing changed or the script does not draw.
@@ -463,11 +488,25 @@ func _apply_nodes(slot: int, nodes: Array, mats: Array) -> void:
 		if not live.has(id):
 			_free_replica(reps, id)
 
-func _make_replica(slot: int, e: Array, mats: Array) -> Node2D:
-	var path := String(e[1])
-	if not ResourceLoader.exists(path):
+## What a replica entry names: the script's res:// path, or "outer path#class" for a tagged inner-class node.
+func script_ref(n: Node) -> String:
+	if not n.has_meta(INNER):
+		return n.get_script().resource_path
+	var outer := String(n.get_meta(INNER))
+	return outer + "#" + _inner_name(load(outer) as Script, n.get_script())
+
+func _script_of(ref: String) -> Script:
+	var parts := ref.split("#")
+	if not ResourceLoader.exists(parts[0]):
 		return null
-	var n: Object = (load(path) as Script).new()
+	var s := load(parts[0]) as Script
+	return s if parts.size() == 1 else _inner_script(s, parts[1])
+
+func _make_replica(slot: int, e: Array, mats: Array) -> Node2D:
+	var sc := _script_of(String(e[1]))
+	if sc == null:
+		return null
+	var n: Object = sc.new()
 	if not (n is Node2D):
 		if n is Node:
 			n.free()

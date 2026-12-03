@@ -77,6 +77,8 @@ func _check_players(ld: Array, where: String) -> void:
 var _added := [{}, {}]
 var _levels := [null, null]
 
+var _vis0: NetVisuals = null   # the host's visuals (which new nodes its world source streams)
+
 func _on_added(n: Node) -> void:
 	for side in 2:
 		var lv = _levels[side]
@@ -91,6 +93,8 @@ func _on_added(n: Node) -> void:
 			return
 		var s: Script = n.get_script()
 		if s == null:
+			return
+		if side == 0 and _vis0 != null and _vis0.streams_world(n):   # the host's world source relays it (sprite or replica): not host-only
 			return
 		var key := s.resource_path.get_file()
 		if key == "":
@@ -132,6 +136,7 @@ func _init() -> void:
 			ld.append(l)
 		_added = [{}, {}]
 		_levels = [t[0].get_parent(), t[1].get_parent()]
+		_vis0 = t[0].vis
 		if not node_added.is_connected(_on_added):
 			node_added.connect(_on_added)
 		var host_es: Array = ld[0].objs.all_enemies()

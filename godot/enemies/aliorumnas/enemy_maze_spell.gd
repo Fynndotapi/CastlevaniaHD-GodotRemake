@@ -308,6 +308,7 @@ class MazeSpellTriangle extends Sprite2D:
 	var flip := false
 	static func spawn(parent: Node, at: Vector2, p_flip: bool, z: int) -> MazeSpellTriangle:
 		var s := MazeSpellTriangle.new()
+		NetVisuals.tag_inner(s, EnemyMazeSpell)
 		s.position = at
 		s.flip = p_flip
 		s.z_index = z
@@ -328,6 +329,7 @@ class MazeSpellTriangle extends Sprite2D:
 		modulate.a = 160.0 / 255.0
 		scale = Vector2.ZERO
 		var tr := MazeSpellTriangleTrail.new()
+		NetVisuals.tag_inner(tr, EnemyMazeSpell)
 		tr.tri = self
 		tr.position = position
 		tr.material = material
@@ -386,20 +388,29 @@ class MazeSpellTriangle extends Sprite2D:
 
 
 class MazeSpellTriangleTrail extends Node2D:
+	const NET_SKIP := ["tri"]   # online replica: its _draw reads only the copies below
 	var tri: MazeSpellTriangle = null
+	var view: Array = []        # the triangle's ghosts, texture, flip and offset copied each frame, so a replica draws without the triangle
+	var tex: Texture2D = null
+	var flip := false
+	var at := Vector2.ZERO      # triangle position relative to this node
 	func _process(_dt: float) -> void:
 		if tri == null or not is_instance_valid(tri):
 			queue_free()
 			return
+		view = tri.ghosts()
+		tex = tri.texture
+		flip = tri.flip
+		at = tri.position - position
 		queue_redraw()
 	func _draw() -> void:
-		if tri == null or not is_instance_valid(tri) or tri.texture == null:
+		if tex == null:
 			return
-		var sz := tri.texture.get_size()
-		for g in tri.ghosts():
+		var sz := tex.get_size()
+		for g in view:
 			var f: float = g.f
-			draw_set_transform(tri.position - position, g.rot, Vector2(-g.s if tri.flip else g.s, g.s))
-			draw_texture_rect(tri.texture, Rect2(Vector2(-20, -11), sz), false, Color(1.0, 1.0, 1.0, g.a * f))   # tint 0xffffff00 (0x8222ff60): rgb kept, alpha x f
+			draw_set_transform(at, g.rot, Vector2(-g.s if flip else g.s, g.s))
+			draw_texture_rect(tex, Rect2(Vector2(-20, -11), sz), false, Color(1.0, 1.0, 1.0, g.a * f))   # tint 0xffffff00 (0x8222ff60): rgb kept, alpha x f
 		draw_set_transform(Vector2.ZERO)
 
 
@@ -415,6 +426,7 @@ class MazeSpellStreaks extends Node2D:
 	var mat: ShaderMaterial
 	static func spawn(parent: Node, at: Vector2) -> MazeSpellStreaks:
 		var s := MazeSpellStreaks.new()
+		NetVisuals.tag_inner(s, EnemyMazeSpell)
 		s.position = at
 		s.z_index = DrawOrder.EFFECT + 1
 		parent.add_child.call_deferred(s)   # called from the spell object's _ready, while the parent is still adding it (add_child failed: no streaks)
@@ -474,6 +486,7 @@ class MazeSpellRing extends Node2D:
 	var tt := 0.0
 	static func spawn(parent: Node, at: Vector2, z: int) -> MazeSpellRing:
 		var s := MazeSpellRing.new()
+		NetVisuals.tag_inner(s, EnemyMazeSpell)
 		s.position = at
 		s.z_index = z
 		parent.add_child(s)

@@ -106,6 +106,35 @@ func _stage_01() -> void:
 	th.check("with the host's state and glyph kind", rep != null and rep.state == 2 and rep.kind == 1 and rep.parts.size() == 25, str(rep))
 	spell.queue_free()
 	th.check("the replica goes with the glyph", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).is_empty(), 120))
+	# effects an enemy makes in its think (hit spark, blood) show on the client; the same calls outside a think do not (the puppets make their own scatter)
+	var at: Vector2 = ld[0].players[0].position + Vector2(0, -80)
+	await th.wait_seconds(0.3)
+	var quiet := HitSpark.spawn(o0, at + Vector2(37, 0), 0)
+	quiet.set_process_internal(false)
+	quiet.set_physics_process(false)
+	await th.wait_seconds(0.2)
+	quiet.queue_free()
+	th.check("a hit spark made outside a think stays on the host", not _world_sprite_at(t[1], at + Vector2(37, 0)))
+	_think_on()
+	var spark := HitSpark.spawn(o0, at, 0)
+	spark.set_process_internal(false)
+	spark.set_physics_process(false)
+	var blood := BloodEffect.emitter(o0, at, 12.0, 250.0, -PI / 2.0, 0.3, 200.0)
+	_think_off()
+	th.check("a hit spark made in a think is a sprite on the client", await th.wait_for(func(): return _world_sprite_at(t[1], at), 120))
+	await th.wait_seconds(0.3)
+	th.check("the blood is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return r is BloodEffect), 120))
+	spark.queue_free()
+	blood.queue_free()
+	th.check("both are gone with the host's", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).is_empty() and not _world_sprite_at(t[1], at), 120))
+	# the maze's inner-class effects (ring: _draw replica; triangle: a sprite with its trail replica)
+	var ring := EnemyMazeSpell.MazeSpellRing.spawn(o0, at, 0)
+	ring.set_physics_process(false)
+	th.check("the maze ring is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return r.get_script().get_global_name() == &"" and "tt" in r), 120))
+	ring.queue_free()
+	var tri := EnemyMazeSpell.MazeSpellTriangle.spawn(o0, at, false, 0)
+	th.check("the maze triangle shows as a sprite and its trail as a replica", await th.wait_for(func(): return _world_sprite_at(t[1], at) and t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return "view" in r), 120))
+	tri.queue_free()
 	# a shot that draws from script state
 	var owner_e: EnemyBase = null
 	for e in o0.all_enemies():
@@ -139,7 +168,7 @@ func _stage_02() -> void:
 		var cb: EnemyLastBomb = c_es[bi[0]]
 		th.check("the copy's bomb is a puppet", cb.puppet)
 		hb.set_physics_process(false)   # hold it: the test sets what its think would
-		hb.position = Vector2(300, 200)
+		hb.position = ld[0].players[1].position + Vector2(60, -40)   # inside the client's interest radius: every change is sent at once
 		hb.state = EnemyLastBomb.S_CHASE
 		hb.visible = true
 		hb.part_scale = 1.0
@@ -147,6 +176,9 @@ func _stage_02() -> void:
 		hb.power = 7
 		hb.tint = Color(1, 1, 1, 0.5)
 		th.check("a launched bomb shows, hits and looks the same on the copy", await th.wait_for(func(): return cb.visible and cb.state == EnemyLastBomb.S_CHASE and cb.power == 7 and cb.flip == 2 and absf(cb.scale.x - 1.0) < 0.01 and absf(cb.spr.modulate.a - 0.5) < 0.01 and not cb.boxes().is_empty(), 180), "%s %s %s %s %s %s" % [cb.visible, cb.state, cb.power, cb.flip, cb.scale, cb.spr.modulate])
+		hb.state = EnemyLastBomb.S_FADE   # the host's fade: the copy plays the fade SE on its own schedule
+		var okse: bool = await th.wait_for(func(): return cb.se_log.has(EnemyLastBomb.SE_FIRE_OUT), 180)
+		th.check("the copy plays the fade SE (0xab)", okse)
 	await _down(t)
 
 func _down(t: Array) -> void:
@@ -161,3 +193,7 @@ func _think_on() -> void:
 
 func _think_off() -> void:
 	root.get_tree().set_meta(EnemyBase.THINK, 0)
+
+func _world_sprite_at(n: NetSession, p: Vector2) -> bool:   # a visible world sprite of the host's source at that point
+	var h: Node2D = n.vis._holders.get(NetVisuals.WORLD)
+	return h != null and h.get_node("sprites").get_children().any(func(c): return c.visible and c.position.distance_to(p) < 1.0)
