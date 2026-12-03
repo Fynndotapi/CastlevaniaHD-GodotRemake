@@ -42,7 +42,6 @@ const COLOURS := 8   # the character select cycles 0..7 (0x82411980)
 @export var lck := 5.0
 @export var slot_bits := 0x7fff             # record +0x28 -> obj+0x2c8 + slot (EQUIP_RULES.md 6): Alucard / Shanoa 0x4fff
 @export var spin_jump_attack := false        # the double-jump anim 0x20 deals damage through OPD box 1 (Fuma, vt+0x3e4 filter)
-@export var air_swing_locks_facing := false   # an air swing (overlay 0x19) cannot turn the player until it ends: Belmont lashes (V 2026-10-30, observed in the original; code not traced)
 @export var dive_kick := true   # DLL vt+0x258 ("kick allowed", asked by the dive-kick request): Soma 0x830acc10 returns 1; Charlotte 0x831c5560 returns 0 (CHARLOTTE.md 4)
 @export var slide_se2 := false   # DLL vt+0x248 returns 1: the slide Enter pushes SE 5 SE_PL_SLIDE2 instead of 4 (Soma 0x830acd18, Charlotte 0x831c7cc8) and the host lets Persephone's vacuum catch the player (0x8244b018 -> hit type 0xd = state 0x1d, not built). Charlotte 0x831c5118 = 1; Soma / Jonathan 0
 @export var dive_kick_voice := 0   # DLL vt+0x47c: voice variant the dive-kick Enter writes (0 = none): Soma 0x830a15d0 / Jonathan 0x831317d8 return 3, Julius 0x832e16d8 4, Richter 0x83376e38 0; the other characters not read yet (roadmap M2/23)

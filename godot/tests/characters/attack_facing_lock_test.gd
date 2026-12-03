@@ -32,16 +32,21 @@ func _run(cid: int) -> void:
 		th.check(p.def.key + " " + posture + ": primary attack starts", a.attacking or primary_cast)
 		var locked := true
 		var saw_busy := false
+		var open_turn := false
 		for tick in 240:
 			if not a.attacking and not p.soul.cast_busy(): break
+			if posture == "crouch" and p.def.key == "Alucard" and tick == 5: a.busy_open = true; a.lock_t = 0.0   # force the busy-dropped window (the default weapon never opens)
 			var busy := p.soul.cast_busy() or not a.press_open()
 			saw_busy = saw_busy or busy
 			p.script_in = Vector3(-1, 0, 1 if posture == "crouch" else 0)
 			p._physics_process(Player.DT)
-			if busy: locked = locked and p.facing == 1
+			if busy and not open_turn: locked = locked and p.facing == 1
+			elif posture == "crouch" and a.attacking and p.facing == -1: open_turn = true   # Alucard 0x8301c498: crouch swing turns once press_open
 			if primary_cast: p.soul._cast_step(Player.DT)
 			else: a._physics_process(Player.DT)
 		th.check(p.def.key + " " + posture + ": swing/endlag cannot turn", saw_busy and locked)
+		if posture == "crouch" and p.def.key == "Alucard":
+			th.check("alucard crouch swing turns once busy drops", open_turn)
 		th.check(p.def.key + " " + posture + ": attack ends", not a.attacking and not p.soul.cast_busy())
 		p.script_in = Vector3(-1, 0, 0)   # Release crouch: free crouch turning is a separate PR.
 		p._physics_process(Player.DT)
@@ -65,9 +70,7 @@ func _run(cid: int) -> void:
 	var endlag_skill := EndlagSkill.new()
 	p.add_child(endlag_skill); p.skill = endlag_skill
 	p.script_in = Vector3(-1, 0, 0); p._physics_process(Player.DT)
-	th.check(p.def.key + ": busy skill/endlag cannot turn", p.facing == 1)
-	endlag_skill.running = false; p._physics_process(Player.DT)
-	th.check(p.def.key + ": turns after skill endlag", p.facing == -1)
+	th.check(p.def.key + ": skill busy does not hold the facing lock (skills run their own states)", p.facing == -1)
 	p.skill = original_skill
 	world.queue_free()
 	await physics_frame

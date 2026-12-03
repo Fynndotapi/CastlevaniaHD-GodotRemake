@@ -4,7 +4,6 @@
 
 [resource]
 script = ExtResource("1")
-air_swing_locks_facing = true
 char_id = 10
 key = "Simon"
 sprite_dir = "res://assets/players/simon"

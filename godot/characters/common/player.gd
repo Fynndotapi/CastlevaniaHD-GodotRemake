@@ -320,9 +320,10 @@ func _swinging() -> bool:   # weapon swing or soul cast: the attack states 0x17 
 	return (attack != null and attack.attacking) or _casting()
 
 func action_facing_locked() -> bool:
-	# Attack/cast timers include endlag. Air steering must not mirror an unfinished action.
+	# dllSoma move helper FUN_830ab410 writes facing (+0x250) only while +0x260 == 6 (no attack / soul running), so the lock holds for every character (CONFIRMED (code), 0x830ab410).
+	# Attack/cast timers include endlag. Skills run their own states and are not covered.
 	# An explicit weapon cancel window releases its busy/endlag lock.
-	return (attack != null and attack.attacking and not attack.press_open()) or (soul != null and soul.cast_busy()) or (skill != null and skill.busy())
+	return (attack != null and attack.attacking and not attack.press_open()) or (soul != null and soul.cast_busy())
 
 func _ready() -> void:
 	if def == null:
