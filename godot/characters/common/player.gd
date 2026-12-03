@@ -319,6 +319,11 @@ func _casting() -> bool:
 func _swinging() -> bool:   # weapon swing or soul cast: the attack states 0x17 / 0x18 / 0x19
 	return (attack != null and attack.attacking) or _casting()
 
+func action_facing_locked() -> bool:
+	# Attack/cast timers include endlag. Air steering must not mirror an unfinished action.
+	# An explicit weapon cancel window releases its busy/endlag lock.
+	return (attack != null and attack.attacking and not attack.press_open()) or (soul != null and soul.cast_busy()) or (skill != null and skill.busy())
+
 func _ready() -> void:
 	if def == null:
 		def = load("res://characters/soma/soma.tres") as CharacterDef
@@ -878,7 +883,7 @@ func _input_vec() -> Vector3:
 		if not down_on:   # down released: stand up (state 9), ends the swing
 			attack.cancel()
 			return raw
-		if raw.x != 0.0:   # left / right only turn; the swing goes on
+		if raw.x != 0.0 and not action_facing_locked():   # turn only after the action lock opens
 			facing = 1 if raw.x > 0.0 else -1
 		return Vector3.ZERO
 	if attack != null and attack.attacking and (not attack.air or (attack.locks_movement and on_ground)):
@@ -1132,10 +1137,11 @@ func _physics_process(delta: float) -> void:
 			_dust_start(0xa)   # Function_830ACD18: effect event 0xc param 0 -> dust kind 1 (state 0xa)
 			se(5 if def != null and def.slide_se2 else 4)   # Function_830ACD18 pushes 4 SE_PL_SLIDE1, 5 SE_PL_SLIDE2 when vt+0x248 is set (CharacterDef.slide_se2; CONFIRMED ids)
 			slide_vx = SLIDE_SPEED * WALK * _boost(2) * facing   # Slick Boots (t 2) x(1 + 0.01 x P.18c); decel stays on the base speed
+	var facing_locked := action_facing_locked()
 	if dir != 0 and not crouching:
-		if dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
+		if not facing_locked and dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
 			turn_t = TURN_TIME
-		if not (def != null and def.air_swing_locks_facing and attack != null and attack.attacking and attack.air and not on_ground):
+		if not facing_locked:
 			facing = dir
 	# horizontal (1 px steps; walk up slopes by lifting up to 2 px, snap back down when grounded)
 	var kick_enter := not on_ground and pressed and down_held and air_jump_used and not water and air != Air.RISE and not _air_swing() and (def == null or def.dive_kick)   # FUN_830ab878 -> state 0x16 (not checked in 0xb); DLL vt+0x258 gate
