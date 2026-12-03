@@ -851,6 +851,34 @@ func _blocked(x: int, y: int, box := Rect2()) -> bool:   # collision box with fe
 		yy -= 8
 	return hit.solid(x1, top) or hit.solid(x2, top) or hit.solid(x, top)
 
+func _try_corner_boost(x: int, y: int, dt: float) -> bool:
+	if not bool(ProjectSettings.get_setting("gameplay/intentional_bugs/corner_boosts", false)):
+		return false
+	# Deliberate recreation of the observed corner boost, not a claim about the original code.
+	# Only the trailing foot may touch an exposed solid ledge; the next kick step must clear it.
+	if air != Air.KICK or kick_vx == 0.0:
+		return false
+	var direction := int(sign(kick_vx))
+	var box := col_box()
+	var rear := x + int(box.position.x if direction > 0 else box.end.x)
+	var front := x + int(box.end.x if direction > 0 else box.position.x)
+	var next_x := floori(fx + kick_vx * dt)
+	if not (hit.solid(rear, y) or hit.moving_oneway_floor(rear, y)) or hit.solid(rear, y - 1):
+		return false
+	if hit.solid(x, y) or hit.solid(front, y) or hit.oneway_floor(x, y) or hit.oneway_floor(front, y):
+		return false
+	if _floor_below(next_x, y, true) or _blocked(next_x, y):
+		return false
+	air_mvx = kick_vx
+	air_vx = kick_vx
+	air_ax = 0.0
+	kick_vx = 0.0
+	vel.y = 0.0
+	gravity = GRAVITY
+	air_jump_used = false
+	_air(Air.FALL)
+	return true
+
 func _floor_below(x: int, y: int, check_oneway: bool) -> bool:  # support directly under feet row y
 	var b := col_box()
 	for dx in [int(b.position.x), 0, int(b.end.x)]:   # the same edge columns as _blocked: an inset probe let an edge resting on a ledge's last column fall past it into the ledge (bug report 2026-12-01)
@@ -1250,10 +1278,15 @@ func _physics_process(delta: float) -> void:
 		var ty := fy + vel.y * dt          # explicit Euler: old velocity moves, then accelerate
 		vel.y = min(vel.y + gravity * (WATER_GRAVITY if water else 1.0) * dt, WATER_MAX_FALL if water else MAX_FALL)
 		var ny := y
+		if ty >= fy and _floor_below(x, y, true) and _try_corner_boost(x, y, dt):
+			ty = float(y)
 		while int(floor(ty)) != ny:
 			if ty > ny:
 				ny += 1
 				if _floor_below(x, ny, true):
+					if _try_corner_boost(x, ny, dt):
+						ty = ny
+						break
 					on_ground = true; ty = ny
 					_land(vel.y)
 					vel.y = 0

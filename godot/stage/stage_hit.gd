@@ -433,6 +433,9 @@ func moving_collider_at(px: int, py: int) -> bool:
 func oneway_floor(px: int, py: int) -> bool:
 	if (py & 15) == 0 and is_oneway(type_at(px >> 4, py >> 4)):
 		return true
+	return moving_oneway_floor(px, py)
+
+func moving_oneway_floor(px: int, py: int) -> bool:
 	for m in movers:
 		if m.active() and not m.solid_kind():
 			if m.has_method("oneway_y"):   # a tilted slab (chandelier): the top row depends on px
