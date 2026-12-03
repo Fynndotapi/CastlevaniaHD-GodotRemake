@@ -35,6 +35,7 @@ func _run(side: int, cid: int) -> void:
 	var label := p.def.key + " downhill " + str(side)
 	th.check(label + " retains ground and roll", retained)
 	th.check(label + " continues down the ramp", (p.fx - start_x) * side > 26.0 and p.fy > 345.0)
-	th.check(label + " remains outside geometry", not p._blocked(floori(p.fx), floori(p.fy)))
+	# exe rule (0x824571b0): the centre rests on the surface, the uphill trailing edge may overlap the slope; only the centre and the leading edge must be free
+	th.check(label + " remains outside geometry", not h.solid(floori(p.fx), floori(p.fy) - 1) and not p._wall_ahead(floori(p.fx), floori(p.fy), side))
 	p.queue_free()
 	await physics_frame

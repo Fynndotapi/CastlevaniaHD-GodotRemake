@@ -867,6 +867,49 @@ func _blocked(x: int, y: int, box := Rect2()) -> bool:   # collision box with fe
 		yy -= 8
 	return hit.solid(x1, top) or hit.solid(x2, top) or hit.solid(x, top)
 
+# Wall test of the ground mover 0x82455ad0 (CONFIRMED): only the leading body edge column counts. The floor there may rise up to |edge| + 2 = 6 px above
+# the body bottom row (a slope or a small step is climbed); more is a wall. Otherwise the column from the body top to the bottom, shifted up by that rise,
+# is a wall at a solid cell. (Room objects: line probe 0x823c37d0, not modelled.)
+func _wall_ahead(nx: int, y: int, step: int) -> bool:
+	var b := col_box()
+	var ex := nx + int(b.end.x if step > 0 else b.position.x)
+	var rise: int = -mini(hit.floor_ofs(ex, y - 1), 0)
+	if rise > 6:
+		return true
+	var yy := y - 1 - rise
+	var top := y - rise + int(b.position.y)
+	while yy > top:
+		if hit.solid(ex, yy):
+			return true
+		yy -= 8
+	return hit.solid(ex, top)
+
+# GF-2 (mover 0x824571b0 step 1, CONFIRMED PLAYER_PHYSICS.md "Ground follow and ledges"): when the centre column is slope or no floor, probe 16 px below the
+# body bottom at the next column and put the feet on the hit (drops up to 15 px per pixel moved, also lifts uphill). Flat floor under the centre never snaps.
+# Returns the new feet row; GF-3 ground check at the new column: no floor under centre / both edges -> the ground is lost.
+func _ground_follow(x: int, nx: int, y: int) -> int:
+	var t: int = hit.tile_px(x, y)
+	var c: int = hit.floor_ofs(x, y)
+	if (c == 0 and not hit.oneway_floor(x, y)) or ((t & 0xc0) != 0 and (t & 2) == 0 and c != 0):
+		var d: int = hit.floor_ofs(nx, y + int(col_box().end.y) + 16)
+		if d < 0:
+			y += 16 + d
+	if not _floor_below(nx, y, true):
+		y = _lose_ground(nx, y)
+	return y
+
+# The ground is lost (exe: floor result 0 -> fall state 0xf next update). GF-5: from low posture without room to stand the fall Enter 0x830ad068 shifts y
+# 24 px down (32 when the ceiling test 0x824556b8 at y - 1 touches), dllSoma, so the head stays where it was.
+func _lose_ground(x: int, y: int) -> int:
+	if low_posture():
+		position = Vector2(x, y)
+		if not can_stand():
+			y += 32 if _blocked(x, y - 1) else 24
+	on_ground = false
+	fy = float(y)
+	_air(Air.FALL)   # walked off a ledge: double jump still available
+	return y
+
 func _floor_below(x: int, y: int, check_oneway: bool) -> bool:  # support directly under feet row y
 	var b := col_box()
 	for dx in [int(b.position.x), 0, int(b.end.x)]:   # the same edge columns as _blocked: an inset probe let an edge resting on a ledge's last column fall past it into the ledge (bug report 2026-12-01)
@@ -1241,36 +1284,28 @@ func _physics_process(delta: float) -> void:
 	var pull_x := pull_acc.x
 	pull_acc = Vector2.ZERO
 	var target := fx + vx + pull_x
+	if on_ground and int(floor(target)) == x:   # no horizontal move: the exe still runs the body once with step 0
+		y = _ground_follow(x, x, y)
 	while int(floor(target)) != x:
 		var nx := x + (1 if target > x else -1)
-		if not _blocked(nx, y):
+		if on_ground:   # GF-2 / GF-3 (mover 0x824571b0): follow the ground per pixel moved, then the ground check at the new column
+			y = _ground_follow(x, nx, y)
+		if on_ground and not _wall_ahead(nx, y, nx - x):   # GF-4: leading edge only; the centre is then pushed out of the floor (rise <= 6 px)
 			x = nx
-		elif on_ground and not _blocked(nx, y - 1):
-			x = nx; y -= 1
-		elif on_ground and not _blocked(nx, y - 2):
-			x = nx; y -= 2
+			y += mini(hit.floor_ofs(nx, y - 1), 0)
+		elif not on_ground and not _blocked(nx, y):
+			x = nx
 		else:
 			target = x; vx = 0; slide_vx = 0.0; dash_vx = 0.0; land_vx = 0.0; air_mvx = 0.0
 			break
 	fx = target if (vx != 0.0 or pull_x != 0.0) else float(x) + (fx - floor(fx))
 	# vertical
 	if on_ground:
-		# stick to the ground over slopes (support row = feet y; body occupies rows y-1 and up)
-		# Fast landing rolls can cover more than three pixels on a 1:1 downhill slope.
-		# Extend the snap only when the previous support was a slope, not an ordinary ledge.
-		var snap_down := 3
-		var support_box := col_box()
-		for support_dx in [int(support_box.position.x), 0, int(support_box.end.x)]:
-			if (hit.tile_px(int(position.x) + support_dx, int(position.y)) & 0xc0) != 0:
-				snap_down = maxi(snap_down, absi(x - int(position.x)) + 1)
-		var drop := 0
-		while drop < snap_down and not _floor_below(x, y, true):
-			y += 1; drop += 1
+		# Ground was followed and checked per pixel in the step loop above (GF-1: no post-loop snap).
 		if _floor_below(x, y, true):
 			vel.y = 0.0
 		else:
-			on_ground = false
-			_air(Air.FALL)   # walked off a ledge: double jump still available
+			y = _lose_ground(x, y)   # floor result 0 after the move (0x82455120)
 	if not on_ground:
 		var ty := fy + vel.y * dt          # explicit Euler: old velocity moves, then accelerate
 		vel.y = min(vel.y + gravity * (WATER_GRAVITY if water else 1.0) * dt, WATER_MAX_FALL if water else MAX_FALL)
