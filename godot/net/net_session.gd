@@ -1033,6 +1033,9 @@ func _on_lost() -> void:
 static func reason_text(reason: String) -> String:   # exe texts where they exist (16/556, 16/553, 16/582, 16/394), the rest is ours (INFERRED)
 	return NetLobbyRules.reason_text(reason)
 
+static func code_text(code: int) -> String:   # the exe's error code -> text function 0x82442670 (network-error.md)
+	return NetLobbyRules.code_text(code)
+
 # Unlocked-chapter mask of a save: Normal chapters in the low 32 bits, Hard in the high 32 (the exe's member record +0x10).
 static func unlocked_mask(save: SaveData) -> int:
 	return NetLobbyRules.unlocked_mask(save)

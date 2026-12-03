@@ -11,8 +11,11 @@ var stage: Node = null
 var quit_requested := false
 var net: NetSession = null   # the online session: lives from Create a Team / Join by IP until the team is left (online_lobby, loading, stage keep it)
 const ONLINE_KEEP := ["online_lobby", "loading", "stage"]
+const MUSIC_STOP_MS := 200
+var menu_music := MenuMusic.new()   # the book's menu music manager (select per page, shared-widgets.md section 9)
 
 func _ready() -> void:
+	add_child(menu_music)
 	GameInput.setup()
 	MenuInput.setup()
 	ButtonPrompts.load_settings()   # manual layout override (M3/15)
@@ -27,6 +30,7 @@ func _ready() -> void:
 
 func go(scene: String, args := {}) -> void:
 	GameInput.menu_mode = 0
+	_stop_menu_music(scene)
 	if net != null and not (scene in ONLINE_KEEP):
 		drop_net(bool(args.get("graceful", false)))
 	if current:
@@ -49,6 +53,7 @@ func go(scene: String, args := {}) -> void:
 			var m := MainMenu.new()
 			m.fade_in = bool(args.get("fade_in", false))
 			m.from = str(args.get("from", ""))   # start row = the page we came from (MN-main-menu-3)
+			m.turn_back = args.has("back")   # reached by a backward turn (the network notice's leave page 0x10)
 			m.to_title.connect(func(): go("title"))
 			m.single_player.connect(func(): go("lobby"))
 			m.online_play.connect(func(): go("online"))
@@ -57,6 +62,10 @@ func go(scene: String, args := {}) -> void:
 			current = m
 		"online":
 			current = _online_menu(args)
+		"network_error":
+			current = _network_error(args)
+		"ending":
+			current = _ending(args)
 		"online_lobby":
 			var ls := LobbyScreen.create(net, str(args.get("invite", "")))
 			ls.start_game.connect(func(): go("loading"))
@@ -172,9 +181,36 @@ func _team_left(kind: String) -> void:   # host disband -> Create a Team; client
 		"client": go("online", {"page": OnlineMenu.Page.MATCH, "graceful": true})
 		_: go("online", {"page": OnlineMenu.Page.MATCH})
 
+# the scene code 0x8247e680 stops the menu music (200 ms) when the title or a stage starts
+func _stop_menu_music(scene: String) -> void:
+	if scene == "title" or scene == "logos" or scene == "stage":
+		MenuMusic.stop_all(MUSIC_STOP_MS)
+
+# pages 0x2b / 0x2c / 0x10 (MN-network-error-1): the notice, then back to the main menu by a backward turn
+func _network_error(args: Dictionary) -> NetworkNotice:
+	var ne := NetworkNotice.new()
+	ne.text = str(args.text) if args.has("text") else ""
+	ne.finished.connect(func(): go("main_menu", {"from": "online", "back": true}))
+	return ne
+
+# staff roll after the chapter 6 clear (pages 0x3e / 0x3f, MN-ending-3..5): the first Normal clear ends on the title, later ones in the solo lobby
+func _ending(args: Dictionary) -> EndingRoll:
+	var er := EndingRoll.new()
+	er.first_clear = args.has("first_clear") and bool(args.first_clear)
+	er.to_title.connect(func(): go("title"))
+	er.to_lobby.connect(func(): go("lobby"))
+	return er
+
+# the session is lost while a book page other than the lobby pages is open (Loading here; Results in main.gd): the exe task opens page 0x2b (MN-network-error-1)
+func _net_lost(reason: String) -> void:
+	if current_name == "loading":
+		go("network_error", {"text": NetSession.reason_text(reason)})
+
 func _new_net() -> NetSession:
 	var n := NetSession.new()
 	n.name = "NetSession"
+	n.lost.connect(_net_lost.bind("disconnected"))   # the host is gone: 16/75
+	n.disbanded.connect(_net_lost)
 	add_child(n)
 	OnlineConfig.configure(n)
 	return n

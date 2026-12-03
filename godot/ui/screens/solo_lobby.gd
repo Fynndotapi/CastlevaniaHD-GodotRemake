@@ -124,6 +124,7 @@ var shop: Shop = null
 
 func _ready() -> void:
 	super()
+	MenuMusic.select_group(0)   # BGM_002: the same cue as the main menu keeps playing
 	if ResourceLoader.exists(ARRAB):
 		arrab = load(ARRAB)
 	if not bool(char_info(SaveData.sel_char).get("playable", false)):

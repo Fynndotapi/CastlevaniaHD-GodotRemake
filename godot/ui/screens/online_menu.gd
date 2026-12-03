@@ -131,6 +131,8 @@ func _rows(p: Page) -> Array:
 
 func _enter(p: Page) -> void:
 	page = p
+	if p == Page.ONLINE:
+		MenuMusic.select_group(1)   # BGM_003 (Online Play, page 2)
 	edit_row = -1
 	if p == Page.ONLINE and survival and not _last.has(p):
 		_last[p] = 1   # the cursor starts on Survival Mode when session +4 is 0

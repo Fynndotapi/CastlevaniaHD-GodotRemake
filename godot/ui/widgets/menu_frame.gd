@@ -33,6 +33,7 @@ const WALL_FADE := 0.25
 const CLOSE_FROM := Vector2(1168, 144) / 1.5
 const CLOSE_TO := Vector2(960, 0) / 1.5
 const CLOSE_GROW := 4.0 / 11.0   # 0x821e01f8
+var default_idx := [0, 0]   # this page's default left / right picture (DefaultPages); the next page reads it as "previous"
 var wall: TextureRect = null
 var _wall_tween: Tween = null
 var _hint_seen := ""
@@ -82,8 +83,9 @@ func _ready() -> void:
 			static_cards.append(backdrop.get_child(backdrop.get_child_count() - 1))
 	if ResourceLoader.exists("res://assets/ui/fonts/mlscv.fnt"):
 		font = load("res://assets/ui/fonts/mlscv.fnt")
-	_page("res://assets/ui/menu/left_page00.png", PAGE_L)
-	_page("res://assets/ui/menu/right_page00.png", PAGE_R)
+	default_idx = DefaultPages.next_pair(_previous_frame_pair(), randi(), randi())
+	_page(PAGE_PIC_FILE % DefaultPages.name_of(0, default_idx[0]), PAGE_L)
+	_page(PAGE_PIC_FILE % DefaultPages.name_of(1, default_idx[1]), PAGE_R)
 	hint_label.add_theme_color_override("font_color", Color.WHITE)
 	hint_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hint_label.add_theme_constant_override("outline_size", 1)
@@ -125,6 +127,17 @@ func has_popup() -> bool:
 		if (c is MenuPopup or (c is LobbyPopup and c.shown)) and not c.is_queued_for_deletion():
 			return true
 	return false
+
+# the newest live frame (the page this one follows), null when the book was closed
+func _newest_other() -> MenuFrame:
+	for i in range(_stack.size() - 1, -1, -1):
+		if is_instance_valid(_stack[i]) and _stack[i] != self:
+			return _stack[i]
+	return null
+
+func _previous_frame_pair() -> Array:   # the book keeps the last pair (+0x51a / +0x51b); a fresh book starts at 0 (INFERRED)
+	var prev := _newest_other()
+	return prev.default_idx if prev != null else [0, 0]
 
 # ---- page change (factory 0x82417e48): link to the newest live frame (a stacked page stays, a replaced one is only queued for deletion)
 func _open_book() -> void:

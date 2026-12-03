@@ -15,6 +15,7 @@
 class_name StageSession extends Node
 signal finished(result: int)
 signal restart                 # Results "Next"
+signal ending(first_clear: bool)   # Results A after the chapter 6 clear (staff roll, ending.md); first_clear = the first Normal clear (ends on the title)
 signal ended(code: int)        # the result was set here (the host broadcasts it, net/net_session.gd)
 const CHEST_SCORE := [200, 500, 300, 500, 1000, 800, 200]
 const TIME_K := 30000.0
@@ -494,6 +495,7 @@ func _process(dt: float) -> void:
 		results = ResultsScreen.create(self)
 		add_child(results)
 		results.next.connect(func(): restart.emit())
+		results.ending.connect(func(): ending.emit(results.first_clear))
 		finished.emit(result)
 
 # Result jingle (stage task 0x82479998 states 13 / 14, music manager 0x82599xxx): the stage music is cut at once (stop message 0xd); Success starts BGM_005

@@ -38,6 +38,7 @@ static func start_row(prev: String) -> int:
 
 func _ready() -> void:
 	super()
+	MenuMusic.select_group(0)   # BGM_002 (factory 0x82417e48 -> select 0x82419f08)
 	if fade_in:
 		fade.color = Color.BLACK
 		fade.set_anchors_preset(Control.PRESET_FULL_RECT)

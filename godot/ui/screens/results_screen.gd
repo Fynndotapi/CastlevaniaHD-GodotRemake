@@ -34,6 +34,7 @@ var members: Array = []                      # online: every member [{name, tota
 var online := false
 var char_id := 0                             # solo character art: chara_SEL(id - 1); 0 = none
 var cleared_last_chapter := false
+var first_clear := false                     # save +0xfc9 < 2: the Normal chapter 6 clear flag was not set before this stage end (read before the record is written)
 var texts: Array = []                        # widgets: {key, text, style, x, y, sx, sy, align, track}; y = baseline (720p)
 var elapsed := 0.0
 var leaving := false
@@ -65,6 +66,7 @@ static func create(s: StageSession) -> ResultsScreen:
 	var d = lp.get("def") if lp != null else null
 	r.char_id = int(d.char_id) if d != null and d.get("char_id") != null else 0
 	r.cleared_last_chapter = s.result == 1 and s.stage_id == CLEARED_STAGE
+	r.first_clear = r.cleared_last_chapter and not r.online and not SaveData.sel_hard and not SaveData.current().cleared(SaveData.BASE_CHAPTERS, false)
 	return r
 
 # 0..99999 for display (< 0 -> 0, > 99999 -> 99999); format %d

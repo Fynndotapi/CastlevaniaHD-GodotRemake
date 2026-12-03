@@ -117,4 +117,24 @@ func _init() -> void:
 	_eq("hint follows cursor", f.hint_label.text, "Play solo.")
 	f.list.handle("menu_down")
 	_eq("hint changes", f.hint_label.text, "Two.")
+	# default page pictures (MN-shared-13, shared-widgets.md section 10): 100 page changes never repeat the previous index and use all three files
+	var seen := [{}, {}]
+	var repeats := 0
+	var last := [0, 0]
+	var pic_ok := true
+	for i in 100:
+		var pair := DefaultPages.next_pair(last, randi(), randi())
+		repeats += int(pair[0] == last[0]) + int(pair[1] == last[1])
+		for k in 2:
+			seen[k][pair[k]] = true
+			pic_ok = pic_ok and ResourceLoader.exists(MenuFrame.PAGE_PIC_FILE % DefaultPages.name_of(k, pair[k]))
+		last = pair
+	_eq("no page repeats the previous default picture", repeats, 0)
+	_eq("all three left / right files used, all exist", [seen[0].size(), seen[1].size(), pic_ok], [3, 3, true])
+	_eq("index rule: bit + 1 when >= last", [DefaultPages.index_after(0, 0), DefaultPages.index_after(1, 0), DefaultPages.index_after(0, 1), DefaultPages.index_after(1, 1), DefaultPages.index_after(1, 2)], [1, 2, 0, 2, 1])
+	var fa := MenuFrame.new()
+	root.add_child(fa)
+	var fb := MenuFrame.new()
+	root.add_child(fb)
+	_eq("a page never takes the previous frame's picture", [fb.default_idx[0] != fa.default_idx[0], fb.default_idx[1] != fa.default_idx[1]], [true, true])
 	th.finish()

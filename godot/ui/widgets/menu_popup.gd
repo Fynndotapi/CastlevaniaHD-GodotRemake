@@ -1,5 +1,5 @@
 # Yes / No (or OK) popup. The original shows these through the Xbox system message box (0x822290B8 -> XShowMessageBoxUI):
-# no title, buttons "Yes" "No" (text 11/10, 11/11) or "OK" (11/4), focus on the first button (Yes), warning icon; B cancels
+# no title, buttons "Yes" "No" (text 11/10, 11/11) or "OK" (11/4), focus on the first button (Yes), icon per caller (1 error, 2 warning, 3 alert; docs/menus/save-popups-notices.md table), not drawn here (DECISIONS); B cancels
 # (result -1), which every caller treats like No (pause Exit Game 0x825AB918: 0 = Yes, 1 = No, -1 = B). Ours draws it in-game
 # (DECISIONS.md) in the display-window colours from the save (SaveData.window_color 2 / 3) with the menu font. While open it
 # takes all menu input; the list under it is set inactive. Under a MenuFrame it is drawn flat on screen ABOVE the book (child of

@@ -84,6 +84,8 @@ func _enter_lobby() -> void:
 	if net == null or not is_instance_valid(left_list):
 		return
 	_kind = _page_kind()
+	if _kind == "prep":
+		MenuMusic.select_group(1)   # BGM_003 (host / client Preparations 0xc / 0xd)
 	var host := net.is_host()
 	if _kind == "wait":
 		_set_art(["robby_host_L0" if host else "", "create1_r0"])

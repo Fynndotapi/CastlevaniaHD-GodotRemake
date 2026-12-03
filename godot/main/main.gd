@@ -84,11 +84,14 @@ func _load_stage() -> void:
 	GimmickFountain.time_left_fn = func() -> float: return hud.remaining(true)   # Grimoire "Time Left" (0x82592938(1))
 	if net != null:
 		net.attach(ld.players, objs, session, ld.chests())
+		net.lost.connect(func() -> void: _net_lost_at_results(session, "disconnected"))   # the session is lost while the Results page is open: the network notice (MN-network-error-1)
+		net.disbanded.connect(func(why: String) -> void: _net_lost_at_results(session, why))
 	session.finished.connect(func(code: int):   # records (0x82479998 states 12 / 18): High Score, Best Time, clear flag
 		if not StageSession.records_allowed():
 			return   # no records in Survival: High Score, best clear time and clear flags are written only when mode != 2 (0x82479998 state 18); play time still counts
 		if get_parent() is SceneFlow and LevelRegistry.has_records(SaveData.sel_chapter):
 			SaveData.current().record_result(SaveData.sel_chapter, SaveData.sel_hard, code, session.total(), int(round(maxf(session.clear_time, 0.0) * 100.0))))
+	session.ending.connect(_stage_ending)
 	session.restart.connect(func():   # Results "Next" = the results save point (0x8241e600); back to the lobby, or restart in dev mode
 		_stage_done())   # the results save point runs on the Results page before `next` (SaveMessage)
 	var smenu := StageMenu.new()   # Start = pause menu, Back = phrase wheel, give-up combo (stage_menu.gd)
@@ -165,6 +168,18 @@ func _load_test_level() -> void:
 	for c in player.get_children():
 		if c is PlayerCamera:
 			cam = c
+
+# Results A after the chapter 6 clear: the staff roll (pages 0x3e / 0x3f); dev mode (no scene flow) just leaves
+func _stage_ending(first_clear: bool) -> void:
+	if get_parent() is SceneFlow:
+		get_parent().go.call_deferred("ending", {"first_clear": first_clear})
+	else:
+		_stage_done()
+
+# the online session is lost while the Results page is open: pages 0x2b / 0x2c (the exe task acts whenever a book page other than the lobby pages is open)
+func _net_lost_at_results(session: StageSession, why: String) -> void:
+	if get_parent() is SceneFlow and session.results != null and not session.results.leaving:
+		get_parent().go.call_deferred("network_error", {"text": NetSession.reason_text(why)})
 
 # Results "Next": online back to the team's lobby (V 2026-11-07), solo to the lobby, dev mode restarts the stage.
 func _stage_done() -> void:
