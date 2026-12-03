@@ -106,6 +106,7 @@ var crouching := false
 var down_held := false
 var down_input := false   # real down input (down_held is forced during a crouch swing)
 var spr := AnimatedSprite2D.new()
+var _body := PlayerBodyAnim.new(spr)   # advances spr on the physics step (player_body_anim.gd)
 var cur_anim := ""
 var jump_held := false
 var air := Air.NONE
@@ -375,7 +376,7 @@ func _play(n: String, raw := false) -> void:   # raw: a name of this character's
 		cur_anim = "!" + n
 		spr.sprite_frames.set_animation_loop(n, not (attack != null and n in attack.body_names()) and not (soul != null and n == soul.body_anim()))
 		_set_colour_shown(not _colour_off.has(n))
-		spr.play(n)
+		_body.play(n)
 		return
 	if cur_anim == n:
 		return
@@ -391,7 +392,7 @@ func _play(n: String, raw := false) -> void:   # raw: a name of this character's
 	n = _remap.get(n, n)
 	spr.sprite_frames.set_animation_loop(n, loop)
 	_set_colour_shown(not _colour_off.has(n))
-	spr.play(n)
+	_body.play(n)
 
 ## Host floor angle 0x824553f0 (obj+0x50): floor pushes (0x823c2d80) at (x + rect x1, feet + rect y2 + 1) and (x + rect x2, same y) of the standing rect,
 ## dh = (-push right) - (-push left) (> 0 = the floor is higher on the right), atan2(dh, x2 - x1), 0 when |dh| > 2 (x2 - x1) (a step).
@@ -441,7 +442,7 @@ func _play_dll(id: int) -> void:
 	cur_anim = "#" + n
 	spr.sprite_frames.set_animation_loop(n, (d.mode_of(id) if d != null else 0) == 2)
 	_set_colour_shown(d.colour_on(id) if d != null else not (id >= 0x40 and id <= 0x45))
-	spr.play(n)
+	_body.play(n)
 
 func _air(s: Air) -> void:   # ChangeState for the jump family
 	air = s
@@ -997,6 +998,7 @@ func _body_trail_step() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_body.step(minf(delta, DT_MAX))   # the body anim walks the same fixed step as the weapon tick (not the render delta)
 	_dust_watch()
 	_body_trail_step()
 	if possessed_by != null or _forcing_input:   # host +0x93c: the Imp's control object owns the input words (+0x940 forced bit, +0x944 = 0)
