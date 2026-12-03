@@ -7,6 +7,7 @@ A **remake** of **Castlevania: Harmony of Despair** (Xbox 360 XBLA) in **Godot 4
 This repository holds **our code only**. It contains no game assets. You need **your own copy** of the game: the asset tool in `tools/` reads your game files and generates the art, sound and data the project loads (`godot/assets/`, git-ignored).
 
 - Play the current web build: https://hd.vhascometo.online/
+- How to build the assets from your own copy of the game, step by step: [ASSETS.md](ASSETS.md)
 - How to set up, build the assets and contribute: [CONTRIBUTING.md](CONTRIBUTING.md)
 - How the original game works (physics, combat, enemies, file formats): research notes in [CastlevaniaHD-Research](https://github.com/godotvaniahd/CastlevaniaHD-Research)
 

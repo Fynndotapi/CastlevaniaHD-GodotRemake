@@ -7,6 +7,8 @@
 - For sound: **ffmpeg** with libvorbis and **vgmstream-cli** on your PATH (or `VGMSTREAM=<path to vgmstream-cli>`).
 
 ## 2. Put the game files in place
+Step-by-step guide (where the files are on your console, exact file names and checksums, troubleshooting): [ASSETS.md](ASSETS.md).
+
 ```
 game/base/     the XBLA zip (e.g. "Castlevania - Harmony of Despair (World) (XBLA).zip")
 game/update/   the title update file TU_* (optional, recommended: the project targets the patched game)
