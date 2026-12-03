@@ -55,6 +55,10 @@ static func finalize_choice(team: int, chapter: int, hard: bool) -> Array:
 		c -= 1
 	return [1, false]
 
+# The team chapter rule: Survival keeps chapter 1 and only drops Hard when Hard is not open to the whole team (docs/menus/multiplayer-lobby.md "Fallback"), Co-op walks down.
+static func team_choice(team: int, chapter: int, hard: bool, survival: bool) -> Array:
+	return [1, hard and mask_open(team, 1, true)] if survival else finalize_choice(team, chapter, hard)
+
 static func ping_bars(ping_ms: int) -> int:   # 5 - min(ping / 60 ms, 5) (card draw 0x824008a8)
 	return 5 - mini(ping_ms / 60, 5)
 

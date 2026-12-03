@@ -1053,8 +1053,8 @@ func stage_hard(save: SaveData = null) -> bool:
 
 # The exe's Finalize loop (0x8240b700, HARD_MODE.md RE 6): [chapter, hard] for the team mask and the host's choice.
 # Hard descends through the Hard chapters; when "Hard is open" (Hard ch 1) is closed it falls to Normal from chapter 6 down.
-static func finalize_choice(team: int, chapter: int, hard: bool) -> Array:
-	return NetLobbyRules.finalize_choice(team, chapter, hard)
+static func finalize_choice(team: int, chapter: int, hard: bool, survival := false) -> Array:
+	return NetLobbyRules.team_choice(team, chapter, hard, survival)
 
 static func ping_bars(ping_ms: int) -> int:   # 5 - min(ping / 60 ms, 5) (card draw 0x824008a8)
 	return NetLobbyRules.ping_bars(ping_ms)
@@ -1318,19 +1318,32 @@ func set_settings(max_players: int, hard: bool, chapter: int) -> bool:
 func finalize() -> bool:
 	if not is_host() or state != State.WAITING or roster.size() < min_members():
 		return false   # Survival needs 2+ members (NG sound), Co-op works alone
-	var team := -1
 	for r in roster:
-		team &= int(r[R_MASK])
 		r[R_REQ_CH] = 0
 		r[R_REQ_HARD] = false
 		r[R_READY] = false
-	var res := finalize_choice(team, int(settings.chapter), bool(settings.hard))
-	settings.hard = res[1]
-	settings.chapter = res[0]
+	apply_team_chapter(false)
 	_set_state(State.FINALIZED)
 	_broadcast_settings()
 	_broadcast_roster()
 	return true
+
+# The team chapter rule (exe 0x8240cb68 + the fallback of 0x8240b700 / 0x824073a0): AND of every member's unlocked-chapter mask, then the host's chapter /
+# difficulty fall to the first chapter open for the whole team (Survival: Hard only). Host only; runs at Finalize and on every Preparations entry
+# (back from Change Characters / Select a Chapter / Main Menu / Shop / a stage). Returns true when the settings changed (and were sent, when `send`).
+func apply_team_chapter(send := true) -> bool:
+	if not is_host():
+		return false
+	var team := -1
+	for r in roster:
+		team &= int(r[R_MASK])
+	var res := finalize_choice(team, int(settings.chapter), bool(settings.hard), bool(settings.survival))
+	var changed: bool = int(settings.chapter) != int(res[0]) or bool(settings.hard) != bool(res[1])
+	settings.chapter = res[0]
+	settings.hard = res[1]
+	if changed and send:
+		_broadcast_settings()
+	return changed
 
 # "Search for more members": FINALIZED -> WAITING; refused when the team is full. Ready flags are cleared (INFERRED: the exe record is unread).
 func reopen() -> bool:

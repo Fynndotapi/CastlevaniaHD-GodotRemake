@@ -172,6 +172,14 @@ func _leave_book() -> void:
 	below._linked_from = false
 	below.book.open(below.vp.get_texture(), book.snapshot(_grab()), true)
 
+# An in-place page change (the exe makes a new page object linked to the old one, factory 0x82417e48): `begin_turn` takes the picture of the old content,
+# the owner swaps the content, `end_turn` turns the book from the old picture to the new one (forward or backward).
+func begin_turn() -> Dictionary:
+	return book.snapshot(_grab())
+
+func end_turn(snap: Dictionary, backward: bool) -> void:
+	book.open(vp.get_texture(), snap, backward)
+
 # picture of this page for a neighbour's turn (the live target is gone with the frame); null without a renderer
 func _grab() -> Texture2D:
 	if DisplayServer.get_name() == "headless" or not is_inside_tree():

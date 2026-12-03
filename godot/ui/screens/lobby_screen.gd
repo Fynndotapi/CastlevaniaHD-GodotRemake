@@ -1,9 +1,10 @@
 # The multiplayer lobby (roadmap M5/22): six player cards, host / client left page, the single-player Preparations screens reused.
 # A SoloLobby whose LOBBY mode is replaced (hooks _enter_lobby, _lobby_confirm, _lobby_back, _chapter_picked, _char_picked, _draw_lobby_left);
 # Select Character, Select a Chapter, Main Menu (Grimoire) and Shop are the solo screens, running inside the lobby with the cards still drawn.
-# Pages (exe 0xe / 0xf waiting, 0xc / 0xd Preparations; MENU_REFERENCE.md "Multiplayer lobby from the exe"): `wait` while the team is WAITING,
-# `prep` once FINALIZED; host and client have different left lists. Texts, hints, rows and greying follow the exe table, positions are the
-# exe's 1080p x 2/3. Ours: the right page of the waiting page shows the host's address and port (A copies them) instead of the friend list.
+# Pages (exe 0xe / 0xf waiting, 0xc / 0xd Preparations; docs/menus/multiplayer-lobby.md): `wait` while the team is WAITING, `prep` once FINALIZED; host and
+# client have different left lists. Layout, texts, pictures, legend and colours come from the exe tables (LobbyLayout, assets/json/menus/lobby_*.json),
+# the rows are drawn here through MenuWidgetTable (the two MenuLists keep cursor, pens, input and sounds). STUB (Q11, Q12, Q13 for V): the right page of the
+# waiting pages shows the host's address / invite code (A copies it) instead of the Xbox LIVE Party / Invite a Friend console UIs; no Gamer Card (Back), no voice icon.
 # Protocol and rules: net/net_session.gd (NetSession "LOBBY"); this class only shows the roster / state and sends the player's actions.
 class_name LobbyScreen extends SoloLobby
 signal team_left(kind: String)     # "host" (disbanded) -> Create a Team, "client" (left) / "lost" (team gone) -> Co-op Mode (Match Setup)
@@ -21,12 +22,14 @@ var _kind := ""                    # page kind of the last build: wait | prep
 var _right_index := 0
 var _last_roster := 0
 var _blink := true
-const LEFT_X := 548.0
+var _key := "host_wait"            # LobbyLayout page key
+var _starting := false             # Start the Game pressed: the rows show as not ready until the page leaves
+var _blink_t := 0.0
 const NOTICE_TIME := 1.5           # DAT_821c67c8
-const T := {   # exe texts (category 16) and hints
-	"invite": "Invite to Team", "finalize": "Finalize Team", "disband": "Disband This Team", "leave": "Leave This Team",
-	"prep": "Preparations", "ready": "Ready", "start": "Start the Game", "redo": "Redo Preparations",
-}
+const BLINK := 0.5                 # "Seeking additional members..." 0.5 s on / 0.5 s off (0x82103838)
+const PAGE_ID := {"host_wait": 0xe, "client_wait": 0xf, "host_prep": 0xc, "client_prep": 0xd}   # session +0 of the page
+const SUB_PAGE := {"chars": 0x1e, "chapters": 0x20, "grimoire": 0x11, "shop": 0x3b}            # sub page ids; the return rows by the page ctor
+const START_RIGHT := {0x1e: 0, 0x20: 1, 0x21: 1, 0x11: 2, 0x3b: 3}                            # previous page -> right row (0xc / 0xd ctor)
 
 static func create(p_net: NetSession, p_invite := "") -> LobbyScreen:
 	var s := LobbyScreen.new()
@@ -45,12 +48,10 @@ func _ready() -> void:
 	list.dim_when_inactive = true
 	left_list.dim_when_inactive = false
 	left_list.visible_rows = 4
-	left_list.row_h = 47.0
-	left_list.position = Vector2(340, 499)
-	left_list.size = Vector2(420, 4 * 47.0)
 	left_list.font = font
+	left_list.check_page_se = true   # Finalize / Start turn the page; the rows that open none say "no_page_se"
 	left_list.confirmed.connect(_left_confirm)
-	left_list.moved.connect(func(i: int) -> void: _hint_of(left_list, i))
+	left_list.moved.connect(_left_moved)
 	left_list.cancelled.connect(_on_back)
 	left_list.button.connect(_on_lobby_button)
 	list.button.connect(_on_lobby_button)
@@ -64,6 +65,7 @@ func _ready() -> void:
 	net.start.connect(func(_r: Array, _s: int) -> void: start_game.emit())
 	_last_roster = net.roster.size()
 	cards.set_roster(net.roster, net.local_slot)
+	_start_focus()
 	_enter(Mode.LOBBY)   # rebuild now that every node exists
 
 # ---- the page
@@ -74,69 +76,111 @@ func _me_ready() -> bool:
 	return net.local_slot >= 0 and net.local_slot < net.roster.size() and bool(net.roster[net.local_slot][NetSession.R_READY])
 
 func _enter(m: Mode) -> void:
+	list.draw_enabled = true         # the solo screens' modes draw their own rows; the Preparations lobby page turns it off
+	list.cancel_page_se = m != Mode.LOBBY   # B on the lobby page only moves the cursor back (kind 0)
 	super(m)
 	if left_list != null:
 		left_list.visible = m == Mode.LOBBY
 	if m != Mode.LOBBY:
 		left_list.set_active(false)
 
+# The page ctor's start focus (0xc / 0xd): back from Change Characters / Select a Chapter / Main Menu / Shop the cursor is on that right row
+func _start_focus() -> void:
+	if _page_kind() == "prep" and START_RIGHT.has(OnlineState.session_last):
+		focus_right = true
+		_right_index = int(START_RIGHT[OnlineState.session_last])
+
 func _enter_lobby() -> void:
 	if net == null or not is_instance_valid(left_list):
 		return
 	_kind = _page_kind()
+	_key = LobbyLayout.key_of(net.is_host(), _kind == "prep")
+	OnlineState.session_last = int(PAGE_ID[_key])
 	if _kind == "prep":
 		MenuMusic.select_group(1)   # BGM_003 (host / client Preparations 0xc / 0xd)
-	var host := net.is_host()
-	if _kind == "wait":
-		_set_art(["robby_host_L0" if host else "", "create1_r0"])
-	else:
-		_set_art(["robby_host_L0" if host else "robby_child_L0", "robby_host_R0" if host else "robby_child_R0"])
-	list.row_h = 47.0
-	list.text_dy = 0.0
-	list.font_size = 38
-	list.visible_rows = 4
-	list.position = Vector2(798, 273)   # PS3 capture 07: Invite a Friend is the first right-page row (the exe lists the Xbox LIVE Party row above it)
-	list.size = Vector2(420, 4 * 47.0)
+		net.apply_team_chapter()    # every 0xc init: the team chapter rule (MN-multiplayer-lobby-6)
+	var pics := LobbyLayout.pictures(_key)
+	_set_art(pics[0], pics[1], LobbyLayout.K)
+	_place_lists()
 	list.set_rows(_right_rows())
 	list.index = clampi(_right_index, 0, maxi(list.rows.size() - 1, 0))
 	list._place_pen()
 	_update_rows(true)
 	_focus(focus_right if _kind == "prep" or focus_right else false)
 
+# Pens at the black row - (20, 19), both lists draw through LobbyLayout. STUB (Q11): the waiting pages' right list is our single "Invite a Friend" row.
+func _place_lists() -> void:
+	var left_n := left_rows().size()
+	LobbyLayout.place_list(left_list, _key, "left", left_n)
+	left_list.cancel_page_se = false
+	if _kind == "prep":
+		LobbyLayout.place_list(list, _key, "right", 4)
+		return
+	list.draw_enabled = true
+	list.row_h = 47.0
+	list.text_dy = 0.0
+	list.font_size = 38
+	list.visible_rows = 4
+	list.position = Vector2(798, 273)   # PS3 capture 07: Invite a Friend is the first right-page row (the exe lists the Xbox LIVE Party row above it)
+	list.size = Vector2(420, 4 * 47.0)
+
 func _right_rows() -> Array:
 	if _kind == "wait":
-		return [{"text": "Invite a Friend", "hint": "Invite a Friend.", "id": "invite"}]
+		return [{"text": LobbyLayout.row_text(_key, "right", 1), "hint": "Invite a Friend.", "id": "invite"}]   # STUB (Q11)
 	var host := net.is_host()
-	var rows: Array = [{"text": "Change Characters", "hint": "Select a character to play as.", "id": "chars"}]
-	if not bool(net.settings.get("survival", false)):   # Survival always plays chapter 1's map: no chapter to choose (INFERRED row removal)
-		rows.append({"text": "Select a Chapter", "hint": "Select the chapter you want to take on.", "id": "chapters"} if host
-			else {"text": "Request a Chapter", "hint": "Display your preferred chapter.", "id": "chapters"})
-	rows.append_array([
-		{"text": "Main Menu", "hint": "Change equipment and game options.", "id": "grimoire"},
-		{"text": "Shop", "hint": "Purchase weapons, armor, and items.", "id": "shop"},
-	])
+	var hints := ["Select a character to play as.", "Select a chapter to play." if host else "Display your preferred chapter.",   # 16/518, 16/519 / 16/92
+		"Change equipment and game options.", "Purchase weapons, armor, and items."]   # 16/521, 16/417
+	var ids := ["chars", "chapters", "grimoire", "shop"]
+	var rows: Array = []
+	for i in 4:
+		rows.append({"text": LobbyLayout.row_text(_key, "right", i), "hint": hints[i], "id": ids[i], "grey": false, "copy": MenuWidgetTable.RED})
 	return rows
 
-# Left list per role and page; greyed rows follow the exe (ready greys Preparations / Ready / Disband / Leave, Start only when all ready).
+# Left list per page; the rows follow the exe's skip / refuse rules: a skipped row ("enabled" false) is never on the cursor, a refused row ("refuse") plays kind 3.
 func left_rows() -> Array:
 	var host := net.is_host()
 	var rdy := _me_ready()
+	var hints: Array
+	var ids: Array
 	if _kind == "wait":
-		if host:
-			return [{"text": T.invite, "hint": "Invite to Team", "id": "invite"},
-				{"text": T.finalize, "hint": "Proceed with these team members.", "id": "finalize", "enabled": net.roster.size() >= net.min_members()},   # Survival needs 2+ members
-				{"text": T.disband, "hint": "Disband this team.", "id": "disband"}]
-		return [{"text": T.invite, "hint": "Invite to Team", "id": "invite"}, {"text": T.leave, "hint": "Leave this team.", "id": "leave"}]
-	var rows := [{"text": T.prep, "hint": "Make preparations before you go.", "id": "prep", "enabled": not rdy},
-		{"text": T.ready, "hint": "Choose this when you're ready to begin.", "id": "ready", "enabled": not rdy}]
-	if host:
-		var all := net.all_ready()
-		rows.append({"text": T.start, "hint": "Begin playing the selected chapter." if (all or not rdy) else "All members are not ready to begin.", "id": "start", "enabled": all and net.roster.size() >= net.min_members()})
-		rows.append({"text": T.disband, "hint": "Disband this team.", "id": "disband", "enabled": not rdy})
+		hints = ["Invite to Team", "Proceed with these team members.", "Disband this team."] if host else ["Invite to Team", "Leave this team."]   # 16/642, 641, 525 / 524
+		ids = ["invite", "finalize", "disband"] if host else ["invite", "leave"]
 	else:
-		rows.append({"text": T.redo, "hint": "", "id": "redo", "enabled": rdy})
-		rows.append({"text": T.leave, "hint": "Leave this team.", "id": "leave", "enabled": not rdy})
+		var start_hint := "Begin playing the selected chapter." if (not rdy or net.all_ready()) else "All members are not ready to begin."   # 16/526 / 16/560
+		hints = ["Make preparations before you go.", "Choose this when you're ready to begin.", start_hint, "Disband this team."] if host \
+			else ["Make preparations before you go.", "Choose this when you're ready to begin.", "", "Leave this team."]   # 16/82, 544, 524 (Redo: 15/0 empty)
+		ids = ["prep", "ready", "start", "disband"] if host else ["prep", "ready", "redo", "leave"]
+	var rows: Array = []
+	for i in ids.size():
+		rows.append({"text": LobbyLayout.row_text(_key, "left", i), "hint": hints[i], "id": ids[i], "grey": false, "copy": MenuWidgetTable.RED})
+	_left_flags(rows, rdy)
 	return rows
+
+# skip / refuse / sound / colour flags of the left rows (docs/menus/multiplayer-lobby.md "Input", "Row colours")
+func _left_flags(rows: Array, rdy: bool) -> void:
+	var host := net.is_host()
+	for r in rows:
+		match str(r.id):
+			"invite", "prep", "disband", "leave":
+				r["no_page_se"] = true   # moves the cursor right or opens a popup: no page turn
+			"finalize":
+				r["refuse"] = net.roster.size() < net.min_members()   # Survival with one member: the row stays black, kind 3
+			"ready", "redo":
+				r["no_check"] = true   # acts at once (kind 4)
+				r["no_page_se"] = true
+			"start":
+				r["confirm_se"] = MenuList.SE_START
+				r["refuse"] = not (net.all_ready() and net.roster.size() >= net.min_members())
+	if _kind != "prep":
+		return
+	var out := rdy and not _starting   # the rows look out of play (0x82408fd0 / 0x82406e28); while starting they look as not ready
+	for r in rows:
+		var live := str(r.id) == ("start" if host else "redo")
+		r["enabled"] = live == rdy   # ready: only Start / Redo; not ready: the others (Start / Redo are skipped)
+		r["grey"] = (not live) if out else live
+	if host and out and not net.all_ready():
+		rows[2]["grey"] = true   # ready, not everyone: all four grey and the red copy black (the cursor row on Start)
+		rows[2]["copy"] = MenuWidgetTable.INK
 
 func _update_rows(rebuild := false) -> void:
 	var keep := left_list.index if not rebuild else clampi(_left_cursor, 0, 3)
@@ -156,14 +200,10 @@ func _update_rows(rebuild := false) -> void:
 	_was_ready = _me_ready()
 	if not left_list.is_enabled(left_list.index):
 		left_list.index = left_list._step(left_list.index, 1, true)
+	left_list.cancel_se = _kind == "prep" and _me_ready()   # B un-readies (kind 0); on the other left lists it does nothing
 	left_list._scroll()
 	left_list._place_pen()
 	left_list.queue_redraw()
-	var rrows := _right_rows()
-	if _kind == "prep" and not list.rows.is_empty():
-		for i in rrows.size():
-			list.rows[i]["enabled"] = rrows[i].get("enabled", true)
-		list.queue_redraw()
 	_hint_of(left_list if not focus_right else list, (left_list if not focus_right else list).index)
 	cards.set_roster(net.roster, net.local_slot)
 	left.queue_redraw()
@@ -173,17 +213,20 @@ var _left_cursor := 0
 var _mesframe: Texture2D = null
 var _was_ready := false
 
+func _left_moved(i: int) -> void:
+	_hint_of(left_list, i)
+
 func _hint_of(l: MenuList, i: int) -> void:
 	if i >= 0 and i < l.rows.size():
 		hint_label.text = str(l.rows[i].get("hint", ""))
-	if net != null and _kind == "prep" and l == left_list and l.index >= 0 and l.index < l.rows.size() and str(l.rows[l.index].id) == "start" and _me_ready() and not net.all_ready():
-		hint_label.text = "All members are not ready to begin."
 	if l == left_list and l.index >= 0:
 		_left_cursor = l.index
+	left.queue_redraw()
 
 func _focus(right: bool) -> void:
 	focus_right = right
 	list.set_active(right)
+	left_list.inactive_check = right and not card_mode   # the left pen stays as the check mark while the right list is used
 	left_list.set_active(not right and not card_mode)
 	list._place_pen()
 	left_list._place_pen()
@@ -191,31 +234,40 @@ func _focus(right: bool) -> void:
 	_set_legend()
 	left.queue_redraw()
 
+func _legend_state() -> Dictionary:
+	return LobbyLayout.legend_state(_key, net.is_host(), popup != null, focus_right, _me_ready())
+
 func _set_legend() -> void:
 	if mode != Mode.LOBBY:
 		return
-	if _kind == "wait":
-		set_buttons([["A", "OK"], ["B", "Back"]], "row_right")
-	elif not focus_right and not _me_ready() and net.is_host():
-		set_buttons([["A", "OK"], ["X", "Search for more members"]], "stack")   # X = action 0xf (CONFIRMED by capture 08)
-	else:
-		set_buttons([["A", "OK"], ["B", "Back"]], "stack")
+	set_buttons(LobbyLayout.legend_cells(_key, _legend_state()), "row_left")   # the glyph cells; the labels are table widgets (_draw_lobby_left)
+	left.queue_redraw()
+
+func _set_popup(p: MenuPopup) -> void:
+	popup = p
+	_set_legend()
 
 func _refresh() -> void:
 	if not is_inside_tree() or net == null:
 		return
 	if _page_kind() != _kind:   # waiting <-> Preparations (Finalize Team, Search for more members, the host's state)
+		var backward := _page_kind() == "wait"   # forward to Preparations, backward to the waiting page
 		focus_right = false
 		_left_cursor = 0   # a new page starts on its first row (Invite to Team / Preparations)
 		_was_ready = false
+		_starting = false
 		if mode == Mode.LOBBY:
+			if not net.is_host():
+				MenuList.sfx(MenuList.SE_PAGE)   # the client follows the host's page change (the host's own SE comes from its pen check / X)
+			var snap := begin_turn()
 			_enter(Mode.LOBBY)
+			end_turn(snap, backward)
 		return   # inside a sub screen the page is rebuilt when it returns to the lobby
 	_update_rows()
 
 func _on_roster() -> void:
-	if net.roster.size() > _last_roster:
-		MenuList.sfx(MenuList.SE_KINDS.size() - 1)   # a member joining plays kind 9 (NET_LOGON)
+	if net.roster.size() > _last_roster and _kind == "wait":
+		MenuList.sfx(MenuList.SE_KINDS.size() - 1)   # a member joining plays kind 9 (NET_LOGON), on the waiting pages only
 	_last_roster = net.roster.size()
 	if card_mode and net.roster.size() < 2:
 		_card_mode_off()
@@ -226,10 +278,13 @@ func _on_member_left(nm: String) -> void:
 	left.queue_redraw()
 
 func _on_disbanded(reason: String) -> void:
-	popup = MenuPopup.ask(root, NetSession.reason_text(reason), _active_list(), true, LobbyPopup.TYPE_BACK)   # reason notices: type 3 (0x8240a758 / 0x824061e0 -> helper (text, 3))
-	popup.answered.connect(func(_y: bool) -> void:
-		popup = null
-		team_left.emit("lost"))
+	_set_popup(MenuPopup.ask(root, NetSession.reason_text(reason), _active_list(), true, LobbyPopup.TYPE_BACK))   # reason notices: type 3 (0x8240a758 / 0x824061e0 -> helper (text, 3))
+	popup.answered.connect(_lost_answered)
+
+func _lost_answered(_y: bool) -> void:   # OK: the host goes back to Create a Team, a client to Match Setup (backward turn, kind 6)
+	_set_popup(null)
+	MenuList.sfx(MenuList.SE_PAGE)
+	team_left.emit("lost")
 
 func _active_list() -> MenuList:
 	return list if focus_right else left_list
@@ -244,39 +299,48 @@ func _left_confirm(i: int) -> void:
 			if not net.finalize():
 				MenuList.sfx(MenuList.SE_NG)
 		"disband":
-			_ask("Break up this team?", func() -> void:
-				net.disband()
-				team_left.emit("host"))
+			_ask("Break up this team?", _disband_yes)   # 16/83
 		"leave":
-			_ask("Leave this team?", func() -> void:
-				net.leave()
-				team_left.emit("client"))
+			MenuList.sfx(MenuList.SE_OK)   # the exe plays kind 4 twice (same frame) before the popup
+			_ask("Leave this team?", _leave_yes)   # 16/530
 		"prep":
 			_right_index = 0
 			list.index = 0
 			list._place_pen()
 			_focus(true)
 		"ready":
-			if LevelRegistry.stage_of(int(net.settings.chapter)) == "":
-				popup = MenuPopup.ask(root, "No chapter has been selected.", left_list, true, LobbyPopup.TYPE_BACK)   # 16/97, type 3 (0x824077b8)
-				popup.answered.connect(func(_y: bool) -> void: popup = null)
-			else:
-				net.set_ready(true)
+			net.set_ready(true)   # the chapter flag is always set by the init (the "No chapter has been selected." popup never shows)
 		"start":
+			_starting = true
 			if not net.try_start():
+				_starting = false
 				MenuList.sfx(MenuList.SE_NG)
 		"redo":
 			net.set_ready(false)
 
+func _disband_yes() -> void:
+	MenuList.sfx(MenuList.SE_PAGE)
+	net.disband()
+	team_left.emit("host")
+
+func _leave_yes() -> void:
+	MenuList.sfx(MenuList.SE_PAGE)
+	net.leave()
+	team_left.emit("client")
+
 func _ask(text: String, yes: Callable) -> void:   # Yes / No popup (exe lobby popups: err_card0, A Yes B No)
-	popup = MenuPopup.ask(root, text, _active_list(), false, LobbyPopup.TYPE_YES_NO)
-	popup.answered.connect(func(y: bool) -> void:
-		popup = null
-		if y:
-			yes.call())
+	left_list.inactive_check = not card_mode   # the left pen shows the check under the popup (not under the Remove a Member popup)
+	_set_popup(MenuPopup.ask(root, text, _active_list(), false, LobbyPopup.TYPE_YES_NO))
+	popup.answered.connect(_asked.bind(yes))
+
+func _asked(y: bool, yes: Callable) -> void:
+	_set_popup(null)
+	if y:
+		yes.call()
 
 func _lobby_confirm(i: int) -> void:   # right list
 	_right_index = i
+	OnlineState.session_last = int(SUB_PAGE.get(str(list.rows[i].id), OnlineState.session_last))   # session +0 for the sub page's return row
 	match str(list.rows[i].id):
 		"invite":
 			DisplayServer.clipboard_set(net.invite_code if net.is_host() and net.invite_code != "" else address_text())   # copy the invite code (internet play) or the address
@@ -317,10 +381,13 @@ func _on_lobby_button(action: String) -> void:
 	if mode != Mode.LOBBY or popup != null:
 		return
 	if action == "menu_x" and net.is_host() and _kind == "prep" and not focus_right and not _me_ready():
-		if not net.reopen():   # Search for more members: refused (NG) when the team is full
-			MenuList.sfx(MenuList.SE_NG)
+		if net.reopen():   # Search for more members: the waiting page by a backward turn at once, kind 6 (the turn itself: _refresh)
+			MenuList.sfx(MenuList.SE_PAGE)
+		else:
+			MenuList.sfx(MenuList.SE_NG)   # the team is full
 	elif action == "menu_y" and net.is_host() and not _me_ready() and net.roster.size() > 1 and not card_mode:
 		card_mode = true   # Remove a Member
+		left_list.inactive_check = false
 		left_list.set_active(false)
 		list.set_active(false)
 		cards.selected = 1
@@ -364,7 +431,8 @@ func _process(dt: float) -> void:
 		if notice_t <= 0.0:
 			notice = ""
 			left.queue_redraw()
-	var b := int(Time.get_ticks_msec() / 1000) % 2 == 0   # "Seeking additional members..." blinks 1 s on / 1 s off
+	_blink_t = fmod(_blink_t + dt, 2.0 * BLINK)   # "Seeking additional members..." blinks 0.5 s on / 0.5 s off
+	var b := _blink_t < BLINK
 	if b != _blink:
 		_blink = b
 		left.queue_redraw()
@@ -390,21 +458,21 @@ func address_text() -> String:
 	return "%s:%d" % [a[0] if not a.is_empty() else "127.0.0.1", OnlineConfig.last_port()]
 
 func _draw_lobby_left(c: Control, f: Font) -> void:
-	c.draw_string(f, Vector2(LEFT_X - 200, 175), "Multiplayer", HORIZONTAL_ALIGNMENT_CENTER, 400, 46, INK)
-	var surv := bool(net.settings.get("survival", false))
-	c.draw_string(f, Vector2(LEFT_X - 200, 226), "Survival Mode" if surv else "Co-op Mode", HORIZONTAL_ALIGNMENT_CENTER, 400, 34, INK)   # 16/138 / 16/133 from session +4
 	var host := net.is_host()
+	var surv := bool(net.settings.get("survival", false))
+	var status := ""
 	if _kind == "wait" and host:
-		c.draw_string(f, Vector2(LEFT_X - 200, 246), "Looking for members...", HORIZONTAL_ALIGNMENT_CENTER, 400, 24, INK)   # 16/303
+		status = LobbyLayout.table(_key).text(3)   # 16/303 "Looking for members..." (always shown)
 	elif _kind == "prep" and not host and not net.is_full() and _blink:
-		c.draw_string(f, Vector2(LEFT_X - 200, 246), "Seeking additional members...", HORIZONTAL_ALIGNMENT_CENTER, 400, 24, INK)   # 16/644
-	if (host or _kind == "prep"):   # banner: the host's difficulty / chapter (host waiting, both Preparations pages)
-		var cx := 553.0
+		status = LobbyLayout.table(_key).text(3)   # 16/644 "Seeking additional members..." (blinks while the team has free slots)
+	LobbyLayout.draw_head(c, _key, GameText.get_text(GameText.CAT_MENU, 138 if surv else 133, "Survival Mode" if surv else "Co-op Mode"), status)   # 16/138 / 16/133 from session +4
+	if host or _kind == "prep":   # banner: the host's difficulty / chapter (0xe from the session, 0xc / 0xd from the save and the host's pick: net.settings); Survival shows chapter 1
 		var ch := int(net.settings.chapter)
-		c.draw_string(f, Vector2(cx - 150, 326), GameText.difficulty(bool(net.settings.hard)), HORIZONTAL_ALIGNMENT_CENTER, 300, 30, INK)
-		if not surv:   # Survival has no chapter (INFERRED: the banner shows the difficulty only)
-			c.draw_string(f, Vector2(cx - 150, 358), "Chapter %d" % ch, HORIZONTAL_ALIGNMENT_CENTER, 300, 30, INK)
-			c.draw_multiline_string(f, Vector2(cx - 120, 404), LevelRegistry.title_of(ch), HORIZONTAL_ALIGNMENT_CENTER, 240, 30, 2, INK)
+		LobbyLayout.draw_banner(c, _key, GameText.difficulty(bool(net.settings.hard)), "%s %d" % [GameText.get_text(12, 179, "Chapter"), ch], LevelRegistry.title_of(ch))
+	LobbyLayout.draw_rows(c, _key, "left", left_list.rows, left_list.index, not card_mode)
+	if _kind == "prep":
+		LobbyLayout.draw_rows(c, _key, "right", list.rows, list.index, focus_right)   # the right red copy shows only while the right list is in use
+	LobbyLayout.draw_legend_text(c, _key, _legend_state(), net.is_full())
 	if _kind == "wait":   # right page: where to join (ours; the exe lists friends here)
 		var y0 := 360.0
 		if host and net.invite_code != "":   # internet play: the 6-character invite code (NET_SERVER.md), the addresses move down

@@ -112,6 +112,7 @@ func quit_game() -> void:
 func _online_menu(args: Dictionary) -> OnlineMenu:
 	var m := OnlineMenu.new()
 	m.page = int(args.get("page", OnlineMenu.Page.ONLINE)) as OnlineMenu.Page
+	m.turn_back = args.has("back")   # reached by a backward turn (the lobby pages' lost / disband exits)
 	m.to_main_menu.connect(func(): go("network_error", {"leave_only": true}))   # Online Play B: the leave page 0x10, then the main menu (MN-online-play-4)
 	m.host_requested.connect(_online_host.bind(m))
 	m.join_requested.connect(_online_join.bind(m))
@@ -179,9 +180,9 @@ func _join_welcomed(n: NetSession, m: OnlineMenu, ip: String, port: int) -> void
 
 func _team_left(kind: String) -> void:   # host disband -> Create a Team; client leave / team lost -> Co-op Mode (Match Setup) (exe 0xe / 0xf)
 	match kind:
-		"host": go("online", {"page": OnlineMenu.Page.CREATE, "graceful": true})
-		"client": go("online", {"page": OnlineMenu.Page.MATCH, "graceful": true})
-		_: go("online", {"page": OnlineMenu.Page.MATCH})
+		"host": go("online", {"page": OnlineMenu.Page.CREATE, "graceful": true, "back": true})
+		"client": go("online", {"page": OnlineMenu.Page.MATCH, "graceful": true, "back": true})
+		_: go("online", {"page": OnlineMenu.Page.MATCH, "back": true})
 
 # the scene code 0x8247e680 stops the menu music (200 ms) when the title or a stage starts
 func _stop_menu_music(scene: String) -> void:

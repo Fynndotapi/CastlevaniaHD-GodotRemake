@@ -43,6 +43,8 @@ var scroll_down_row := 1        # middle_scroll: moving down scrolls when the ol
 var scroll_up_row := 1          # middle_scroll: moving up scrolls when the old cursor is at or above top + this row (Select Character 1, Select a Chapter 0)
 var tab_se := SE_PAGE           # LB / RB sound kind (-1 = none: the screen plays its own)
 var wrap_fresh_only := false    # the wrap past either end happens only on a fresh press, not on a held repeat
+var cancel_se := true            # B plays kind 0 (off where B does nothing: the lobby left lists before Ready)
+var inactive_check := false     # an inactive list keeps its pen as the check mark (the lobby left list while the right list is used, or under its popup)
 var cancel_page_se := true      # B plays kind 6 after kind 0 (off where B only steps back inside a page: shop catalog)
 var check_page_se := true       # play kind 6 when the pen check ends (off where the confirm opens a popup, not a page)
 var pen_dy := 0.0              # extra pen y offset (solo lobby nib sits 2 px below the row centre)
@@ -91,7 +93,11 @@ func _pen_offset() -> void:
 # the nib tip (OPD origin) sits just left of the row text (INFERRED placement)
 func _place_pen() -> void:
 	if pen:
-		pen.visible = active and is_enabled(index) and index >= top and index < top + visible_rows
+		pen.visible = (active or inactive_check) and is_enabled(index) and index >= top and index < top + visible_rows
+		if not active and inactive_check and pen.animation != "a001":
+			pen.play("a001")   # the check mark stays (the animation does not loop)
+		elif active and pen.animation == "a001" and _check_t <= 0.0 and pen_hold <= 0.0:
+			pen.play("a000")
 		pen.position = Vector2(pen_x + _row_dx(index), row_y(index) + row_h * 0.5 + text_dy + pen_dy)
 
 # per-row x shift ("dx": Sound Settings Defaults / Done sit right of the other rows) and tracking ("track")
@@ -257,7 +263,7 @@ func _process(delta: float) -> void:
 			_check_t = -1.0
 			if pen:
 				pen.play("a000")
-			if check_page_se:
+			if check_page_se and not rows[index].has("no_page_se"):   # "no_page_se": the row opens no page (the lobby's Invite to Team moves the cursor right)
 				sfx(SE_PAGE)
 			confirmed.emit(index)
 
@@ -273,7 +279,8 @@ func handle(action: String, fresh := true) -> bool:
 		"menu_ok":
 			confirm()
 		"menu_cancel":
-			sfx(SE_CANCEL)
+			if cancel_se:
+				sfx(SE_CANCEL)
 			if check_on_confirm and cancel_page_se:
 				sfx(SE_PAGE)
 			cancelled.emit()
