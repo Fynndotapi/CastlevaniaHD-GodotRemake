@@ -225,15 +225,28 @@ func _return(dt: float) -> bool:   # 0x82231000: home in exactly 0.2 s
 	return fclock >= 0.2
 
 # State 5 end: item 2061 + kind if seed % 10000 < base(rarity) x 5 + 10 x LCK (0x823ca1e8), sent as collect message 0x104.
+# Online (V-OBSERVED 2026-12-03: a guest's Shanoa learns the glyph on her own console): the host sends GLYPH [slot, kind, seed] to the target's console (StageObjects.net_learn),
+# which runs the same roll with its player (`learn_for`). The spell itself ends on the host as before.
 func _learn() -> void:
 	if target == null or not is_instance_valid(target):
 		return
-	var lck := int(target.get("lck") if target.get("lck") != null else 0) + int(target.get("lck_bonus") if target.get("lck_bonus") != null else 0)
-	if seed % 10000 < RARITY_BASE[mini(RARITY[kind], 5)] * 5 + 10 * lck:
-		learned = ITEM_BASE + kind
-		var sv = target.get("save")
-		if sv != null and sv.has_method("acquire"):
-			sv.acquire(learned, 1)   # the player handler of 0x104 (0x82460f40) for glyphs is not traced: added like a pickup
+	var objs := get_parent() as StageObjects
+	if objs != null and objs.net_learn.is_valid():
+		var slot := objs.players.find(target)
+		if slot >= 0 and slot != objs.session.local_slot:
+			objs.net_learn.call(slot, kind, seed)
+			return
+	learned = learn_for(target, kind, seed)
+
+## The roll and the save: returns the item learned, -1 when the roll fails.
+static func learn_for(player: Node, p_kind: int, p_seed: int) -> int:
+	var lck := (int(player.lck) if "lck" in player else 0) + (int(player.lck_bonus) if "lck_bonus" in player else 0)
+	if p_seed % 10000 >= RARITY_BASE[mini(RARITY[p_kind], 5)] * 5 + 10 * lck:
+		return -1
+	var sv = player.get("save")
+	if sv != null and sv.has_method("acquire"):
+		sv.acquire(ITEM_BASE + p_kind, 1)   # the player handler of 0x104 (0x82460f40) for glyphs is not traced: added like a pickup
+	return ITEM_BASE + p_kind
 
 func _se_start() -> void:
 	SePlayer.played.append(SePlayer.cue(SE_LEARN))

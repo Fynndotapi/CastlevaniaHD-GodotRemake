@@ -86,9 +86,21 @@ func _on_node_added(n: Node) -> void:
 func _world_made(n: Node, s: Script) -> bool:
 	if n.has_meta(INNER):
 		return true
-	if int(level.get_tree().get_meta(EnemyBase.THINK, 0)) <= 0 or n is EnemyBase or n.has_meta("net_shot"):
+	if n is AfterimageTrail:   # a trail of an enemy / enemy shot (its child): drawn from its own samples, so the copy replicates it
+		return _enemy_owned(n)
+	if n is EnemyBase or n.has_meta("net_shot"):
 		return false
-	return s.resource_path.begins_with(ENEMY_NODES) or (n is HitSpark or n is FxSprite or n is FxBlob or n is BloodEffect)
+	if s.resource_path.begins_with(ENEMY_NODES):   # enemy-script nodes: made in a think, or by a shot's step (brauner / disc armor sparks, specter glow; the shot is
+		return true                                # streamed itself, its cosmetic product is not and no puppet makes it)
+	return int(level.get_tree().get_meta(EnemyBase.THINK, 0)) > 0 and (n is HitSpark or n is FxSprite or n is FxBlob or n is BloodEffect)
+
+func _enemy_owned(n: Node) -> bool:   # below an enemy or a streamed enemy shot
+	var a := n.get_parent()
+	while a != null and a != level:
+		if a is EnemyBase or a.has_meta("net_shot"):
+			return true
+		a = a.get_parent()
+	return false
 
 ## Marks an inner-class node an enemy adds to the level (no res:// path of its own): `outer` = the script that holds the class. Call before add_child.
 static func tag_inner(n: Node, outer: Script) -> void:
@@ -100,8 +112,9 @@ func _add_world_root(n: Node) -> void:
 
 func _world_root_ok(n: Node) -> bool:   # not below an enemy (the puppet has its own parts), a replica or a streamed shot
 	var a := n.get_parent()
+	var trail := n is AfterimageTrail
 	while a != null and a != level:
-		if a is EnemyBase or a is Player or a.has_meta(REPLICA) or a.has_meta("net_shot"):
+		if a is Player or a.has_meta(REPLICA) or (not trail and (a is EnemyBase or a.has_meta("net_shot"))):
 			return false
 		a = a.get_parent()
 	return true

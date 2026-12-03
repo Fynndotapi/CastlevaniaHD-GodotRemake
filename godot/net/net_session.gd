@@ -18,7 +18,7 @@ const SEND_HZ := 30.0             # player and enemy state streams
 const SNAP_DIST := 96.0           # a jump this far is a respawn / teleport: no interpolation
 enum { HELLO = 1, START, PLAYER, ENEMIES, HIT, HIT_DONE, CHEST_REQ, CHEST, VIS,
 	WELCOME, REFUSE, ROSTER, SETTINGS, CHAR, READY, REQUEST, LEAVE, DISBAND, KICKED, NOTICE,   # the second row = lobby messages (events, reliable)
-	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND, SOUND_LOOP }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
+	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND, SOUND_LOOP, GLYPH }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
 const CLOCK_HZ := 2.0
 enum State { WAITING, FINALIZED, STARTED }     # WAITING: joins allowed; FINALIZED: closed (host may reopen); STARTED: in the stage
 # roster entry = [peer id, character id, name, colour, ready, requested chapter, requested hard, ping ms, unlocked-chapter mask]
@@ -164,6 +164,7 @@ func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_c
 		if is_host():
 			c.chest_opened.connect(_on_chest_opened)
 	objs.net_act = _world_act
+	objs.net_learn = _glyph_send
 	if StageSession.survival():   # PvP: every other player's copy is a target of this console's attacks (stage/pvp_target.gd)
 		objs.set_pvp_targets(_pvp_targets())
 		session.members_fn = func() -> int: return roster.size() - _gone.size()   # the session's members (fewer than 2 while the timer runs = Failed)
@@ -254,6 +255,18 @@ func _sound_msg(from: int, m: Array) -> void:
 		return
 	var cp: Player = players[slot]
 	SePlayer.play_cue(str(m[2]), cp.position + (Vector2(float(m[3]), float(m[4])) if m.size() > 4 else Vector2.ZERO))
+
+# GLYPH [slot, kind, seed] (reliable, host -> the console of `slot`; INFERRED layout, ours): the Aliorumnas / Nova Skeleton glyph reached that player's copy on the host. V-OBSERVED
+# 2026-12-03: the guest learns it on her own console, so that console runs the offline learn (EnemyMazeSpell.learn_for: item 2061 + kind, LCK roll, her save).
+func _glyph_send(slot: int, kind: int, seed_: int) -> void:
+	_pvp_route([GLYPH, slot, kind, seed_], slot)
+
+func _glyph_msg(m: Array) -> void:
+	var slot := int(m[1])
+	if slot == local_slot and slot < players.size():
+		glyph_learned = EnemyMazeSpell.learn_for(players[slot], int(m[2]), int(m[3]))
+
+var glyph_learned := -1   # the item this console's player learned from the last GLYPH (tests)
 
 # ---- Survival PvP (stage/pvp_target.gd, stage/pvp.gd; SURVIVAL.md "Player vs player damage"). The attacker's console finds its attack on a remote copy and sends
 # PVP_HIT [attacker slot, victim slot, power, flags, attacker x] (a client's goes through the host); the victim's console judges it (Pvp.victim_hit) and answers with
@@ -737,6 +750,8 @@ func _on_packet(from: int, m: Array) -> void:
 			_sound_msg(from, m)
 		SOUND_LOOP:
 			_loop_msg(from, m)
+		GLYPH:
+			_glyph_msg(m)
 		PVP_HIT:
 			_pvp_hit_msg(m)
 		PVP_REPORT:

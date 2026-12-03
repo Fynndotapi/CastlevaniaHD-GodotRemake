@@ -6,12 +6,12 @@ extends SceneTree
 var th := TestHarness.new(self)
 var _port := 25029
 
-func _boot(stage: String) -> Array:   # [sessions, loaders]
+func _boot(stage: String, client_char := 2) -> Array:   # [sessions, loaders]
 	_port += 1
 	var t := [th.net_node("H" + stage), th.net_node("C" + stage)]
 	t[0].char_id = 1
 	t[0].host_lobby({"max": 2, "hard": false, "chapter": 2}, _port)
-	t[1].char_id = 2
+	t[1].char_id = client_char
 	t[1].join_lobby("127.0.0.1", _port)
 	await th.wait_until(func(): return t[0].roster.size() == 2 and t[1].in_team)
 	t[0].finalize()
@@ -49,6 +49,7 @@ func _init() -> void:
 	await th.setup()
 	await _stage_01()
 	await _stage_02()
+	await _stage_glyph()
 	th.finish()
 
 func _stage_01() -> void:
@@ -101,11 +102,11 @@ func _stage_01() -> void:
 	spell.set_physics_process(false)
 	spell.state = 2
 	spell.t = 0.7
-	th.check("the glyph is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).size() == 1, 120))
-	var rep: Node = t[1].vis.replicas(NetVisuals.WORLD)[0] if t[1].vis.replicas(NetVisuals.WORLD).size() == 1 else null
+	th.check("the glyph is a replica on the client", await th.wait_for(func(): return _reps(t[1]).size() == 1, 120))
+	var rep: Node = _reps(t[1])[0] if _reps(t[1]).size() == 1 else null
 	th.check("with the host's state and glyph kind", rep != null and rep.state == 2 and rep.kind == 1 and rep.parts.size() == 25, str(rep))
 	spell.queue_free()
-	th.check("the replica goes with the glyph", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).is_empty(), 120))
+	th.check("the replica goes with the glyph", await th.wait_for(func(): return _reps(t[1]).is_empty(), 120))
 	# effects an enemy makes in its think (hit spark, blood) show on the client; the same calls outside a think do not (the puppets make their own scatter)
 	var at: Vector2 = ld[0].players[0].position + Vector2(0, -80)
 	await th.wait_seconds(0.3)
@@ -123,18 +124,36 @@ func _stage_01() -> void:
 	_think_off()
 	th.check("a hit spark made in a think is a sprite on the client", await th.wait_for(func(): return _world_sprite_at(t[1], at), 120))
 	await th.wait_seconds(0.3)
-	th.check("the blood is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return r is BloodEffect), 120))
+	th.check("the blood is a replica on the client", await th.wait_for(func(): return _reps(t[1]).any(func(r): return r is BloodEffect), 120))
 	spark.queue_free()
 	blood.queue_free()
-	th.check("both are gone with the host's", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).is_empty() and not _world_sprite_at(t[1], at), 120))
+	th.check("both are gone with the host's", await th.wait_for(func(): return _reps(t[1]).is_empty() and not _world_sprite_at(t[1], at), 120))
 	# the maze's inner-class effects (ring: _draw replica; triangle: a sprite with its trail replica)
 	var ring := EnemyMazeSpell.MazeSpellRing.spawn(o0, at, 0)
 	ring.set_physics_process(false)
-	th.check("the maze ring is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return r.get_script().get_global_name() == &"" and "tt" in r), 120))
+	th.check("the maze ring is a replica on the client", await th.wait_for(func(): return _reps(t[1]).any(func(r): return r.get_script().get_global_name() == &"" and "tt" in r), 120))
 	ring.queue_free()
 	var tri := EnemyMazeSpell.MazeSpellTriangle.spawn(o0, at, false, 0)
-	th.check("the maze triangle shows as a sprite and its trail as a replica", await th.wait_for(func(): return _world_sprite_at(t[1], at) and t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return "view" in r), 120))
+	th.check("the maze triangle shows as a sprite and its trail as a replica", await th.wait_for(func(): return _world_sprite_at(t[1], at) and _reps(t[1]).any(func(r): return "view" in r), 120))
 	tri.queue_free()
+	# a cosmetic spark made by a shot's step (no think window) and an enemy's afterimage trail (a child of the enemy) show on the client too
+	var sp_at: Vector2 = ld[0].players[0].position + Vector2(0, -90)
+	var sparkle := BraunerSparkle.make(sp_at, Vector2.RIGHT, RandomNumberGenerator.new())
+	sparkle.position = sp_at
+	o0.add_child(sparkle)
+	sparkle.set_physics_process(false)
+	th.check("a shot-made spark is a sprite on the client", await th.wait_for(func(): return _world_sprite_at(t[1], sp_at), 120))
+	if is_instance_valid(sparkle):
+		sparkle.queue_free()
+	if hm != null:
+		var tr := AfterimageTrail.new()
+		tr.setup(hm.sf, 0, null)
+		var old_trails: Array = t[1].vis.replicas(NetVisuals.WORLD).duplicate()
+		hm.add_child(tr)
+		tr.start(0.3, 1.0, 0.02)
+		th.check("an enemy's afterimage trail is a replica on the client", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).any(func(r): return r is AfterimageTrail and r not in old_trails), 120))
+		tr.queue_free()
+		th.check("it goes with the host's", await th.wait_for(func(): return t[1].vis.replicas(NetVisuals.WORLD).size() == old_trails.size(), 120))
 	# a shot that draws from script state
 	var owner_e: EnemyBase = null
 	for e in o0.all_enemies():
@@ -197,3 +216,24 @@ func _think_off() -> void:
 func _world_sprite_at(n: NetSession, p: Vector2) -> bool:   # a visible world sprite of the host's source at that point
 	var h: Node2D = n.vis._holders.get(NetVisuals.WORLD)
 	return h != null and h.get_node("sprites").get_children().any(func(c): return c.visible and c.position.distance_to(p) < 1.0)
+
+func _reps(n: NetSession) -> Array:   # replicas of the world source except enemies' afterimage trails (those come and go with the stage's enemies)
+	return n.vis.replicas(NetVisuals.WORLD).filter(func(r): return not (r is AfterimageTrail))
+
+# V-OBSERVED 2026-12-03: the guest's Shanoa who absorbs a glyph learns it on her own console (host detects on her copy, GLYPH message, her save).
+func _stage_glyph() -> void:
+	var b: Array = await _boot("00_01", 6)
+	var t: Array = b[0]
+	var ld: Array = b[1]
+	var guest: Player = ld[1].players[1]
+	var copy: Player = ld[0].players[1]
+	var before: int = guest.save.count(EnemyMazeSpell.ITEM_BASE + 1)
+	var spell := EnemyMazeSpell.spawn(ld[0].objs, copy.position + Vector2(0, -40), 1, false, 0)   # seed 0: the LCK roll always passes
+	var sref: WeakRef = weakref(spell)
+	spell.set_target(copy)
+	spell.state = 5
+	spell.t = EnemyMazeSpell.LEARN_T - 0.01
+	th.check("the guest's console learns the glyph", await th.wait_for(func(): return t[1].glyph_learned == EnemyMazeSpell.ITEM_BASE + 1, 240), str(t[1].glyph_learned))
+	th.check("it is in her own save, not the host's copy", guest.save.count(EnemyMazeSpell.ITEM_BASE + 1) > before and copy.save.count(EnemyMazeSpell.ITEM_BASE + 1) == 0)
+	th.check("the host's spell is spent", await th.wait_for(func(): return not sref.get_ref(), 60))
+	await _down(t)

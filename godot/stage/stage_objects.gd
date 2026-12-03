@@ -349,6 +349,7 @@ func _candle_grenade(at: Vector2, left: bool, vec: Vector2) -> BelmontGrenade:
 # so every console applies the same input to its own copy of the gimmick (same code, same transitions, local side effects such as the drop for
 # the local player). Solo: applied at once. Online: NetSession sets net_act; the host orders the events and broadcasts them.
 var net_act: Callable = Callable()   # (node, kind, arg) -> void
+var net_learn: Callable = Callable()   # host: (slot, glyph kind, seed) -> void; the maze's absorb on a remote copy (NetSession GLYPH)
 func local_player() -> Node2D:
 	if session != null and session.local_slot < players.size():
 		return players[session.local_slot]
