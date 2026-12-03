@@ -1126,6 +1126,9 @@ func _physics_process(delta: float) -> void:
 		if not on_ground:
 			land = 0
 	crouching = on_ground and not hard_landing() and (down_held or slide_t >= 0.0)
+	var facing_locked := action_facing_locked()
+	if crouching and slide_t < 0.0 and dir != 0 and not facing_locked:
+		facing = dir   # crouch update 0x830aec60 writes facing +0x250 from left / right while +0x22c == 1 (no turn state), BEFORE the jump / slide check below: crouch + opposite side + jump slides toward the new side
 	if crouching and pressed and slide_t < 0.0:   # crouch state 7 update 0x830aebc0
 		pressed = false
 		if _on_oneway(x, y):   # FUN_830abed0: drop through -> fall state 0xf
@@ -1138,7 +1141,6 @@ func _physics_process(delta: float) -> void:
 			_dust_start(0xa)   # Function_830ACD18: effect event 0xc param 0 -> dust kind 1 (state 0xa)
 			se(5 if def != null and def.slide_se2 else 4)   # Function_830ACD18 pushes 4 SE_PL_SLIDE1, 5 SE_PL_SLIDE2 when vt+0x248 is set (CharacterDef.slide_se2; CONFIRMED ids)
 			slide_vx = SLIDE_SPEED * WALK * _boost(2) * facing   # Slick Boots (t 2) x(1 + 0.01 x P.18c); decel stays on the base speed
-	var facing_locked := action_facing_locked()
 	if dir != 0 and not crouching:
 		if not facing_locked and dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
 			turn_t = TURN_TIME
