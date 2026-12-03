@@ -394,7 +394,7 @@ func _play(n: String, raw := false) -> void:   # raw: a name of this character's
 	var loop := not (attack != null and n in attack.body_names()) and not n in CharacterSpells.cast_anim_names() and not n in ["a%03d" % A_JUMP, "a%03d" % A_DOUBLE_JUMP, "a%03d" % A_ATTACK, "a%03d" % A_CROUCH_ATTACK, "a%03d" % A_ATTACK_AIR, "a%03d" % A_HURT, "a%03d" % A_HURT_T1, "a%03d" % A_HURT_HOP, "a%03d" % A_DEATH, "a%03d" % A_LAND, "a%03d" % A_LAND_MID, "a%03d" % A_LAND_HARD, "a%03d" % A_LAND_ROLL, "a%03d" % A_TURN, "a%03d" % A_JUMP_WALK, "a%03d" % A_BACKDASH]
 	# Double jump (DLL 0x20) and fall (0x22) loop or hold by this character's own table mode (2 = loop, else play once and hold).
 	# Soma and every other character have mode 0 for both except Fuma's spin (0x20 mode 2); the fall used to loop for all of them.
-	if def != null and not _remap.is_empty():
+	if def != null:
 		if n == "a%03d" % A_DOUBLE_JUMP:
 			loop = def.mode_of(0x20) == 2
 		elif n == "a%03d" % A_FALL:
@@ -437,6 +437,8 @@ func _play_slide_anim() -> void:
 func absorbs_glyphs() -> bool:
 	return look_up and def != null and def.key == "Shanoa"
 
+var _last_dll_anim_id := -1   # the DLL anim id behind cur_anim: two ids can share the same art (Fuma walk freeze)
+
 # Plays a DLL anim id through this character's table (animmap.json); mode 2 loops, others play once and hold.
 func _play_dll(id: int) -> void:
 	var d: CharacterDef = def
@@ -447,12 +449,16 @@ func _play_dll(id: int) -> void:
 	if o < 0:
 		return
 	var n := "a%03d" % o
-	if cur_anim == "#" + n:
+	if cur_anim == "#" + n and _last_dll_anim_id == id:
 		return
+	var same_art_new_state := cur_anim == "#" + n and _last_dll_anim_id != id
+	_last_dll_anim_id = id
 	cur_anim = "#" + n
 	spr.sprite_frames.set_animation_loop(n, (d.mode_of(id) if d != null else 0) == 2)
 	_set_colour_shown(d.colour_on(id) if d != null else not (id >= 0x40 and id <= 0x45))
 	_body.play(n)
+	if same_art_new_state:
+		spr.set_frame_and_progress(0, 0.0)   # INFERRED: a state change onto shared art restarts at frame 0 (not read in the exe; roadmap M1/64)
 
 func _air(s: Air) -> void:   # ChangeState for the jump family
 	air = s
@@ -1368,7 +1374,7 @@ func _physics_process(delta: float) -> void:
 	elif _stop_t > 0.0:   # state 4 walk stop: anim 0xd once, then idle
 		_play_dll(0xd)
 	elif turn_t > 0.0 and on_ground and (dir == 0 or vx == 0.0):
-		_play("a%03d" % A_TURN)
+		_play("a%03d" % A_TURN)   # a repeated reversal keeps the running turn anim's clock: turn Update 0x830af638 re-enters state 5 via 0x830ab8d0, Enter 0x830af570 sets obj+7 = 0, obj+8 = 1 (FACTS: same anim is not restarted)
 	elif dir != 0 and vx != 0.0:
 		if exe_state == 5:   # state 5 turn with a direction held: its own anim (0x11), so walk start 9 begins with state 2 (it used to run out under the turn and hold its last frame through state 2: the "walk slides" report, Discord 2026-12-01)
 			_play("a%03d" % A_TURN)
