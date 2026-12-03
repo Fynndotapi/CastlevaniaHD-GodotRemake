@@ -1256,8 +1256,15 @@ func _physics_process(delta: float) -> void:
 	# vertical
 	if on_ground:
 		# stick to the ground over slopes (support row = feet y; body occupies rows y-1 and up)
+		# Fast landing rolls can cover more than three pixels on a 1:1 downhill slope.
+		# Extend the snap only when the previous support was a slope, not an ordinary ledge.
+		var snap_down := 3
+		var support_box := col_box()
+		for support_dx in [int(support_box.position.x), 0, int(support_box.end.x)]:
+			if (hit.tile_px(int(position.x) + support_dx, int(position.y)) & 0xc0) != 0:
+				snap_down = maxi(snap_down, absi(x - int(position.x)) + 1)
 		var drop := 0
-		while drop < 3 and not _floor_below(x, y, true):
+		while drop < snap_down and not _floor_below(x, y, true):
 			y += 1; drop += 1
 		if _floor_below(x, y, true):
 			vel.y = 0.0
