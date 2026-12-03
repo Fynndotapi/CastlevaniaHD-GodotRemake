@@ -871,8 +871,6 @@ func _add_static_enemy(en: Dictionary) -> void:
 	e.stat_f = boss_stat_floats() if e.boss else normal_stat_floats()   # set.dat floats [3..5] with obj+0xec else [0..2] (0x82240538): normal file / _set_hard.dat (Dracula Hard: x2 HP / ATK / DEF per form)
 	e.setup(dir, json, session.nearest_player(e.position), hard)
 	static_enemies.append(e)
-	if e is EnemyMenace:   # his five LastBombs follow him in the list on every console (net snapshot indices)
-		e.make_bombs()
 	if en.name in BOSS_NAMES or e.boss:
 		if boss == null:
 			boss = e

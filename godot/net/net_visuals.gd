@@ -19,6 +19,8 @@ const SCRIPTS := "res://characters/"
 const COMBAT := "res://combat/"
 const SKIP := ["res://characters/common/player_status_look.gd", "res://combat/stone_dust.gd",   # the copies run these themselves (NetSession._copy_looks)
 	"res://combat/player_dust.gd", "res://characters/shanoa/attacks/shanoa_luminatio.gd"]   # gaps: need the owner's loaded frames / setup in _ready
+const ENEMY_NODES := "res://enemies/"   # world source: nodes of enemy scripts (M5/34 "enemy objects")
+const WORLD := 255                # VIS slot of the host's world source (no player has it)
 const REPLICA := "net_replica"    # meta on the holders and replicas: never collected again (two consoles in one test process)
 const KEYFRAME := 20              # messages between full variable sets of one node
 const EXPIRE_MS := 2000
@@ -27,11 +29,15 @@ var level: Node2D
 var players: Array = []
 var local_slot := 0
 var _roots: Array = []            # owner: world nodes of the local player's attacks
+var _wroots: Array = []           # host (world source): enemy-script nodes added while an enemy thought
+var world_source := false         # host: stream _wroots (set by NetSession on the host)
+var _world_sent := false          # host: the last world message listed something
 var _cands: Array = []            # owner: combat/ nodes added since the last collect (kept when AttackFx tagged them)
 var _pools := {}                  # copy slot -> Node2D holding the mirror sprites
 var _holders := {}                # copy slot -> Node2D (world anchored): "sprites" (tagged effects) and "replicas"
 var _reps := {}                   # copy slot -> {owner node id -> replica node}
 var _seen := {}                   # copy slot -> msec of its last VIS
+var _shot_sent := {}              # host: shot id -> variables sent last time
 var _sent := {}                   # owner: node id -> variables sent last time
 var _sent_n := {}                 # owner: node id -> messages since its keyframe
 var _mats := {}                   # material definition (var_to_str) -> Material
@@ -58,6 +64,9 @@ func _on_node_added(n: Node) -> void:
 	var s: Script = n.get_script()
 	if s == null:
 		return
+	if world_source and int(level.get_tree().get_meta(EnemyBase.THINK, 0)) > 0 and s.resource_path.begins_with(ENEMY_NODES) and not (n is EnemyBase) and not n.has_meta("net_shot"):
+		_add_world_root(n)
+		return
 	var combat := s.resource_path.begins_with(COMBAT)
 	if not combat and not s.resource_path.begins_with(SCRIPTS):
 		return
@@ -71,7 +80,31 @@ func _on_node_added(n: Node) -> void:
 	else:
 		_roots.append(n)
 
+func _add_world_root(n: Node) -> void:   # not below an enemy (the puppet has its own parts), a replica or a streamed shot
+	var a := n.get_parent()
+	while a != null and a != level:
+		if a is EnemyBase or a is Player or a.has_meta(REPLICA) or a.has_meta("net_shot"):
+			return
+		a = a.get_parent()
+	_wroots.append(n)
+
 # ---- owner side
+## Host: what its enemies made in their think (a thrown scythe, a spell glyph, the mold's threads) as one VIS message for slot WORLD: world anchored sprites and
+## replicas, like a player's tagged effects. [] once after the last one went (the copies drop theirs).
+func collect_world() -> Array:
+	_wroots = _wroots.filter(func(r: Variant) -> bool: return is_instance_valid(r) and r.is_inside_tree())
+	if _wroots.is_empty() and not _world_sent:
+		return []
+	var mats := []
+	var items := []
+	var nodes := []
+	var seen := {}
+	for r in _wroots:
+		_walk(r, Transform2D(), mats, [items, nodes, seen], null, true)
+	_forget_sent(nodes)
+	_world_sent = not _wroots.is_empty()
+	return [mats, items, nodes]
+
 func collect() -> Array:
 	var me: Player = players[local_slot]
 	var mats := []
@@ -86,18 +119,18 @@ func collect() -> Array:
 	var origin := Transform2D(0.0, -me.position) * level.global_transform.affine_inverse()
 	for c in me.get_children():
 		if c != me.spr:
-			_walk(c, origin, mats, [items, nodes, seen], me)
+			_walk(c, origin, mats, [items, nodes, seen], me, false)
 	for r in _roots:
-		_walk(r, origin, mats, [items, nodes, seen], me)
+		_walk(r, origin, mats, [items, nodes, seen], me, false)
 	_forget_sent(nodes)
 	return [mats, items, nodes]
 
-func _walk(n: Node, origin: Transform2D, mats: Array, out: Array, me: Player) -> void:   # out = [items, nodes, seen]
+func _walk(n: Node, origin: Transform2D, mats: Array, out: Array, me: Player, world: bool) -> void:   # out = [items, nodes, seen]; world: no player, everything world anchored
 	if n is CanvasItem and not (n as CanvasItem).visible:
 		return
 	if (n is Sprite2D or n is AnimatedSprite2D) and not out[2].has(n):
 		out[2][n] = true
-		var it := _item(n, origin, mats)
+		var it := _item(n, origin, mats, world)
 		if not it.is_empty():
 			out[0].append(it)
 	var drivers := []
@@ -105,9 +138,9 @@ func _walk(n: Node, origin: Transform2D, mats: Array, out: Array, me: Player) ->
 		out[2][n] = true
 		out[1].append(_node_entry(n, mats, drivers))
 	for c in n.get_children():
-		_walk(c, origin, mats, out, me)
+		_walk(c, origin, mats, out, me, world)
 
-func _item(n, origin: Transform2D, mats: Array) -> Array:   # n = Sprite2D or AnimatedSprite2D (same draw fields)
+func _item(n, origin: Transform2D, mats: Array, p_world := false) -> Array:   # n = Sprite2D or AnimatedSprite2D (same draw fields)
 	var tex: Texture2D = null
 	if n is AnimatedSprite2D:
 		var a := n as AnimatedSprite2D
@@ -121,7 +154,7 @@ func _item(n, origin: Transform2D, mats: Array) -> Array:   # n = Sprite2D or An
 	var enc := _enc_texture(tex)
 	if enc.is_empty():
 		return []
-	var world: bool = n.has_meta(AttackFx.META)   # a shared effect of an attack: stays where it was spawned
+	var world: bool = p_world or n.has_meta(AttackFx.META)   # a shared effect of an attack: stays where it was spawned
 	var xf: Transform2D = (level.global_transform.affine_inverse() if world else origin) * n.global_transform
 	var lk := _look(n)
 	var region: Variant = enc[2]
@@ -154,16 +187,16 @@ func _enc_texture(tex: Texture2D) -> Array:
 # A node is replicated when its script (res:// path: characters/ or combat/) draws with _draw(), or when scripted nodes below it do (inner classes
 # have no path: they are driven through the replica's own copy of them, found by node path). `drivers` gets those descendants.
 func _replicable(n: Node, me: Player, drivers: Array) -> bool:
-	if not (n is Node2D) or n is Player or n == me.body_trail or n.get_script() == null:
+	if not (n is Node2D) or n is Player or (me != null and n == me.body_trail) or n.get_script() == null:
 		return false
 	var s: Script = n.get_script()
-	if SKIP.has(s.resource_path) or not (s.resource_path.begins_with(SCRIPTS) or s.resource_path.begins_with(COMBAT)):
+	if SKIP.has(s.resource_path) or not (s.resource_path.begins_with(SCRIPTS) or s.resource_path.begins_with(COMBAT) or s.resource_path.begins_with(ENEMY_NODES)):
 		return false
 	_find_drivers(n, drivers)
 	return _draws(s) or not drivers.is_empty()
 
 func _replicable_script(s: Script, path: String) -> bool:   # a class on its own (the audit tool)
-	return s != null and not SKIP.has(path) and (path.begins_with(SCRIPTS) or path.begins_with(COMBAT)) and _draws(s)
+	return s != null and not SKIP.has(path) and (path.begins_with(SCRIPTS) or path.begins_with(COMBAT) or path.begins_with(ENEMY_NODES)) and _draws(s)
 
 func _find_drivers(n: Node, out: Array) -> void:
 	for c in n.get_children():
@@ -219,6 +252,29 @@ func _node_entry(n: Node2D, mats: Array, drivers: Array) -> Array:
 	var lk := _look(n)
 	return [id, n.get_script().resource_path, full, level.global_transform.affine_inverse() * n.global_transform, lk[0], lk[1], _mat_index(n.material, mats), vars]
 
+## Enemy shots that draw in _draw() from script state (the 13 of M5/34): their changed script variables ride with the shot look (NetSession._send_shots), all of
+## them when `full` (new shot / heal). {} = nothing changed or the script does not draw.
+func shot_vars(n: Node2D, id: int, full: bool) -> Dictionary:
+	if not _draws(n.get_script()):
+		return {}
+	var st := _state(n, n, "")
+	var last: Dictionary = _shot_sent.get(id, {})
+	var out := {}
+	for k in st:
+		if full or not last.has(k) or last[k] != st[k]:
+			out[k] = st[k]
+	_shot_sent[id] = st
+	return out
+
+func forget_shot(id: int) -> void:
+	_shot_sent.erase(id)
+
+func apply_shot_vars(s: Node2D, vars: Dictionary) -> void:   # client: the host's shot variables, then a redraw (visibility stays the stream's)
+	var shown := s.visible
+	_set_vars(s, vars, [])
+	s.visible = shown
+	s.queue_redraw()
+
 func _forget_sent(nodes: Array) -> void:   # drop the bookkeeping of nodes that are no longer listed
 	var live := {}
 	for e in nodes:
@@ -231,8 +287,10 @@ func _forget_sent(nodes: Array) -> void:   # drop the bookkeeping of nodes that 
 func _state(n: Node, root: Node, prefix: String) -> Dictionary:   # script variables the copy can take (keys prefixed for a driven descendant)
 	var out := {}
 	_ctx = root
+	var consts: Dictionary = n.get_script().get_script_constant_map()
+	var skip: Array = consts["NET_SKIP"] if consts.has("NET_SKIP") else []   # variables the copy's _draw does not read (object references)
 	for p in n.get_property_list():
-		if int(p.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+		if int(p.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE and not skip.has(p.name):
 			_bad = false
 			var v: Variant = _enc(n.get(p.name))
 			if not _bad:
@@ -300,7 +358,7 @@ func _mat_index(m: Material, mats: Array) -> int:
 # ---- copy side
 # ---- copy side
 func apply(slot: int, data: Array) -> void:
-	if level == null or slot == local_slot or slot < 0 or slot >= players.size() or data.size() < 2:
+	if level == null or slot == local_slot or slot < 0 or (slot >= players.size() and slot != WORLD) or data.size() < 2:
 		return
 	_seen[slot] = Time.get_ticks_msec()
 	var pool := _pool(slot)

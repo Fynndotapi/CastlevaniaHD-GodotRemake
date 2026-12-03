@@ -190,6 +190,7 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	jp.load_dir(dir)
 	_build_overlays(dir)
 	_place_sprite()
+	make_bombs()   # online: same list place on every console (see make_bombs)
 
 func _place_sprite() -> void:
 	if jp != null:
@@ -618,8 +619,8 @@ func _death_step() -> void:   # 0x822a6320
 
 # ---- LastBomb children (docs/enemies/LastBomb.md "Menace's side") ----
 # 0x8229ddb0 (his set.dat-param call, first update): 5 LastBomb objects at (-100, -100), max HP 1 (Hard 20), idle in state 1.
-# Online (M5/34): StageObjects calls it at stage build on every console, right after he joins the list, so the five are in the same place of the enemy list
-# everywhere (the snapshot indices must match); the copy's bombs are puppets (the session marks every listed enemy) and the host's AI launches them.
+# Online (M5/34): setup() makes them at stage build on every console (StageObjects sets him up right after adding him), so the five are in the same place of the
+# enemy list everywhere (the snapshot indices must match); the copy's bombs are puppets (the session marks every listed enemy) and the host's AI launches them.
 func make_bombs() -> void:
 	if _bombs_made or get_parent() == null:
 		return

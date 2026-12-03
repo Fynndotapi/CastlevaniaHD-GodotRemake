@@ -154,6 +154,7 @@ func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
 	dt = minf(dt, Player.DT_MAX)   # measured frame time clamped to 2/59.94 (exe 0x82222c08, roadmap M1/08)
 	if puppet:   # online copy: the host runs the AI; only the local death scatter moves
 		_update_scatter(dt)
+		_puppet_step(dt)
 		return
 	if removed:
 		return
@@ -162,7 +163,7 @@ func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
 	if removed:
 		return
 	if active and not petrified:
-		_think(dt)
+		_think_scoped(dt)
 	_update_scatter(dt)
 	if ground_follow and hit != null:
 		_move_ground(dt)
@@ -486,6 +487,19 @@ func apply_snapshot(s: Array) -> void:
 
 func _init_state() -> void: pass
 func _think(_dt: float) -> void: pass
+## While an enemy's _think runs (any console) the tree carries meta THINK: NetVisuals (host) streams the enemy-script nodes added in that window (M5/34 "world nodes").
+const THINK := "enemy_think"
+func _think_scoped(dt: float) -> void:
+	var tr := Engine.get_main_loop() as SceneTree   # null while a test script still runs in _init
+	if tr == null:
+		_think(dt)
+		return
+	tr.set_meta(THINK, int(tr.get_meta(THINK, 0)) + 1)
+	_think(dt)
+	tr.set_meta(THINK, int(tr.get_meta(THINK)) - 1)
+## Puppet only: the cosmetic clocks the host's think advances (a plant's sway, a death timer) run here too; state, facing and anim come from the snapshot.
+## Nothing made here may be a node the host also streams (NetVisuals world source): no effects, no shots.
+func _puppet_step(_dt: float) -> void: pass
 func _on_hit_alive() -> void: pass
 func _on_death() -> void: pass
 func _reset() -> void: pass

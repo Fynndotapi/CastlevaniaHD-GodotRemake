@@ -368,7 +368,7 @@ func net_apply_extra(a: Array) -> void:
 	_place_sprite()
 
 func _puppet_step(_dt: float) -> void:
-	if _net_dead != _p_bursted:
-		_p_bursted = _net_dead
-		if _net_dead:
-			_death_bursts(position)
+	var start: bool = _net_dead and not _p_bursted
+	_p_bursted = _net_dead
+	if start:
+		_death_bursts(position)
