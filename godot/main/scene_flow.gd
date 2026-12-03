@@ -10,7 +10,7 @@ var current: Node = null
 var stage: Node = null
 var quit_requested := false
 var net: NetSession = null   # the online session: lives from Create a Team / Join by IP until the team is left (online_lobby, loading, stage keep it)
-const ONLINE_KEEP := ["online_lobby", "loading", "stage"]
+const ONLINE_KEEP := ["online_lobby", "loading", "chapter", "stage"]
 const MUSIC_STOP_MS := 200
 var menu_music := MenuMusic.new()   # the book's menu music manager (select per page, shared-widgets.md section 9)
 
@@ -89,8 +89,10 @@ func go(scene: String, args := {}) -> void:
 			await get_tree().process_frame
 			await get_tree().process_frame
 			if current_name == "loading":
-				go("stage")
+				go("chapter")   # Loading's next page 0x24 (the chapter page, 2.0 s), then the stage
 			return
+		"chapter":
+			current = _chapter_page()
 		"stage":
 			stage = load(MAIN_SCENE).instantiate()
 			add_child(stage)
@@ -110,7 +112,7 @@ func quit_game() -> void:
 func _online_menu(args: Dictionary) -> OnlineMenu:
 	var m := OnlineMenu.new()
 	m.page = int(args.get("page", OnlineMenu.Page.ONLINE)) as OnlineMenu.Page
-	m.to_main_menu.connect(func(): go("main_menu", {"from": "online"}))
+	m.to_main_menu.connect(func(): go("network_error", {"leave_only": true}))   # Online Play B: the leave page 0x10, then the main menu (MN-online-play-4)
 	m.host_requested.connect(_online_host.bind(m))
 	m.join_requested.connect(_online_join.bind(m))
 	m.join_code_requested.connect(_online_by_code.bind(m))      # internet play (NET_SERVER.md, M5/32)
@@ -190,6 +192,7 @@ func _stop_menu_music(scene: String) -> void:
 func _network_error(args: Dictionary) -> NetworkNotice:
 	var ne := NetworkNotice.new()
 	ne.text = str(args.text) if args.has("text") else ""
+	ne.leave_only = args.has("leave_only")
 	ne.finished.connect(func(): go("main_menu", {"from": "online", "back": true}))
 	return ne
 
@@ -201,9 +204,20 @@ func _ending(args: Dictionary) -> EndingRoll:
 	er.to_lobby.connect(func(): go("lobby"))
 	return er
 
+# page 0x24 (docs/menus/online-results-extras.md): difficulty, "Chapter N", title and the chapter map for 2.0 s, then the stage; online a member leaving shows its notice
+func _chapter_page() -> ChapterPage:
+	var cp := ChapterPage.new()
+	cp.hard = net.stage_hard() if net != null else SaveData.sel_hard   # as main.gd builds the stage
+	cp.chapter = SaveData.sel_chapter
+	if net != null:
+		cp.chapter = 1 if net.play_mode() == StageSession.MODE_SURVIVAL else int(net.settings.chapter)
+		net.member_left.connect(cp.member_left)
+	cp.finished.connect(func(): go("stage"))
+	return cp
+
 # the session is lost while a book page other than the lobby pages is open (Loading here; Results in main.gd): the exe task opens page 0x2b (MN-network-error-1)
 func _net_lost(reason: String) -> void:
-	if current_name == "loading":
+	if current_name == "loading" or current_name == "chapter":
 		go("network_error", {"text": NetSession.reason_text(reason)})
 
 func _new_net() -> NetSession:

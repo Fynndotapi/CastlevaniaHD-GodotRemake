@@ -116,7 +116,7 @@ func _init() -> void:
 	m.list.index = 2
 	m.list.handle("menu_ok")
 	th.check_eq("-> Create a Team", m.page, OnlineMenu.Page.CREATE)
-	th.check_eq("Create rows (Private Slots / Country hidden)", m.list.rows.map(func(r): return r.text), ["Player Max", "Team Type", "Difficulty", "Chapter", "Port", "Create Team"])
+	th.check_eq("Create rows (Private Slots / Country hidden)", m.list.rows.map(func(r): return r.text), ["Player Max", "Team Type", "Port", "Difficulty", "Chapter", "Create Team"])   # ours sit in the hidden Private Slots / Country slots
 	th.check_eq("hint Player Max", m.hint_label.text, "Set a maximum number of players for the team.")
 	th.check_eq("Player Max default 6", m._value("max"), "6")
 	m.change(1)
@@ -131,15 +131,19 @@ func _init() -> void:
 	th.check_eq("Team Type toggles", [m._value("vis"), OnlineConfig.public_lobby], ["Invite Only", false])
 	m.change(1)
 	th.check_eq("... and back", m._value("vis"), "Public")
-	m.list.index = 2   # Difficulty: Hard is locked on a fresh save
+	m.list.index = 3   # Difficulty: Hard is locked on a fresh save
+	MenuList.record = true
+	MenuList.recorded.clear()
 	m.change(1)
 	th.check_eq("Hard stays locked", m._value("diff"), "Normal")
+	th.check_eq("... with SE kind 2 and no NG (exe 0x82403560)", MenuList.recorded, [OnlineMenu.SE_VALUE])
+	MenuList.record = false
 	SaveData.current().set_cleared(6, false)
 	m.change(1)
 	th.check_eq("Hard once chapter 6 is cleared", m._value("diff"), "Hard")
 	m.change(1)
 	th.check_eq("difficulty toggles back", m._value("diff"), "Normal")
-	m.list.index = 3   # Chapter: only open chapters
+	m.list.index = 4   # Chapter: only open chapters
 	th.check_eq("chapter 1", m._value("chapter"), "1")
 	var open: Array = m.chapters()
 	m.change(1)
@@ -155,7 +159,7 @@ func _init() -> void:
 	m.change(1)
 	var sel_before := SaveData.sel_chapter
 	SaveData.sel_chapter = 2
-	m.list.index = 4
+	m.list.index = 2
 	m.list.handle("menu_ok")
 	m.edit_text("30000")
 	m.edit_commit()
@@ -163,7 +167,12 @@ func _init() -> void:
 	m.host_requested.connect(func(s): hosts.append(s))
 	m.list.index = 5
 	m.list.handle("menu_ok")
+	th.check_eq("Create Team opens the blank riffle page (0xb) and waits 0.56 s before the request", [m.overlay != null, hosts.size()], [true, 0])
+	await th.wait_until(func() -> bool: return hosts.size() == 1, 900, "host request after the riffle page")
 	th.check_eq("host request dict (online = register with the server, public by default)", hosts, [{"max": 5, "hard": false, "chapter": 2, "port": 30000, "survival": false, "online": true, "public": true}])
+	m.set_busy("")
+	await th.wait_until(func() -> bool: return m.overlay == null, 900, "riffle page ends")
+	OnlineState.session_last = 7   # (the host request set page 0xb)
 	m._on_back()
 	th.check_eq("Back from Create -> Match Setup", m.page, OnlineMenu.Page.MATCH)
 	th.check_eq("the cursor returns to Create a Team", m.list.index, 2)
@@ -213,14 +222,19 @@ func _init() -> void:
 	th.check_eq("... back to Any", m._value("chapter"), "Any")
 	m.results = [{"id": "aa", "name": "Alice", "chapter": 2, "hard": false, "players": 2, "max": 4, "age_s": 12, "rtc": true}, {"id": "bb", "name": "Bob", "chapter": 1, "hard": true, "players": 1, "max": 6, "age_s": 300}]
 	m._enter(OnlineMenu.Page.RESULTS)
-	th.check_eq("result rows", m.list.rows.map(func(r): return r.text), ["Alice 2/4", "Bob 1/6"])
-	th.check_eq("result hint", m.hint_label.text, "Chapter 2, Normal, 12 s ago.")
+	th.check_eq("Select a Team (page 9): the TeamSelect page, two cards, the exe hint", [m.team_select != null, m.team_select.cards.records.size(), m.hint_label.text], [true, 2, "Select a team."])
 	var picks := []
 	m.join_online_requested.connect(func(id, rtc): picks.append([id, rtc]))
-	m.list.handle("menu_ok")
-	th.check_eq("picking a team requests the join with its transport (a web demo team is WebRTC)", picks, [["aa", true]])
-	m._on_back()
-	th.check_eq("Back from the results -> filter", m.page, OnlineMenu.Page.CUSTOM)
+	m.team_select.handle("menu_ok")   # A: "Join this team?"
+	m.team_select.handle("menu_ok")   # A on Yes
+	m.team_select.cards.step(5.0)
+	m.team_select._process(1.0)
+	th.check_eq("Yes requests the join with the team's transport (a web demo team is WebRTC)", picks, [["aa", true]])
+	m._enter(OnlineMenu.Page.RESULTS)
+	m.team_select.handle("menu_cancel")
+	m.team_select.cards.step(5.0)
+	m.team_select._process(0.1)
+	th.check_eq("Back from the results -> filter (Custom Match, Begin Search row)", [m.page, m.team_select == null, m.list.index], [OnlineMenu.Page.CUSTOM, true, 2])
 	m._on_back()
 	th.check_eq("Back from the filter -> Match Setup", m.page, OnlineMenu.Page.MATCH)
 	m._on_back()
@@ -248,5 +262,86 @@ func _init() -> void:
 	m._on_back()
 	m.web_build = false
 	OnlineConfig.webrtc = true   # back to the default
+	# ---- layout from the exe widget tables (MN-online-play-1..4, MN-custom-match-create-team-1..4, -7)
+	var K := OnlineLayout.K
+	var tp := MenuWidgetTable.load_page("online_play")
+	th.check_eq("online_play table: static-init x 816 on the title, hint rows at x 1264 / pitch 71", [tp.at(1).x, tp.at(2).x, tp.at(3).x, tp.at(4).y - tp.at(3).y], [816.0, 816.0, 1264.0, 71.0])
+	th.check_eq("create_team table: value x 1520 filled in, Player Max label at y 253", [MenuWidgetTable.load_page("create_team").at(7).x, MenuWidgetTable.load_page("create_team").at(5).y], [1520.0, 253.0])
+	var o := OnlineMenu.new()
+	o.page = OnlineMenu.Page.ONLINE
+	OnlineMenu.survival = false
+	OnlineState.session_last = 3
+	root.add_child(o)
+	await process_frame
+	th.check_near("Online Play row pitch 71 px x 2/3", o.list.row_h, 71.0 * K)
+	th.check_near("pen x = label x - 17", o.list.position.x + o.list.pen_x, (1264.0 - 17.0) * K)
+	th.check_near("pen y = label y - 22 (row 0)", o.list.position.y + o.list.row_h * 0.5, (446.0 - 22.0) * K)
+	th.check_eq("Online Play: four pictures, the second matching2 flipped", [o.art.size(), o.art[2].flip_v, o.art[1].flip_v], [4, true, false])
+	th.check_eq("Online Play legend cells (1300, 948) / (1540, 948)", [o.legend[0][2], o.legend[1][2]], [Vector2(878.67, 646.67), Vector2(1038.67, 646.67)])
+	th.check_eq("Online Play cursor row 0 (Co-op stored)", o.list.index, 0)
+	OnlineMenu.survival = true
+	o._enter(OnlineMenu.Page.ONLINE)
+	th.check_eq("... row 1 when Survival is the stored mode", o.list.index, 1)
+	OnlineMenu.survival = false
+	# Match Setup start row by the page we came from (0x8240cf00)
+	for c in [[6, false, 1], [7, false, 2], [8, false, 1], [8, true, 0], [2, false, 0], [9, false, 0]]:
+		OnlineState.session_last = c[0]
+		OnlineState.quick_flag = c[1]
+		o._enter(OnlineMenu.Page.MATCH)
+		th.check_eq("Match Setup start row after page %d (quick flag %s)" % [c[0], c[1]], o.list.index, c[2])
+	th.check_eq("Match Setup sets the last page 3", OnlineState.session_last, 3)
+	th.check_near("Match Setup pen y = 446 - 19", o.list.position.y + o.list.row_h * 0.5, (446.0 - 19.0) * K)
+	# Create a Team: start row after a disband (page 11 / 12), rows at the exe's y, Survival leaves Create Team at y 924
+	OnlineState.session_last = 11
+	o._enter(OnlineMenu.Page.CREATE)
+	th.check_eq("Create a Team starts on Create Team after a disband", o.list.index, 5)
+	th.check_near("row y: Chapter slot 4 = 741, Create Team 924 (gap 61 px)", o.list.position.y + o.list.row_y(5) + o.list.row_h * 0.5, (924.0 - 19.0) * K)
+	th.check_eq("value markers on Player Max, Team Type, Difficulty, Chapter only", markers_of(o), ["chapter", "diff", "max", "vis"])
+	var mk: Array = o.markers["max"]
+	th.check("Player Max markers at x 1430 / 1578, y 258 (1080p)", mk[0].position.is_equal_approx(Vector2(1430, 258) * K) and mk[1].position.is_equal_approx(Vector2(1578, 258) * K))
+	var mk2: Array = o.markers["diff"]
+	th.check("Difficulty markers at x 1336 / 1672, y 630", mk2[0].position.is_equal_approx(Vector2(1336, 630) * K) and mk2[1].position.is_equal_approx(Vector2(1672, 630) * K))
+	th.check_eq("only the cursor row bobs", [mk[0].animated, mk2[0].animated], [false, false])
+	o.list.index = 0
+	o._on_row_moved(0)
+	th.check_eq("... the cursor row now bobs", [mk[0].animated, mk2[0].animated], [true, false])
+	OnlineMenu.survival = true
+	OnlineState.session_last = 3
+	o._enter(OnlineMenu.Page.CREATE)
+	th.check_near("Survival: Create Team still at y 924 (gap 183 px)", o.list.position.y + o.list.row_y(o.list.rows.size() - 1) + o.list.row_h * 0.5, (924.0 - 19.0) * K)
+	th.check_eq("Survival skips the Chapter row and its markers", [o.list.rows.map(func(r): return r.id).has("chapter"), o.markers.has("chapter")], [false, false])
+	OnlineMenu.survival = false
+	# A on a value row: no sound, no pen check, no page change (0x82403560); A on Create Team: SE 4 (+ 1) then the check
+	OnlineState.session_last = 3
+	o._enter(OnlineMenu.Page.CREATE)
+	o.list.check_on_confirm = true
+	MenuList.record = true
+	MenuList.recorded.clear()
+	o.list.handle("menu_ok")
+	th.check_eq("A on Player Max: silent, no pen check", [MenuList.recorded, o.list.busy()], [[], false])
+	o.list.index = 5
+	MenuList.recorded.clear()
+	o.list.handle("menu_ok")
+	th.check_eq("A on Create Team: kind 4 (kind 1 first) and the pen check", [MenuList.recorded, o.list.busy()], [[4, 1], true])
+	MenuList.record = false
+	# Custom Match: rows at y 497 / 619 / 802, filters persist between visits, the page we came from picks the row
+	o.list._check_t = -1.0
+	OnlineState.f_hard = 1
+	OnlineState.f_chapter = 0
+	OnlineState.session_last = 9
+	o._enter(OnlineMenu.Page.CUSTOM)
+	th.check_eq("Custom Match after a result list: Begin Search row", o.list.index, 2)
+	th.check_near("Custom rows: Difficulty at y 497 (pen 478)", o.list.position.y + o.list.row_h * 0.5, (497.0 - 19.0) * K)
+	o._enter(OnlineMenu.Page.MATCH)
+	o._enter(OnlineMenu.Page.CUSTOM)
+	th.check_eq("filters kept between visits", o._value("diff"), "Hard")
+	OnlineState.f_hard = -1
+	o.queue_free()
+	await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(OnlineConfig.path))
 	th.finish()
+
+func markers_of(m: OnlineMenu) -> Array:
+	var k := m.markers.keys()
+	k.sort()
+	return k

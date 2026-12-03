@@ -27,6 +27,10 @@ func _init() -> void:
 	for i in 5:
 		await process_frame
 	f.go("loading")
+	var waited := 0.0
+	while f.stage == null and waited < 6.0:   # Loading (2 frames), the chapter page (2.0 s), then the stage
+		await create_timer(0.1).timeout
+		waited += 0.1
 	for i in 20:
 		await process_frame
 	var st = f.stage

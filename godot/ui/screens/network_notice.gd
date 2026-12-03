@@ -13,6 +13,7 @@ const TABLE_PAGE := "network_error"
 const WIDGET_X := {2: 1232.0, 3: 816.0}   # x of widgets 2 / 3 are 0 in the image: static init 0x8280f0c8 (1168 + 64, (1168 + 464) / 2); hidden anyway
 enum Phase { RIFFLE_IN, NOTICE, LEAVE, DONE }
 var text := ""
+var leave_only := false   # Online Play B: no notice, straight to the leave page 0x10 (a backward riffle, then the main menu)
 var phase := Phase.RIFFLE_IN
 var page: Node = null
 var popup: MenuPopup = null
@@ -33,6 +34,10 @@ static func widget_x(table: MenuWidgetTable, i: int) -> float:
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	if leave_only:
+		phase = Phase.LEAVE
+		_open_riffle(true, Callable(self, "leave_ready"))
+		return
 	_open_riffle(false, Callable())
 
 func _open_riffle(backward: bool, ready: Callable) -> void:

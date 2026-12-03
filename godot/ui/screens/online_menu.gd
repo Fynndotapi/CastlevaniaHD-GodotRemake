@@ -35,16 +35,19 @@ var edit_row := -1            # a text row being typed into
 var edit_buf := ""
 var edit_old := ""
 var busy_text := ""            # "Searching for the team..." while a join is pending (B cancels)
+var team_select: TeamSelect = null   # Select a Team (page 9): cards, Yes / No
+var overlay: SearchOverlay = null   # the riffle page of the search / join / create work (exe pages 5, 8, 0xa, 0xb)
 var join_addr := ""
 var join_port := NetTransport.PORT
 var code_text := ""            # Join by Code
-var f_hard := -1               # Custom Match filter: -1 any, 0 Normal, 1 Hard
-var f_chapter := 0             # 0 any
 var results: Array = []        # Custom Match result list (server rows)
 var rv: NetRendezvous = null   # list queries (created on first use)
 var _search_gen := 0           # a search that was cancelled (B) must not open its result list
 var team_port := NetTransport.PORT
-var _last := {}                # page -> cursor row: coming back puts the cursor on the row you came from
+var _last := {}                # Join by IP / Code / our result list: coming back puts the cursor on the row you came from (the exe pages use `OnlineState.session_last`)
+var markers := {}              # row id -> [left, right] MenuMarker (Create a Team / Custom Match value rows)
+const EXE_PAGE := {Page.ONLINE: 2, Page.MATCH: 3, Page.CUSTOM: 6, Page.CREATE: 7, Page.RESULTS: 9}   # page ids of the exe
+const SE_VALUE := 2            # left / right on a value row: kind 2 on every press (0x82403560)
 
 func _ready() -> void:
 	super()
@@ -61,9 +64,13 @@ func _ready() -> void:
 	values.draw.connect(_draw_values)
 	root.add_child(values)
 	list.confirmed.connect(_on_confirm)
-	list.moved.connect(func(_i: int) -> void: values.queue_redraw())
+	list.moved.connect(_on_row_moved)
 	back.connect(_on_back)
 	_enter(page)
+
+func _on_row_moved(_i: int) -> void:
+	_animate_markers()
+	values.queue_redraw()
 
 # the Create a Team value that persists between visits (the exe keeps it in the session record)
 static var static_max := 6
@@ -71,57 +78,49 @@ static var static_max := 6
 static var survival := false
 
 # ---- pages
+static func _h(id: int, fallback := "") -> String:   # a row hint of the exe's text table (category 16)
+	return GameText.get_text(GameText.CAT_MENU, id, fallback)
+
 func _rows(p: Page) -> Array:
 	match p:
-		Page.ONLINE:   # exe page 2; the Xbox LIVE Party row is not built
+		Page.ONLINE:   # exe page 2; the Xbox LIVE Party row is not built (Q1, DECISIONS 2026-11-08)
 			return [
-				{"text": "Co-op Mode", "hint": "Join forces online and fight your way through the halls of Castlevania.", "id": "coop"},
-				{"text": "Survival Mode", "hint": "Fight online to be the last person standing.", "id": "survival"},   # session +4 = 0 (SURVIVAL.md "Lobby differences")
+				{"text": "Co-op Mode", "hint": _h(72), "id": "coop", "slot": 0},
+				{"text": "Survival Mode", "hint": _h(71), "id": "survival", "slot": 1},   # session +4 = 0 (SURVIVAL.md "Lobby differences")
 			]
 		Page.MATCH:    # exe page 3 + our Join by IP
 			return [
-				{"text": "Quick Match", "hint": "Join a Quick Match team.", "id": "quick"},        # server (NET_SERVER.md), teams of this mode only
-				{"text": "Custom Match", "hint": "Join a Custom Match team.", "id": "custom"},
-				{"text": "Create a Team", "hint": "Create a team.", "id": "create"},
+				{"text": "Quick Match", "hint": _h(63), "id": "quick", "slot": 0},        # server (NET_SERVER.md), teams of this mode only
+				{"text": "Custom Match", "hint": _h(62), "id": "custom", "slot": 1},
+				{"text": "Create a Team", "hint": _h(58), "id": "create", "slot": 2},
 				# {"text": "Join by Code", "hint": "Join a team with its invite code.", "id": "code"},   # ours (internet play) # hidden from the list (V 2026-11-28); page and handlers kept
 				# {"text": "Join by IP", "hint": "Join a team by its IP address.", "id": "join"},
-				{"text": "Nickname", "hint": "Choose the name other players see.", "id": "nick", "kind": "text"},   # ours: one place for every way in (V 2026-11-17); the name shows on the left page
+				{"text": "Nickname", "hint": "Choose the name other players see.", "id": "nick", "kind": "text", "slot": 3, "no_check": true},   # ours: one place for every way in (V 2026-11-17); the name shows on the left page
 			]
-		Page.CREATE:   # exe page 7: Player Max, [Private Slots, Country: hidden], Difficulty, Chapter, [+ our Port], Create Team
+		Page.CREATE:   # exe page 7: Player Max, [Private Slots (Q3)], [Country (Q4)], Difficulty, Chapter, Create Team; ours: Team Type in the Private Slots slot, Port in the Country slot
 			var rows := [
-				{"text": "Player Max", "hint": "Set a maximum number of players for the team.", "id": "max", "kind": "arrow"},
-				# {"text": "Private Slots", "hint": "Set the number of private slots.", "id": "private"},   # hidden (V 2026-11-07), maybe task 26
-				# {"text": "Country", "hint": "Set which countries you want to play with.", "id": "country"},   # hidden (V 2026-11-07)
-				{"text": "Difficulty", "hint": "Select a difficulty.", "id": "diff", "kind": "arrow"},
+				{"text": "Player Max", "hint": _h(580), "id": "max", "kind": "arrow", "slot": 0, "no_check": true, "confirm_se": -1},
+				# {"text": "Private Slots", "hint": "Set the number of private slots.", "id": "private"},   # stub (Q3): hidden (V 2026-11-07), no slot split in our server
+				# {"text": "Country", "hint": "Set which countries you want to play with.", "id": "country"},   # stub (Q4): hidden (V 2026-11-07), no country in our server
+				{"text": "Team Type", "hint": "Public teams are listed for Quick and Custom Match; invite-only teams need the code.", "id": "vis", "kind": "arrow", "slot": 1, "arrow_w": 184, "no_check": true, "confirm_se": -1},
+				{"text": "Port", "hint": "Set the UDP port of the team.", "id": "port", "kind": "text", "slot": 2, "no_check": true},
+				{"text": "Difficulty", "hint": _h(577), "id": "diff", "kind": "arrow", "slot": 3, "no_check": true, "confirm_se": -1},
 			]
 			if not survival:   # the Chapter row is skipped in Survival (SURVIVAL.md "Lobby differences": the arena is chapter 1's map)
-				rows.append({"text": "Chapter", "hint": "Select a chapter to play.", "id": "chapter", "kind": "arrow"})
-			rows.insert(1,{"text": "Team Type", "hint": "Public teams are listed for Quick and Custom Match; invite-only teams need the code.", "id": "vis", "kind": "arrow"})
-			rows.append_array([
-				{"text": "Port", "hint": "Set the UDP port of the team.", "id": "port", "kind": "text"},
-				{"text": "Create Team", "hint": "Make a team with these settings.", "id": "create", "gap": 14.0},
-			])
+				rows.append({"text": "Chapter", "hint": _h(519), "id": "chapter", "kind": "arrow", "slot": 4, "no_check": true, "confirm_se": -1})
+			rows.append({"text": "Create Team", "hint": _h(638), "id": "create", "slot": 5})
 			return rows
 		Page.CODE:     # Join by Code (ours)
 			return [
 				{"text": "Invite Code", "hint": "Enter the 6-character code of the team.", "id": "code", "kind": "text"},
 				{"text": "Join", "hint": "Join the team with this code.", "id": "joincode", "gap": 100.0},
 			]
-		Page.CUSTOM:   # screen 03: Difficulty Any / Normal / Hard, Chapter Any / unlocked, Begin Search (Country hidden)
-			var crows := [{"text": "Difficulty", "hint": "Select a difficulty.", "id": "diff", "kind": "arrow"}]
+		Page.CUSTOM:   # exe page 6: Difficulty Any / Normal / Hard, Chapter Any / unlocked, Begin Search (Country: stub Q4, hidden)
+			var crows := [{"text": "Difficulty", "hint": _h(577), "id": "diff", "kind": "arrow", "slot": 1, "no_check": true, "confirm_se": -1}]
 			if not survival:   # Survival: no Chapter filter (the arena is chapter 1's map)
-				crows.append({"text": "Chapter", "hint": "Select a chapter to play.", "id": "chapter", "kind": "arrow"})
-			crows.append({"text": "Begin Search", "hint": "Search with the criteria you specified.", "id": "search", "gap": 100.0})   # 16/579
+				crows.append({"text": "Chapter", "hint": _h(519), "id": "chapter", "kind": "arrow", "slot": 2, "no_check": true, "confirm_se": -1})
+			crows.append({"text": "Begin Search", "hint": _h(579), "id": "search", "slot": 3})   # 16/579
 			return crows
-		Page.RESULTS:  # the teams the server found (layout ours)
-			var rrows: Array = []
-			for i in results.size():
-				var r: Dictionary = results[i]
-				var nm := str(r.get("name", "?")).substr(0, 11)
-				rrows.append({"text": "%s %d/%d" % [nm, int(r.get("players", 1)), int(r.get("max", 6))],
-					"hint": ("%s, %s." % [GameText.difficulty(bool(r.get("hard", false))), _age_text(int(r.get("age_s", 0)))]) if survival else
-						("Chapter %d, %s, %s." % [int(r.get("chapter", 1)), GameText.difficulty(bool(r.get("hard", false))), _age_text(int(r.get("age_s", 0)))]), "id": "r%d" % i})
-			return rrows
 		_:             # Join by IP (ours)
 			return [
 				{"text": "Address", "hint": "Enter the host's IP address.", "id": "addr", "kind": "text"},
@@ -129,50 +128,126 @@ func _rows(p: Page) -> Array:
 				{"text": "Join", "hint": "Join the team at this address.", "id": "join", "gap": 176.0},   # below the separator line of the page art
 			]
 
+const LAYOUT_KEY := {Page.ONLINE: "online", Page.MATCH: "match", Page.CREATE: "create", Page.CUSTOM: "custom"}
+
+func layout_key() -> String:   # the OnlineLayout page of the current page ("" = a page of ours: Join by IP / Code, result list)
+	return str(LAYOUT_KEY.get(page, ""))
+
+# the cursor row the exe's page ctor picks from the page we came from (session +0, +0xe5)
+func start_row(p: Page, count: int) -> int:
+	match p:
+		Page.ONLINE: return 1 if survival else 0
+		Page.MATCH:
+			match OnlineState.session_last:
+				6: return 1
+				7: return 2
+				8: return 0 if OnlineState.quick_flag else 1
+		Page.CREATE:
+			return count - 1 if OnlineState.session_last == 11 or OnlineState.session_last == 12 else 0
+		Page.CUSTOM:
+			return count - 1 if OnlineState.session_last == 8 or OnlineState.session_last == 9 or OnlineState.session_last == 13 else 0
+	return 0
+
 func _enter(p: Page) -> void:
 	page = p
 	if p == Page.ONLINE:
 		MenuMusic.select_group(1)   # BGM_003 (Online Play, page 2)
 	edit_row = -1
-	if p == Page.ONLINE and survival and not _last.has(p):
-		_last[p] = 1   # the cursor starts on Survival Mode when session +4 is 0
 	_set_art(p)
-	var arrow := p == Page.CREATE or p == Page.JOIN or p == Page.CODE or p == Page.CUSTOM
-	list.row_h = ARROW_ROW_H if arrow else 47.0
-	list.text_dy = -22.0 if arrow else 0.0
-	list.visible_rows = 6 if p == Page.CREATE or p == Page.MATCH else 5
-	list.position = Vector2(798, 151) if arrow else Vector2(798, 226 if p == Page.MATCH else 273)   # Match Setup: six rows (+ Nickname) between the two ornaments
-	list.size = Vector2(420, 520)
-	set_buttons([["A", "OK"], ["B", "Back"]], "row_left" if arrow else "row_right")
-	set_rows(_rows(p))
-	if _last.has(p) and int(_last[p]) < list.rows.size() and list.is_enabled(int(_last[p])):
-		list.index = int(_last[p])
+	for id in markers:
+		for m in markers[id]:
+			m.queue_free()
+	markers.clear()
+	var key := layout_key()
+	var arrow := p == Page.JOIN or p == Page.CODE
+	var rows := _rows(p)
+	if team_select != null:
+		team_select.queue_free()
+		team_select = null
+	list.visible = true
+	list.set_active(true)
+	for c in static_cards:
+		c.visible = true
+	if p == Page.RESULTS:
+		_enter_results()
+	elif key != "":
+		OnlineLayout.place_list(list, key, rows)
+		set_buttons(OnlineLayout.legend(key), "row_left")
+		markers = OnlineLayout.make_markers(root, key, rows)
+		list.index = start_row(p, rows.size())
 		list._place_pen()
 		_on_moved(list.index)
+		OnlineState.session_last = int(EXE_PAGE[p])
+	else:
+		list.draw_enabled = true
+		list.row_h = ARROW_ROW_H if arrow else 47.0
+		list.text_dy = -22.0 if arrow else 0.0
+		list.pen_x = 28.0
+		list.visible_rows = 5
+		list.position = Vector2(798, 151) if arrow else Vector2(798, 273)
+		list.size = Vector2(420, 520)
+		set_buttons([["A", "OK"], ["B", "Back"]], "row_left" if arrow else "row_right")
+		set_rows(rows)
+		if _last.has(p) and int(_last[p]) < list.rows.size() and list.is_enabled(int(_last[p])):
+			list.index = int(_last[p])
+			list._place_pen()
+			_on_moved(list.index)
 	_fix_chapter()
+	_animate_markers()
 	left.queue_redraw()
 	values.queue_redraw()
 
-func _set_art(p: Page) -> void:   # page art per page (MENU_REFERENCE "Page art"): [file, position or -1 = the page origin]
+func _cur_id() -> String:
+	return str(list.current().get("id", ""))
+
+# Select a Team (page 0x9): the exe page replaces our result list; the cards of the teams the server found, the table widgets, Yes / No (TeamSelect)
+func _enter_results() -> void:
+	list.draw_enabled = false
+	list.set_rows([])
+	list.set_active(false)
+	list.visible = false
+	set_buttons(OnlineLayout.legend("match"), "row_left")
+	for c in static_cards:
+		c.visible = false   # the six cards are the result cards here
+	team_select = TeamSelect.new()
+	team_select.join_picked.connect(_on_team_picked)
+	team_select.back_requested.connect(_enter.bind(Page.CUSTOM))   # B: Custom Match backward (0x8240dbd8)
+	root.add_child(team_select)
+	team_select.setup(results, survival, mode_text())
+	hint_label.text = team_select.hint_text()
+	OnlineState.session_last = int(EXE_PAGE[Page.RESULTS])
+
+func _on_team_picked(i: int) -> void:   # Yes: the join page 0xa (the owner connects)
+	if i < results.size():
+		join_online_requested.emit(str(results[i].get("id", "")), bool(results[i].get("rtc", false)))
+
+func _animate_markers() -> void:
+	OnlineLayout.animate_markers(markers, _cur_id())
+
+# page pictures at the exe's positions, own size x 2/3 (online-play.md "Pictures and glyphs"); [file, 1080p top-left, flipped vertically]
+func _set_art(p: Page) -> void:
 	for a in art:
 		a.queue_free()
 	art.clear()
 	var files: Array
 	match p:
-		Page.ONLINE:   # small ornaments: matching1 right at (1168, 208), matching2 left at (464, 368) and right at (1168, 726) (1080p x 2/3)
-			files = [["matching1", Vector2(779, 139)], ["matching2", Vector2(309, 245)], ["matching2", Vector2(779, 484)]]
-		Page.MATCH: files = [["matching_l0", PAGE_L], ["mode1_r0", PAGE_R]]
-		Page.CREATE: files = [["matching_l0", PAGE_L], ["create0_r0", PAGE_R]]
-		Page.RESULTS: files = [["matching_l0", PAGE_L], ["mode1_r0", PAGE_R]]
-		_: files = [["matching_l0", PAGE_L], ["create0_r0", PAGE_R]]   # (custom1_r0 is the exe team list; its ornament would cover our Address row)
+		Page.ONLINE:   # matching2 at (464, 368) and again flipped vertically at (464, 624) (src rect (0, h)-(w, 0), 0x823da2d0), matching2 (1168, 726), matching1 (1168, 208)
+			files = [["matching1", Vector2(1168, 208)], ["matching2", Vector2(464, 368)], ["matching2", Vector2(464, 624), true], ["matching2", Vector2(1168, 726)]]
+		Page.MATCH: files = [["matching_l0", Vector2(464, 144)], ["mode1_r0", Vector2(1168, 144)]]
+		Page.RESULTS: files = [["matching_l0", Vector2(464, 144)], ["custom1_r0", Vector2(1168, 144)]]
+		Page.CREATE: files = [["matching_l0", Vector2(464, 144)], ["create0_r0", Vector2(1168, 290)]]
+		Page.CUSTOM: files = [["matching_l0", Vector2(464, 144)], ["create0_r0", Vector2(1168, 174)]]
+		_: files = [["matching_l0", Vector2(464, 144)], ["create0_r0", Vector2(1168, 144)]]   # (custom1_r0 is the exe team list; its ornament would cover our Address row)
 	for f in files:
 		var path: String = ART_DIR + f[0] + ".png"
 		if not ResourceLoader.exists(path):
 			continue
 		var t := TextureRect.new()
 		t.texture = load(path)
-		t.position = f[1]
-		t.scale = Vector2(PAGE_SCALE, PAGE_SCALE)
+		t.flip_v = f.size() > 2
+		t.position = Vector2(f[1]) * OnlineLayout.K
+		t.scale = Vector2(OnlineLayout.K, OnlineLayout.K)
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(t)
 		root.move_child(t, list.get_index())
 		art.append(t)
@@ -201,8 +276,8 @@ static func _age_text(sec: int) -> String:
 
 func _filter_value(id: String) -> String:
 	if id == "diff":
-		return "Any" if f_hard < 0 else GameText.difficulty(f_hard == 1)
-	return "Any" if f_chapter == 0 else str(f_chapter)
+		return "Any" if OnlineState.f_hard < 0 else GameText.difficulty(OnlineState.f_hard == 1)
+	return "Any" if OnlineState.f_chapter == 0 else str(OnlineState.f_chapter)
 
 func _value(id: String) -> String:
 	match id:
@@ -222,41 +297,43 @@ func change(d: int) -> void:   # left / right on an arrow row (wraps)
 	if page == Page.CUSTOM:
 		_change_filter(d)
 		return
-	match str(list.current().get("id", "")):
+	var id := _cur_id()
+	match id:
 		"vis":
 			OnlineConfig.public_lobby = not OnlineConfig.public_lobby
 		"max":
 			static_max = 2 + posmod(static_max - 2 + d, 5)
 		"diff":
-			if not SaveData.current().hard_unlocked():
-				MenuList.sfx(MenuList.SE_NG)
-				return
-			SaveData.sel_hard = not hard()
-			_fix_chapter()
+			if SaveData.current().hard_unlocked():   # count 2; while Hard is locked the count is 1 and the value stays Normal (SE 2 all the same, no NG)
+				SaveData.sel_hard = not hard()
+				_fix_chapter()
 		"chapter":
 			var c := chapters()
-			if c.size() < 2:
-				return
-			SaveData.sel_chapter = int(c[posmod(c.find(SaveData.sel_chapter) + d, c.size())])
+			if c.size() >= 2:
+				SaveData.sel_chapter = int(c[posmod(c.find(SaveData.sel_chapter) + d, c.size())])
 		_:
 			return
-	MenuList.sfx(MenuList.SE_MOVE)
-	values.queue_redraw()
+	_value_pressed(id, d)
 
 func _change_filter(d: int) -> void:   # Custom Match: Difficulty Any / Normal / Hard, Chapter Any / the chapters this save has open
-	match str(list.current().get("id", "")):
+	match _cur_id():
 		"diff":
 			var opts := [-1, 0, 1] if SaveData.current().hard_unlocked() else [-1, 0]
-			f_hard = int(opts[posmod(opts.find(f_hard) + d, opts.size())])
-			if f_chapter != 0 and not (f_chapter in LevelRegistry.open_numbers(SaveData.current(), f_hard == 1)):
-				f_chapter = 0
+			OnlineState.f_hard = int(opts[posmod(opts.find(OnlineState.f_hard) + d, opts.size())])
+			if OnlineState.f_chapter != 0 and not (OnlineState.f_chapter in LevelRegistry.open_numbers(SaveData.current(), OnlineState.f_hard == 1)):
+				OnlineState.f_chapter = 0
 		"chapter":
 			var c: Array = [0]
-			c.append_array(LevelRegistry.open_numbers(SaveData.current(), f_hard == 1))
-			f_chapter = int(c[posmod(c.find(f_chapter) + d, c.size())])
+			c.append_array(LevelRegistry.open_numbers(SaveData.current(), OnlineState.f_hard == 1))
+			OnlineState.f_chapter = int(c[posmod(c.find(OnlineState.f_chapter) + d, c.size())])
 		_:
 			return
-	MenuList.sfx(MenuList.SE_MOVE)
+	_value_pressed(_cur_id(), d)
+
+# SE kind 2 on every left / right press of a value row (also when the value cannot change), the pressed marker pulses 0.5 s
+func _value_pressed(id: String, d: int) -> void:
+	MenuList.sfx(SE_VALUE)
+	OnlineLayout.pulse(markers, id, d)
 	values.queue_redraw()
 
 # ---- input
@@ -264,13 +341,13 @@ func _unhandled_input(e: InputEvent) -> void:
 	if popup != null:
 		return
 	var a := MenuInput.action_of(e)
+	if team_select != null and overlay == null and busy_text == "":
+		if team_select.handle(a, not MenuInput.is_repeat(e)):
+			get_viewport().set_input_as_handled()
+		return
 	if busy_text != "":
-		if a == "menu_cancel":
-			busy_text = ""
-			_search_gen += 1
-			list.set_active(true)
-			left.queue_redraw()
-			join_cancelled.emit()
+		if a == "menu_cancel" and overlay == null:
+			_cancel_work()
 			get_viewport().set_input_as_handled()
 		return
 	if a == "menu_left" or a == "menu_right":
@@ -401,6 +478,8 @@ func _on_confirm(i: int) -> void:
 				return
 			match row.id:
 				"quick":
+					OnlineState.quick_flag = true   # session +0xe5 = 1 (factory 5); the search pages set session +0 = 8
+					OnlineState.session_last = 8
 					OnlineConfig.remember()
 					quick_requested.emit(settings())
 				"custom": _enter(Page.CUSTOM)
@@ -413,7 +492,8 @@ func _on_confirm(i: int) -> void:
 				_edit_start(i)
 			elif row.id == "create":
 				OnlineConfig.remember("", team_port, static_max)
-				host_requested.emit(settings())
+				OnlineState.session_last = 11   # page 0xb (create); a disband returns to Create a Team on the Create Team row
+				_begin_create()
 		Page.JOIN:
 			if row.get("kind", "") == "text":
 				_edit_start(i)
@@ -430,10 +510,6 @@ func _on_confirm(i: int) -> void:
 		Page.CUSTOM:
 			if row.id == "search":
 				_begin_search()
-		Page.RESULTS:
-			var k := int(str(row.id).substr(1))
-			if k < results.size():
-				join_online_requested.emit(str(results[k].get("id", "")), bool(results[k].get("rtc", false)))
 
 func _begin_search() -> void:   # Custom Match: ask the server for the waiting teams that match the filter
 	if rv == null:
@@ -441,19 +517,28 @@ func _begin_search() -> void:   # Custom Match: ask the server for the waiting t
 		add_child(rv)
 	_search_gen += 1
 	var gen := _search_gen
+	OnlineState.quick_flag = false   # Custom Match's ctor clears session +0xe5
+	OnlineState.session_last = 8
 	set_busy("Searching for a team...")
-	var r := await rv.list_lobbies(0 if survival else f_chapter, f_hard, 20, "survival" if survival else "coop")
+	var r := await rv.list_lobbies(0 if survival else OnlineState.f_chapter, OnlineState.f_hard, 20, "survival" if survival else "coop")
 	if gen != _search_gen or not is_inside_tree():
 		return
-	set_busy("")
 	if not rv.ok(r) or not (r.data is Array):
 		show_notice(NetSession.reason_text(NetRendezvous.error_reason(r)))
 		return
 	results = r.data
 	if results.is_empty():
-		show_notice("No teams were found.")   # ours
+		show_notice(GameText.get_text(GameText.CAT_MENU, 70, "Unable to find any teams."))   # 16/70 on the search page (state 5), B back to Match Setup
 		return
-	_enter(Page.RESULTS)
+	set_busy("")
+	_enter(Page.RESULTS)   # the riffle stops (>= 0.56 s) and the list shows
+
+# Create Team (page 0xb): a blank riffle page while the team is registered, the lobby after >= 0.56 s (0x8240fa38); the request goes out at once, the owner builds the session
+func _begin_create() -> void:
+	set_busy("Creating your team...", SearchOverlay.Kind.CREATE)   # 16/59 is never drawn
+	await get_tree().create_timer(SearchOverlay.LEAVE_MIN).timeout
+	if is_inside_tree() and overlay != null:
+		host_requested.emit(settings())
 
 func _try_join() -> void:
 	if join_addr == "":
@@ -462,12 +547,49 @@ func _try_join() -> void:
 	OnlineConfig.remember(join_addr, join_port)
 	join_requested.emit(join_addr, join_port)
 
-func set_busy(text: String) -> void:   # the join is pending
+# The work is pending: a riffle page (`SearchOverlay`) shows over this one. "Connecting ..." / the create text = no popup (pages 0xa / 0xb), anything else = the
+# "Searching for teams..." popup with B to cancel. "" = the work is over: the riffle stops once it is 0.56 s old and the page below shows.
+func set_busy(text: String, kind := -1) -> void:
 	busy_text = text
 	list.set_active(text == "")
 	left.queue_redraw()
+	if text == "":
+		if overlay != null and is_instance_valid(overlay):
+			overlay.stop()
+		return
+	if overlay != null and is_instance_valid(overlay):
+		return
+	overlay = SearchOverlay.new()
+	overlay.kind = kind if kind >= 0 else (SearchOverlay.Kind.JOIN if text.begins_with("Connecting") else SearchOverlay.Kind.SEARCH)
+	overlay.cancelled.connect(_cancel_work)
+	overlay.closed.connect(_notice_closed)
+	overlay.finished.connect(func() -> void: overlay = null)
+	add_child(overlay)
+
+# B on the "Searching for teams..." popup: the work is dropped (SE 8 played by the page), Match Setup after the riffle stops (state 5 -> 7 -> page 3)
+func _cancel_work() -> void:
+	busy_text = ""
+	_search_gen += 1
+	list.set_active(true)
+	left.queue_redraw()
+	join_cancelled.emit()
+	if overlay != null and is_instance_valid(overlay):
+		overlay.stop()
+	if page == Page.CUSTOM or page == Page.MATCH:
+		_enter(Page.MATCH)
+
+func _notice_closed() -> void:   # B on a notice of the search page: back to Match Setup
+	if overlay != null and is_instance_valid(overlay):
+		overlay.stop()
+	if page != Page.ONLINE:
+		_enter(Page.MATCH)
 
 func show_notice(text: String) -> void:   # parchment OK popup (the lobby popups of the exe; err_card0 look: MenuPopup)
+	if overlay != null and is_instance_valid(overlay):   # the search / create page shows it in place of its popup (types 3)
+		busy_text = ""
+		list.set_active(true)
+		overlay.show_notice(text)
+		return
 	set_busy("")
 	popup = MenuPopup.ask(root, text, list, true, LobbyPopup.TYPE_BACK)   # every lobby notice of the exe is type 3 (B Back): 16/70, reasons, 16/97, 16/288
 	popup.answered.connect(func(_yes: bool) -> void: popup = null)
@@ -479,31 +601,46 @@ func _on_back() -> void:
 	match page:
 		Page.ONLINE: to_main_menu.emit()
 		Page.MATCH: _enter(Page.ONLINE)
-		Page.RESULTS: _enter(Page.CUSTOM)
 		_: _enter(Page.MATCH)
 
 # ---- drawing
+func mode_text() -> String:   # the mode line (16/138 / 16/133 from session +4)
+	return GameText.get_text(GameText.CAT_MENU, 138 if survival else 133, "Survival Mode" if survival else "Co-op Mode")
+
 func _draw_left() -> void:
 	var f: Font = font if font else ThemeDB.fallback_font
-	left.draw_string(f, Vector2(LEFT_X - 200, 175), T_TITLE, HORIZONTAL_ALIGNMENT_CENTER, 400, 46, INK)
-	left.draw_string(f, Vector2(LEFT_X - 200, 226), "Survival Mode" if survival else "Co-op Mode", HORIZONTAL_ALIGNMENT_CENTER, 400, 34, INK)   # 16/138 / 16/133 from session +4
-	var sub := ""
-	match page:
-		Page.ONLINE: sub = "Select a game mode."
-		Page.MATCH: sub = "Match Setup"
-		Page.CREATE: sub = "Create a Team"
-		Page.CODE: sub = "Join by Code"
-		Page.CUSTOM, Page.RESULTS: sub = "Custom Match"
-		_: sub = "Join by IP"
-	left.draw_string(f, Vector2(LEFT_X - 200, 412), sub, HORIZONTAL_ALIGNMENT_CENTER, 400, 30, INK)
+	var key := layout_key()
+	if key != "":
+		OnlineLayout.draw_head(left, key, mode_text())
+	elif page != Page.RESULTS:   # (Select a Team draws its own head, TeamSelect)
+		left.draw_string(f, Vector2(LEFT_X - 200, 175), T_TITLE, HORIZONTAL_ALIGNMENT_CENTER, 400, 46, INK)
+		left.draw_string(f, Vector2(LEFT_X - 200, 226), mode_text(), HORIZONTAL_ALIGNMENT_CENTER, 400, 34, INK)
+		var sub := "Join by Code" if page == Page.CODE else "Join by IP"
+		left.draw_string(f, Vector2(LEFT_X - 200, 412), sub, HORIZONTAL_ALIGNMENT_CENTER, 400, 30, INK)
 	if page == Page.MATCH and busy_text == "":   # the player's name (ours, V 2026-11-17), red while it is being typed
 		left.draw_string(f, Vector2(LEFT_X - 200, 545), "Nickname", HORIZONTAL_ALIGNMENT_CENTER, 400, 24, INK)
 		left.draw_string(f, Vector2(LEFT_X - 200, 585), nick_text(), HORIZONTAL_ALIGNMENT_CENTER, 400, 30, RED if nick_editing() else INK)
 	if busy_text != "":
 		left.draw_string(f, Vector2(LEFT_X - 200, 470), busy_text, HORIZONTAL_ALIGNMENT_CENTER, 400, 26, RED)
 
-func _draw_values() -> void:   # the value line under each label of the arrow / text rows, between two triangle arrows
-	if page != Page.CREATE and page != Page.JOIN and page != Page.CODE and page != Page.CUSTOM:
+func _table_values() -> Array:   # the value text of each row on a table page ("" = none)
+	var vals := []
+	for i in list.rows.size():
+		var r: Dictionary = list.rows[i]
+		var v := ""
+		var kind := str(r.get("kind", ""))
+		if kind != "":
+			v = edit_buf + "_" if edit_row == i else _value(str(r.id))
+			if v == "" and kind == "text":
+				v = "-"
+		vals.append(v)
+	return vals
+
+func _draw_values() -> void:   # table pages: rows + values; our pages: the value line under each label, between two triangle arrows
+	if layout_key() != "":
+		OnlineLayout.draw_rows(values, layout_key(), list.rows, list.index, _table_values(), list.active)
+		return
+	if page != Page.JOIN and page != Page.CODE:
 		return
 	var f: Font = font if font else ThemeDB.fallback_font
 	for k in list.visible_rows:
@@ -522,6 +659,3 @@ func _draw_values() -> void:   # the value line under each label of the arrow / 
 		if kind == "text" and txt == "" and edit_row != i:
 			txt = "-"
 		values.draw_string(f, Vector2(VALUE_X - 160, y), txt, HORIZONTAL_ALIGNMENT_CENTER, 320, 30, col)
-		if kind == "arrow":
-			values.draw_colored_polygon(PackedVector2Array([Vector2(VALUE_X - 70, y - 11), Vector2(VALUE_X - 56, y - 19), Vector2(VALUE_X - 56, y - 3)]), col)
-			values.draw_colored_polygon(PackedVector2Array([Vector2(VALUE_X + 70, y - 11), Vector2(VALUE_X + 56, y - 19), Vector2(VALUE_X + 56, y - 3)]), col)

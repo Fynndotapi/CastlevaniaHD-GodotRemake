@@ -492,11 +492,23 @@ func _process(dt: float) -> void:
 		if ui:
 			for c in ui.get_children():
 				c.queue_free()
-		results = ResultsScreen.create(self)
-		add_child(results)
-		results.next.connect(func(): restart.emit())
-		results.ending.connect(func(): ending.emit(results.first_clear))
-		finished.emit(result)
+		_open_stage_end_page()
+
+# Page 0x25 (docs/menus/online-results-extras.md): the stage end is a riffle page (RifflePage, next page 0x26 Results) that asks for the next page once the riffle base allows
+# (page time >= 0.75 s, SE kind 6 per leaf). The exe also writes the leaderboards / films here and, online, waits until every member has reported (Q9 / Q10 of the doc: not built;
+# DECISIONS cuts leaderboards and films, our members proceed on their own).
+func _open_stage_end_page() -> void:
+	finished.emit(result)   # the result is set: records, the pause closes (as before the page existed)
+	var page := RifflePage.new()
+	page.done.connect(_open_results.bind(page))
+	add_child(page)
+
+func _open_results(page: RifflePage) -> void:
+	results = ResultsScreen.create(self)
+	add_child(results)
+	results.next.connect(func(): restart.emit())
+	results.ending.connect(func(): ending.emit(results.first_clear))
+	page.queue_free()
 
 # Result jingle (stage task 0x82479998 states 13 / 14, music manager 0x82599xxx): the stage music is cut at once (stop message 0xd); Success starts BGM_005
 # (BGM_006 when the stage record word 5 == 1), Failed -1 / -2 starts BGM_008 + v, v = stage record word 4 (1..4, else 0; INFERRED source). Survival results: no music change.
