@@ -19,10 +19,10 @@ var kids: Array = []   # shots the test stepped by hand
 
 func _run(e: EnemyGergoth, ticks: int) -> void:
 	e.set_physics_process(false)
-	e.jp.set_process(false)
+	e.jp.set_physics_process(false)
 	for i in ticks:
 		e._physics_process(1.0 / 60.0)
-		e.jp._process(1.0 / 60.0)
+		e.jp._physics_process(1.0 / 60.0)
 		for k in kids:
 			if is_instance_valid(k) and not k.is_queued_for_deletion():
 				k.set_physics_process(false)

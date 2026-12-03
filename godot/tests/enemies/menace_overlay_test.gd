@@ -16,13 +16,13 @@ func _make(target: Node2D) -> EnemyMenace:
 	e.facing = -1
 	e.rng.seed = 11
 	e.set_physics_process(false)
-	e.jp.set_process(false)
+	e.jp.set_physics_process(false)
 	return e
 
 func _run(e: EnemyMenace, n: int) -> void:
 	for i in n:
 		e._physics_process(DT)
-		e.jp._process(DT)
+		e.jp._physics_process(DT)
 
 func _init() -> void:
 	SePlayer.enabled = false

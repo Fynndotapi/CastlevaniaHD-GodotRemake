@@ -37,7 +37,7 @@ func _track() -> void:
 func _step() -> void:
 	so._physics_process(DT)
 	g._physics_process(DT)
-	g.jp._process(DT)   # the skeleton animation ticks in _process
+	g.jp._physics_process(DT)   # the skeleton animation ticks in _physics_process
 	_track()
 	if trace and Engine.get_physics_frames() % 1 == 0:
 		print("st=%d sub=%d pos=%s vel=%s air=%s anim=%d" % [g.state, g.sub, g.position, g.vel, g._was_air, g.jp.anim])
@@ -70,7 +70,7 @@ func _init() -> void:
 		th.finish()
 		return
 	g.set_physics_process(false)
-	g.jp.set_process(false)
+	g.jp.set_physics_process(false)
 	p.position = Vector2(400, 400)   # far away: he sleeps until hit
 	var pd := PlayerDamage.new()
 	p.add_child(pd)

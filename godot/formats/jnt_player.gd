@@ -20,6 +20,9 @@ var loop := true           # caller flag (bit1 of the play request), not in the 
 var finished := false
 var timer := 0.0
 var _acc := 0.0
+
+func _init() -> void:
+	process_physics_priority = 1000
 # per joint state: current/previous local angle (s16) and length (s8), solved world pos/angle
 var cur_a: PackedInt32Array
 var prev_a: PackedInt32Array
@@ -126,8 +129,10 @@ func _set_pose(p: int) -> void:
 		cur_l[i] = int(pj[i].len); prev_l[i] = cur_l[i]
 	_solve()
 
-func _process(delta: float) -> void:
-	_acc += delta
+# Advances on the physics step with the clamped dt (like StepSprite / PlayerBodyAnim), after every logic node (priority 1000), so a boss's
+# logic reads the pose the last step left; docs/ARCHITECTURE.md "Timing".
+func _physics_process(delta: float) -> void:
+	_acc += minf(delta, Player.DT_MAX)
 	while _acc >= TICK:
 		_acc -= TICK
 		tick()

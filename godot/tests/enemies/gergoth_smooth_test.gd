@@ -23,7 +23,7 @@ func _init() -> void:
 	so.set_physics_process(false)
 	g = so.boss as EnemyGergoth
 	g.set_physics_process(false)
-	g.jp.set_process(false)
+	g.jp.set_physics_process(false)
 	p.position = Vector2(3200, 350)
 	p.fx = p.position.x
 	p.fy = p.position.y
@@ -75,4 +75,4 @@ func _init() -> void:
 
 func _step() -> void:
 	g._physics_process(DT)
-	g.jp._process(DT)
+	g.jp._physics_process(DT)

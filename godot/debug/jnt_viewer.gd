@@ -48,7 +48,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 
 func _shot(id: String, anim: int, ticks: int) -> void:
 	set_process(false)
-	player.set_process(false)
+	player.set_physics_process(false)
 	_load(ids.find(id))
 	an = anim
 	_play()

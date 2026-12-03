@@ -145,10 +145,10 @@ func _aim_cases(target: Node2D) -> void:
 	root.add_child(m)
 	m.setup("res://assets/enemies/last", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/last/enemy.json")), target)
 	m.set_physics_process(false)
-	m.jp.set_process(false)
+	m.jp.set_physics_process(false)
 	for i in 3:
 		m._physics_process(DT)
-		m.jp._process(DT)
+		m.jp._physics_process(DT)
 	m.weak_broken = [false, false, false]
 	var knee := EnemyAimPoint.of(m)
 	m.weak_broken = [false, false, true]

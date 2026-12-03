@@ -18,10 +18,10 @@ func _make(target: Node2D, x := 2400.0) -> EnemyMenace:
 
 func _run(e: EnemyMenace, ticks: int) -> void:
 	e.set_physics_process(false)
-	e.jp.set_process(false)
+	e.jp.set_physics_process(false)
 	for i in ticks:
 		e._physics_process(1.0 / 60.0)
-		e.jp._process(1.0 / 60.0)
+		e.jp._physics_process(1.0 / 60.0)
 
 func _until(e: EnemyMenace, cond: Callable, n: int) -> bool:
 	for i in n:

@@ -32,7 +32,7 @@ func _physics_process(_d: float) -> bool:
 	if ticks < 150:
 		return false
 	if ticks == 150:
-		g.set_physics_process(false); g.set_process(false); g.jp.set_process(false)
+		g.set_physics_process(false); g.set_process(false); g.jp.set_physics_process(false)
 	var k := ticks - 150
 	if k % 4 == 0:   # set the pose, wait for the frame, grab it next step
 		var a: int = ANIMS[idx]

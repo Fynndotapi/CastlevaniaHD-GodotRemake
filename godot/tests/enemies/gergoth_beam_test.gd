@@ -17,7 +17,7 @@ func _init() -> void:
 	so.set_physics_process(false)
 	var g := so.boss as EnemyGergoth
 	g.set_physics_process(false)
-	g.jp.set_process(false)
+	g.jp.set_physics_process(false)
 	var pd := PlayerDamage.new()
 	p.add_child(pd)
 	pd.setup(p, so)
@@ -29,19 +29,19 @@ func _init() -> void:
 	g.receive_hit(1.0)   # wake
 	var t := 0.0
 	while t < 20.0 and g.state != EnemyGergoth.S_IDLE:
-		so._physics_process(DT); g._physics_process(DT); g.jp._process(DT); t += DT
+		so._physics_process(DT); g._physics_process(DT); g.jp._physics_process(DT); t += DT
 	th.check("awake and idle", g.state == EnemyGergoth.S_IDLE, "state=%d" % g.state)
 	g.facing = -1
 	g._enter(EnemyGergoth.S_LASER)
 	t = 0.0
 	while t < 8.0 and g.beams_n == 0:
-		so._physics_process(DT); g._physics_process(DT); g.jp._process(DT); t += DT
+		so._physics_process(DT); g._physics_process(DT); g.jp._physics_process(DT); t += DT
 	th.check("beam fired after the 2.5 s charge", g.beams_n == 1 and t >= 2.5 and t < 6.0, "t=%.2f beams=%d state=%d" % [t, g.beams_n, g.state])
 	var beams: Array = so.bones.filter(func(b): return is_instance_valid(b) and b is EnemyGergothBeam)
 	th.check("one live beam in stage.bones, made at the charge start (0x824e1558), harmless while it grows", beams.size() == 1 and not beams[0].harmful and not beams[0].dead, str(beams.size()))
 	var t1 := 0.0
 	while t1 < 0.6:   # state 3 grow 0.5 s: +0x1c4 is set only at the end of the grow (0x824e18c8)
-		so._physics_process(DT); g._physics_process(DT); g.jp._process(DT); t1 += DT
+		so._physics_process(DT); g._physics_process(DT); g.jp._physics_process(DT); t1 += DT
 		for bb in beams: bb._physics_process(DT)
 	beams = so.bones.filter(func(b): return is_instance_valid(b) and b is EnemyGergothBeam)
 	th.check("0.6 s after the shot the beam hurts (state 4)", beams.size() == 1 and beams[0].harmful and beams[0].state == EnemyGergothBeam.S_HOLD, str(beams.size()))

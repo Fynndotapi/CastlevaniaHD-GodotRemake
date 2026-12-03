@@ -11,14 +11,14 @@ func _init() -> void:
 		root.add_child(e)
 		e.setup("res://assets/enemies/boss_fafni_00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/boss_fafni_00/enemy.json")), target)
 		e.set_physics_process(false)
-		e.jp.set_process(false)
+		e.jp.set_physics_process(false)
 		e._physics_process(1.0 / 60.0)
 		e.facing = f
 		e._place_sprite()
 		e._enter(EnemyGergoth.S_TURN)
 		for i in 150:
 			e._physics_process(1.0 / 60.0)
-			e.jp._process(1.0 / 60.0)
+			e.jp._physics_process(1.0 / 60.0)
 		var sp: Sprite2D = e.jp.sprites[5]
 		print("sprite5 flip_h ", sp.flip_h, " pos ", sp.position, " vis ", sp.visible, " jpvis ", e.jp.visible)
 		print("start facing ", f, " -> ", e.facing, " state ", e.state, " flip ", e.jp.flip)

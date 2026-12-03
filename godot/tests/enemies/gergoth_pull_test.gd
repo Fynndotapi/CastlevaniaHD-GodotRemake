@@ -22,11 +22,11 @@ func _init() -> void:
 	so.set_physics_process(false)
 	var g := so.boss as EnemyGergoth
 	g.set_physics_process(false)
-	g.jp.set_process(false)
+	g.jp.set_physics_process(false)
 	g.receive_hit(1.0)   # wake
 	var t := 0.0
 	while t < 20.0 and g.state != EnemyGergoth.S_IDLE:
-		so._physics_process(DT); g._physics_process(DT); g.jp._process(DT); t += DT
+		so._physics_process(DT); g._physics_process(DT); g.jp._physics_process(DT); t += DT
 	g.facing = -1
 	p.position = Vector2(g.position.x - 180.0, g.position.y)
 	p.fx = p.position.x
@@ -38,7 +38,7 @@ func _init() -> void:
 	var seen_pull := false
 	t = 0.0
 	while t < 8.0 and g.state == EnemyGergoth.S_VACUUM:
-		so._physics_process(DT); g._physics_process(DT); g.jp._process(DT); p._physics_process(DT)
+		so._physics_process(DT); g._physics_process(DT); g.jp._physics_process(DT); p._physics_process(DT)
 		if g.last_pull.x != 0.0:
 			seen_pull = true
 		t += DT
