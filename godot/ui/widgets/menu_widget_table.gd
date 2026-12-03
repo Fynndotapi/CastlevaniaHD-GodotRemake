@@ -15,6 +15,7 @@ static var _cache := {}
 static var _fonts := {}
 var name := ""
 var widgets: Array = []
+var track_unit := -1.0   # the page's own tracking unit (px per 1000 at 1080p) when its code uses one unit for every style (Controller Settings: 36)
 
 static func load_page(page: String) -> MenuWidgetTable:
 	if not _cache.has(page):
@@ -25,6 +26,7 @@ static func load_page(page: String) -> MenuWidgetTable:
 			var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(p))
 			if d is Dictionary:
 				t.widgets = d.widgets
+				t.track_unit = float(d.track_unit) if d.has("track_unit") else -1.0
 		_cache[page] = t
 	return _cache[page]
 
@@ -60,7 +62,7 @@ func scale_of(i: int) -> Vector2:   # glyph scale on the native px size, 720p
 
 func tracking(i: int) -> float:   # px at 720p
 	var w := at(i)
-	return float(w.tracking) * 0.001 * float(TRACK_UNIT[clampi(int(w.style), 0, 1)]) * K
+	return float(w.tracking) * 0.001 * (track_unit if track_unit > 0.0 else float(TRACK_UNIT[clampi(int(w.style), 0, 1)])) * K
 
 func px(i: int) -> int:
 	return int(NATIVE_PX[clampi(int(at(i).style), 0, 1)])

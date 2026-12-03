@@ -64,10 +64,11 @@ static func set_vibration(s: SaveData, on: bool) -> void:
 	if on:
 		test_rumble()
 
-# switching Vibration on plays a test rumble (0x82444f20; its strength / length args are unread: 0.5 / 0.3 s INFERRED)
+# switching Vibration on queues (1.0, 0.25) for the pad (0x82444f20 -> 0x825c4490, controller-settings.md); which argument is the motor and which the length is INFERRED:
+# left motor 1.0, right motor 0.25, 0.25 s until the queue consumer is read
 static func test_rumble() -> void:
 	for d in Input.get_connected_joypads():
-		Input.start_joy_vibration(d, 0.5, 0.5, 0.3)
+		Input.start_joy_vibration(d, 1.0, 0.25, 0.25)
 
 static func _is_pad_bind(e: InputEvent) -> bool:
 	return e is InputEventJoypadButton or (e is InputEventJoypadMotion and (e.axis == JOY_AXIS_TRIGGER_LEFT or e.axis == JOY_AXIS_TRIGGER_RIGHT))

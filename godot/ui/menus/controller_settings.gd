@@ -7,32 +7,43 @@
 # at once (Controls.assign_pad); leaving saves only when the 9 bytes or vibration changed, never in a stage (S+0xfc7).
 # Right page: controller01.png with the highlight controller01_<button> of the cursor row's button (exe icons 0x3a..0x42 indexed by the map, 0x823e75a8).
 # INFERRED (no Opus layout pass yet): every position and size, the action / Vibration / Defaults hints (only Done's text is from a capture).
+# Layout (MN-controller-settings-1..5, assets/json/menus/controller_settings.json via MenuWidgetTable): title (816, 231), rows at x 544 (actions y 336 + 56 k, Vibration 840, Defaults 928 at x 640,
+# Done 992), arrab 1.5, tracking -100 x 36, red copy at (-1, -1) on the cursor row; Off / On centred at (976, 840) with a left / right marker pair at (848, 809) / (1072, 809) on the Vibration row;
+# the button icon of each action = the equipment slot OPD frame of its mapped button at (944, y - 40); `controller01` at (1264, 448) own size; the cursor starts on Done; hints 12/45 / 181 / 180.
+# STUB (Q17): our Keyboard Settings row has no exe slot; provisional place = below Done at (640, 1028).
 class_name ControllerSettings extends MenuFrame
 signal closed(changed: bool)
+const K := MenuWidgetTable.K
 const INK := Color(0.1, 0.07, 0.05)
 const RED := Color(0.75, 0.05, 0.05)
 const ROW_VIBRATION := 9
 const ROW_DEFAULTS := 10
-const ROW_KEYBOARD := 11   # ours
-const ROW_DONE := 12
+const ROW_DONE := 11
+const ROW_KEYBOARD := 12   # ours (stub, Q17)
 const SE_ASSIGN := 2       # 0x823dc270 kind 2 (SE_SYS_CURSOL)
-const HINT_ACTION := "Press the button you want to use for this action."   # INFERRED
-const HINT_VIBRATION := "Turn controller vibration on or off."             # INFERRED
-const HINT_DEFAULTS := "Restore the default button settings."              # INFERRED
+const KEYBOARD_Y := 1028.0 # 1080p, provisional (Q17)
 const HINT_KEYBOARD := "Change your keyboard settings."                    # ours
-const HINT_DONE := "Accept these settings and exit."                       # menus_controller_01.jpg
 const OVERLAY := {"A": "a", "B": "b", "X": "x", "Y": "y", "LB": "lb", "RB": "rb", "LT": "lt", "RT": "rt", "Back": "bk"}
 const PIC_DIR := "res://assets/ui/menu/"
-const LIST_POS := Vector2(318, 104)   # left page, by eye
-const ROW_H := 40.0
-const VALUE_X := 300.0                # value column inside the list, by eye
-const PIC_POS := Vector2(797, 250)    # controller picture on the right page, 2/3 scale, by eye
+const PIC_AT := Vector2(1264, 448)         # controller picture on the right page, own size
+const ICON_X := 944.0
+const ICON_DY := -40.0
+const ICON_FRAME := [78, 15, 11, 12, 80, 13, 82, 19, 84]   # equipment OPD frame by map value A, B, X, Y, LB, RB, LT, RT, Back (equipment-pages.md, FUN_823e00f8 variant 0, not dimmed)
+const ICON_PAL := Grimoire.ICON_PAL
+const PEN_OFFSET := Vector2(20, 13)
+const W_TITLE := 1
+const W_VALUE := 26
+const MARKER_L := Vector2(848, 809)
+const MARKER_R := Vector2(1072, 809)
 var save: SaveData
 var in_stage := false
 var snapshot := PackedByteArray()     # the 10 bytes (map + vibration) at open: Done compares against them
 var pages := Control.new()
 var pic := TextureRect.new()
 var hilite := TextureRect.new()
+var icons: Array = []                 # 9 TextureRects, one per action row
+var table: MenuWidgetTable
+var markers: Array = []               # Vibration left / right MenuMarker
 var keyboard: MenuFrame = null
 var _trig_down := {}
 
@@ -52,16 +63,12 @@ func _ready() -> void:
 	super()
 	if save == null:
 		save = SaveData.current()
+	table = MenuWidgetTable.load_page("controller_settings")
 	snapshot = save.block.slice(SaveData.O_BUTTONS, SaveData.O_VIBRATION + 1)
-	list.position = LIST_POS
-	list.size = Vector2(440, ROW_H * 13)
-	list.row_h = ROW_H
-	list.visible_rows = 13
-	list.font_size = 34
 	for k in 2:
 		var t := pic if k == 0 else hilite
-		t.scale = Vector2(2.0 / 3.0, 2.0 / 3.0)
-		t.position = PIC_POS
+		t.position = PIC_AT * K
+		t.scale = Vector2(K, K)
 		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(t)
 	if ResourceLoader.exists(PIC_DIR + "controller01.png"):
@@ -71,24 +78,75 @@ func _ready() -> void:
 	pages.draw.connect(_draw_pages)
 	root.add_child(pages)
 	ButtonPrompts.bind_redraw(pages)
-	set_buttons([["A", "OK"], ["B", "Back"]])
-	set_rows(build_rows())
+	_make_icons()
+	markers = [MenuMarker.make(MenuMarker.LEFT, MARKER_L * K, root, true), MenuMarker.make(MenuMarker.RIGHT, MARKER_R * K, root, true)]
+	set_buttons([])   # no legend cells on this page
+	var rows := build_rows()
+	list.draw_enabled = false
+	list.row_h = 56.0 * K
+	list.visible_rows = rows.size()
+	list.size = Vector2(440, 700)
+	list.position = Vector2((table.at(2).x - PEN_OFFSET.x) * K, (row_y(0) - PEN_OFFSET.y) * K - list.row_h * 0.5)
+	list.pen_x = 0.0
+	var prev := row_y(0) - 56.0
+	for i in rows.size():   # gaps so the pen follows the exe's uneven row y
+		var y := row_y(i)
+		rows[i]["gap"] = (y - prev - 56.0) * K if y - prev > 56.5 else 0.0
+		prev = y
+	set_rows(rows)
+	list.index = ROW_DONE   # the exe starts on Done
+	list._place_pen()
 	list.confirmed.connect(_on_confirm)
 	_on_moved(list.index)
 
+# 1080p baseline y of row i (actions 2..10, Vibration 11, Defaults 12, Done 13 of the table; our Keyboard Settings row below Done)
+func row_y(i: int) -> float:
+	return KEYBOARD_Y if i == ROW_KEYBOARD else float(table.at(widget_of(i)).y)
+
+static func widget_of(i: int) -> int:
+	return 2 + i if i <= ROW_DEFAULTS else (13 if i == ROW_DONE else 12)
+
 func build_rows() -> Array:
 	var r := []
+	var action := GameText.get_text(12, 45, "Change your button settings.")
 	for i in Controls.PAD_NAMES.size():
-		r.append({"text": Controls.PAD_NAMES[i], "hint": HINT_ACTION})
-	r.append({"text": "Vibration", "hint": HINT_VIBRATION})
-	r.append({"text": "Defaults", "hint": HINT_DEFAULTS})
+		r.append({"text": Controls.PAD_NAMES[i], "hint": action})
+	r.append({"text": "Vibration", "hint": action})
+	r.append({"text": "Defaults", "hint": GameText.get_text(12, 181, "Restore the default settings.")})
+	r.append({"text": "Done", "hint": GameText.get_text(12, 180, "Accept these settings and exit.")})
 	r.append({"text": "Keyboard Settings", "hint": HINT_KEYBOARD})
-	r.append({"text": "Done", "hint": HINT_DONE})
 	return r
+
+func _make_icons() -> void:
+	for i in 9:
+		var r := TextureRect.new()
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		if ResourceLoader.exists(ICON_PAL + "/object.json"):
+			r.material = OpdLoader.make_material(ICON_PAL)
+		root.add_child(r)
+		icons.append(r)
+	_update_icons()
+
+func opd_icons() -> bool:   # the equipment slot icons stand in for the glyph column on the Xbox / keyboard layouts; other pads keep their glyph art
+	var l := ButtonPrompts.layout
+	return (l == ButtonPrompts.Layout.XBOX or l == ButtonPrompts.Layout.KEYBOARD) and ResourceLoader.exists(ICON_PAL + "/frames/%03d.png" % ICON_FRAME[0])
+
+func _update_icons() -> void:
+	var m := Controls.pad_map(save)
+	for i in icons.size():
+		var path := ICON_PAL + "/frames/%03d.png" % ICON_FRAME[m[i]]
+		icons[i].visible = opd_icons()
+		if icons[i].visible:
+			icons[i].texture = load(path)
+			icons[i].size = icons[i].texture.get_size() * K
+			icons[i].position = Vector2(ICON_X, row_y(i) + ICON_DY) * K
 
 func _on_moved(i: int) -> void:
 	super(i)
 	_update_hilite()
+	for k in markers.size():
+		markers[k].visible = i == ROW_VIBRATION
 	pages.queue_redraw()
 
 func _update_hilite() -> void:
@@ -105,11 +163,13 @@ func assign(row: int, code: int) -> void:
 	Controls.assign_pad(save, row, code)
 	MenuList.sfx(SE_ASSIGN)
 	_update_hilite()
+	_update_icons()
 	pages.queue_redraw()
 
-func toggle_vibration() -> void:
+func toggle_vibration(dir := 1) -> void:
 	Controls.set_vibration(save, not Controls.vibration(save))
 	MenuList.sfx(SE_ASSIGN)
+	markers[0 if dir < 0 else 1].pulse()
 	pages.queue_redraw()
 
 func defaults() -> void:
@@ -119,6 +179,7 @@ func defaults() -> void:
 		list.pen.play("a001")
 		list.pen.animation_finished.connect(func(): list.pen.play("a000"), CONNECT_ONE_SHOT)
 	_update_hilite()
+	_update_icons()
 	pages.queue_redraw()
 
 func changed() -> bool:
@@ -135,6 +196,7 @@ func leave() -> void:
 	var c := changed()
 	if c and not in_stage:
 		await SaveMessage.save(self)   # "Saving…" popup (0x823dbcc0)
+	MenuList.sfx(MenuList.SE_PAGE)   # the turn: after the save when it ran, else as soon as the pen check / B ends
 	closed.emit(c)
 	queue_free()
 
@@ -166,19 +228,14 @@ func raw_input(e: InputEvent) -> bool:
 
 # ---- drawing -----------------------------------------------------------------------------------------------------------
 func _draw_pages() -> void:
-	var f: Font = font if font else ThemeDB.fallback_font
-	var m := Controls.pad_map(save)
+	table.draw(pages, W_TITLE, table.text(W_TITLE), INK)
 	for i in list.rows.size():
-		if i > ROW_VIBRATION:
-			break
-		var base := list.position.y + list.row_y(i) + ROW_H * 0.5 + list.font_size * 0.35
-		var x := list.position.x + VALUE_X
-		var col := RED if i == list.index else INK
-		if i == ROW_VIBRATION:
-			var on := Controls.vibration(save)
-			pages.draw_string(f, Vector2(x, base), "< %s >" % ("On" if on else "Off"), HORIZONTAL_ALIGNMENT_LEFT, -1, list.font_size, col)
-			continue
-		draw_button(pages, Controls.BUTTONS[m[i]], Vector2(x, base), col)
+		var w := widget_of(i)
+		var on := i == list.index
+		table.draw(pages, w, str(list.rows[i].text), INK, NAN, row_y(i) * K, Vector2(-1.0, -1.0) * K if on else Vector2.ZERO)
+		if i < Controls.PAD_ACTIONS.size() and not opd_icons():
+			draw_button(pages, Controls.BUTTONS[Controls.pad_map(save)[i]], Vector2(ICON_X * K, row_y(i) * K), RED if on else INK)
+	table.draw(pages, W_VALUE, GameText.get_text(12, 183 if Controls.vibration(save) else 182, "On" if Controls.vibration(save) else "Off"), INK)
 
 # glyph of a pad button at a text baseline: the convsym character on Xbox (and keyboard: this page is the pad's), our own cell art on other pads
 static func draw_button(c: CanvasItem, button: String, at: Vector2, col: Color) -> void:
@@ -216,7 +273,7 @@ class RemapList extends MenuList:
 		match row:
 			ControllerSettings.ROW_VIBRATION:
 				if action == "menu_left" or action == "menu_right":
-					page.toggle_vibration()
+					page.toggle_vibration(-1 if action == "menu_left" else 1)
 			ControllerSettings.ROW_DEFAULTS:
 				if action == "menu_ok":
 					page.defaults()
@@ -225,11 +282,10 @@ class RemapList extends MenuList:
 					return super(action, fresh)
 			ControllerSettings.ROW_DONE:
 				if action == "menu_ok":
-					check_page_se = true
+					check_page_se = false   # SE 6 comes with the turn, after the save (leave)
 					return super(action, fresh)
 				if action == "menu_cancel":
 					MenuList.sfx(MenuList.SE_CANCEL)
-					MenuList.sfx(MenuList.SE_PAGE)
 					page.leave()
 		return CODE.has(action) or action == "menu_left" or action == "menu_right"
 

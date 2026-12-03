@@ -48,7 +48,15 @@ func _init() -> void:
 	var cs := ControllerSettings.create(s, true)
 	root.add_child(cs)
 	await process_frame
-	th.check_eq("rows: 9 actions, Vibration, Defaults, Keyboard Settings, Done", [cs.list.rows.size(), cs.list.rows[9].text, cs.list.rows[11].text, cs.list.rows[12].text], [13, "Vibration", "Keyboard Settings", "Done"])
+	th.check_eq("rows: 9 actions, Vibration, Defaults, Done, Keyboard Settings (ours, below Done: Q17)", [cs.list.rows.size(), cs.list.rows[9].text, cs.list.rows[11].text, cs.list.rows[12].text], [13, "Vibration", "Done", "Keyboard Settings"])
+	th.check_eq("the cursor starts on Done (exe 0x823e6af8)", cs.list.index, 11)
+	th.check_eq("hints: actions 12/45, Defaults 12/181, Done 12/180", [cs.hint_label.text, cs.list.rows[0].hint, cs.list.rows[10].hint], ["Accept these settings and exit.", "Change your button settings.", "Restore the default settings."])
+	var tab := MenuWidgetTable.load_page("controller_settings")
+	th.check_eq("table: title x 816 (static init), rows x 544 y 336 + 56 k, Vibration y 840, Defaults 928 at x 640, Done 992, tracking unit 36", [tab.at(1).x, tab.at(2).x, tab.at(10).y, tab.at(11).y, tab.at(12).y, tab.at(12).x, tab.at(13).y, tab.track_unit], [816.0, 544.0, 784.0, 840.0, 928.0, 640.0, 992.0, 36.0])
+	th.check_near("pen on Attack 1 = (544 - 20, 336 - 13) x 2/3", cs.list.position.x + (cs.list.row_h * 0.0), (544.0 - 20.0) * ControllerSettings.K)
+	cs.list.index = 0
+	cs._on_moved(0)
+	th.check_eq("markers only on the Vibration row", [cs.markers[0].visible], [false])
 	th.check_eq("cursor on Attack 1, highlight = controller01_x", [cs.list.index, cs.hilite.texture != null and cs.hilite.texture.resource_path.ends_with("controller01_x.png")], [0, true])
 	cs.list.handle("menu_cancel")   # B on an action row assigns B (does not leave)
 	th.check_eq("B on Attack 1 assigns B (Hunter Skills gets X)", [Controls.pad_map(s)[0], Controls.pad_map(s)[3], is_instance_valid(cs) and not cs.is_queued_for_deletion()], [1, 2, true])
@@ -67,8 +75,12 @@ func _init() -> void:
 	cs.raw_input(trig)   # still held: no second assign
 	th.check_eq("RT assigns on the press edge only", [m1[5], Controls.pad_map(s)[6]], [7, 4])
 	cs.list.index = 9
+	cs._on_moved(9)
+	th.check_eq("markers shown on the Vibration row", cs.markers[1].visible, true)
 	cs.list.handle("menu_right")
-	th.check_eq("Vibration toggles on left / right", Controls.vibration(s), true)
+	th.check_eq("Vibration toggles on left / right, the pressed marker pulses 0.5 s", [Controls.vibration(s), cs.markers[1].pulse_t], [true, 0.5])
+	cs.list.handle("menu_ok")
+	th.check_eq("A on Vibration does nothing", Controls.vibration(s), true)
 	cs.list.handle("menu_cancel")
 	th.check_eq("B on Vibration is ignored", is_instance_valid(cs) and not cs.is_queued_for_deletion(), true)
 	cs.list.index = 10
@@ -77,9 +89,12 @@ func _init() -> void:
 	th.check_eq("changed (vibration) -> true", cs.changed(), true)
 	var closed_with := []
 	cs.closed.connect(func(c): closed_with.append(c))
-	cs.list.index = 12
+	cs.list.index = 11
+	MenuList.record = true
+	MenuList.recorded.clear()
 	cs.list.handle("menu_cancel")   # B on Done leaves; in a stage no save
-	th.check_eq("B on Done closes, reports changed", closed_with, [true])
+	th.check_eq("B on Done closes, reports changed; SE 0 then 6", [closed_with, MenuList.recorded], [[true], [0, 6]])
+	MenuList.record = false
 	await process_frame
 	# ---- keyboard
 	th.check_eq("default keyboard: attack X / J / CTRL", Controls.key_label(&"attack"), "X / J / CTRL")
