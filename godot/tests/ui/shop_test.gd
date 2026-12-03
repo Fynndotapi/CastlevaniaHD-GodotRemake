@@ -296,5 +296,15 @@ func _init() -> void:
 	var byv: Array = Shop.sort_ids(Shop.buy_ids(s, 1, 1), 2, 1)
 	th.check_eq("By Value is descending", Shop.price(byv[0]) >= Shop.price(byv[1]), true)
 	# ---- MN-shop-7: use-item line
+	# ---- MN-shop-11: item icon rect and the sort label widget 77
+	th.check_eq("item icon 32 px at (346.67, 530)", Shop.new().item_icon_rect(), Rect2(346.67, 530.0, 32.0, 32.0))
+	var shl := Shop.new()
+	shl.sort_mode = -1
+	th.check_eq("sort label: empty for the default order", shl.sort_label(), "")
+	shl.sort_mode = 2
+	th.check_eq("sort label: By Value", shl.sort_label(), "By Value")
+	shl.sort_mode = 7
+	th.check_eq("sort label: By Type for every weapon-type mode", shl.sort_label(), "By Type")
+	shl.free()
 	th.check_eq("Potion line", Shop.use_line(potion).map(func(u): return u[0]), ["HP%+d" % ItemDef.of(potion).use_amount()])
 	th.finish()

@@ -60,4 +60,5 @@ static func compute(save: SaveData, char_id: int, words := {}) -> Dictionary:
 	out["DEF"] = int(float(fold.def) + 0.5 * float(out["CON"]))
 	out["HP"] = hp
 	out["MP"] = mp
+	out["stat"] = fold.stat   # folded effect counts / values by effect type t (Monster Compendium: rings t 0x0a / 0x0e, Gambler Glasses t 5)
 	return out

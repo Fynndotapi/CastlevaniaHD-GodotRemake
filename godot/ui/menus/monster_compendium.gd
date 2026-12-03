@@ -1,175 +1,202 @@
-# Monster Compendium (Grimoire row 4, Help & Options; page class draws at 0x823f82a0, MENU_REFERENCE.md "Monster Compendium", SAVE.md 2).
-# One row per bestiary enemy (EnemyParam rec+0x4c != 0, 51 rows numbered by rec+0x4e); the row and the page show `???` while the kill counter
-# (B+0x3700 + index*4) is 0. Page fields from 0x823f82a0: "No. n" (text 16/285 + rec+0x4e), name (cat 9), picture (`enemy_%03d`, rec u32 @0),
-# Score (rec+0x18), Kills (counter), Soul rate (rec+0x24 != 0: shown only once the soul is owned, else `???.??%`), Items: common drop (rec+0x1c,
-# rate rec+0x46 + LCK, in 0.1 %) and rare drop (rec+0x20, rate rec+0x48), each `???` + `???.??%` until the item was held once; no item = `--------`.
-# Formats: "%6.2f%%" of per mille x 0.01 (0x821e8588 / 0x821c8af0). INFERRED: the owned / held tests (functions 0x823ca6d8, 0x823f9370 were not
-# read), the soul and rare rate scale (functions 0x823fec10 / 0x823feb30 not decompiled; assumed the same per-mille -> % as the common drop),
-# the list order (by No.), page positions, picture hidden while `???`, label names (cat 16 strings 593-596 next to the page's strings).
+# Monster Compendium list page 0x19 (`0x823fa0e0` widgets, input `0x823f9790`; docs/menus/monster-compendium.md "List page"): title, 11 rows (the name once the kill counter is
+# > 0, else `???`), the red cursor copy, pen, up / down markers, bone scroll bar, corner vines, "Back" with its B glyph. Widgets come from the exe table
+# (assets/json/menus/monster_list.json, MenuWidgetTable); the rows follow the EnemyParam index order. A on a known row = pen check, kind 4, forward riffle (CompendiumRiffle)
+# to the two-monster spread (MonsterEntryPage); B on the spread = backward riffle to this list (kept with its cursor / top). Returns to the caller with `closed`.
 class_name MonsterCompendium extends MenuFrame
 signal closed
-const INK := Color(0.1, 0.07, 0.05)
-const PIC_DIR := "res://assets/ui/dictionary/enemy_%03d.png"
-const UNKNOWN := "???"
-const NO_ITEM := "--------"
-const UNKNOWN_RATE := "???.??%"
-const BASE_LCK := 5   # fStack_1b4: the character's base LCK from player_default (Soma 5); the common drop rate shows rate + LCK
+const PAGE := "monster_list"
+const ROWS := 11
+const W_TITLE := 1
+const W_BACK := 14
+const ROW_X := 1360.0 * MenuWidgetTable.K   # 0x823fa0e0 sets the row x in code (table x 0); title x 816 and Back x 843 likewise
+const TITLE_X := 816.0 * MenuWidgetTable.K
+const TITLE_Y := 592.0 * MenuWidgetTable.K   # table y 0: set in code (text bottom 592)
+const BACK_X := 843.0 * MenuWidgetTable.K
+const ROW_BOTTOM_0 := 189.33       # row k text bottom 189.33 + 42.67 k (720p)
+const ROW_PITCH := 42.67
+const PEN_X := 886.67
+const MARKER_UP := Vector2(1000, 133.33)
+const MARKER_DOWN := Vector2(1000, 633.33)
+const BONE_AT := Vector2(1152, 170.67)
+const BONE_LEN := 446.67
+const GLYPH_PX := 32.0
+const LT_RT_STEP := 10
 var save: SaveData
-var entries: Array = []   # EnemyParam records with a bestiary entry, ordered by No. (rec+0x4e)
+var char_id := SaveData.SOMA
+var ctx: MonsterEntry.Ctx
+var entries: Array = []   # bestiary records, EnemyParam index order
+var table: MenuWidgetTable
 var pages := Control.new()
-var _pic_cache := {}
+var art := Control.new()
+var mk_up: MenuMarker
+var mk_down: MenuMarker
+var spread: MenuFrame = null
+var _last_top := 0
 
-static func bestiary() -> Array:
-	var out := []
-	var d = ItemCatalog._read_json("EnemyParam_named")
-	if d is Dictionary:
-		for r in d.get("records", []):
-			if int(r.get("o4c", 0)) != 0:
-				out.append(r)
-	out.sort_custom(func(a, b): return int(a.o4e) < int(b.o4e))
-	return out
-
-static func create(p_save: SaveData) -> MonsterCompendium:
+static func create(p_save: SaveData, p_char := SaveData.SOMA) -> MonsterCompendium:
 	var c := MonsterCompendium.new()
 	c.save = p_save
-	c.entries = bestiary()
+	c.char_id = p_char
+	c.ctx = MonsterEntry.Ctx.for_save(p_save, p_char)
+	c.entries = MonsterEntry.bestiary()
 	return c
 
 func known(rec: Dictionary) -> bool:
-	return save.monster_kills(int(rec.index)) > 0
+	return MonsterEntry.known(save, rec)
 
 func row_text(rec: Dictionary) -> String:
-	return str(rec.get("display_name", rec.name)) if known(rec) else UNKNOWN
+	return MonsterEntry.name_of(save, rec)
 
-# Item id from a rec u32 reference (hi u16 category, lo u16 index): BASE[hi] + lo; 0 / 0xffffffff = none (COMBAT.md rec+0x1c / +0x20).
-static func ref_id(rec: Dictionary, hi_col: String, lo_col: String) -> int:
-	var hi := int(rec.get(hi_col, 0)) & 0xffff
-	var lo := int(rec.get(lo_col, 0)) & 0xffff
-	if hi == 0xffff and lo == 0xffff:
-		return 0
-	if hi >= ItemCatalog.THRESHOLDS.size() + 1:
-		return 0
-	var base := 0 if hi == 0 else int(ItemCatalog.THRESHOLDS[hi - 1])
-	return base + lo
-
-static func rate_text(permille: int) -> String:
-	return "%6.2f%%" % (float(permille) * 0.01 * 10.0)
-
-# The page's strings for a record: {no, name, score, kills, soul, common_name, common_rate, rare_name, rare_rate}
-func fields(rec: Dictionary) -> Dictionary:
-	var k := known(rec)
-	var out := {"no": "No. %d" % int(rec.o4e), "name": row_text(rec), "score": UNKNOWN, "kills": UNKNOWN, "soul": "", "common_name": "", "common_rate": "", "rare_name": "", "rare_rate": ""}
-	if k:
-		out.score = str(((int(rec.o18) & 0xffff) << 16) | (int(rec.o1a) & 0xffff))
-		out.kills = str(save.monster_kills(int(rec.index)))
-	var sid := ref_id(rec, "o24", "o26")
-	if sid != 0:
-		out.soul = rate_text(int(rec.o2c)) if k and save.count(sid) > 0 else UNKNOWN_RATE
-	_drop(out, "common", ref_id(rec, "o1c", "o1e"), int(rec.o46) + BASE_LCK, k)
-	_drop(out, "rare", ref_id(rec, "o20", "o22"), int(rec.o48), k)
-	return out
-
-func _drop(out: Dictionary, key: String, id: int, rate: int, k: bool) -> void:
-	if id == 0:
-		out[key + "_name"] = NO_ITEM
-		return
-	if k and save.seen(id):
-		var d := ItemDef.of(id)
-		out[key + "_name"] = d.item_name if d != null else "#%d" % id
-		out[key + "_rate"] = rate_text(rate)
-	else:
-		out[key + "_name"] = UNKNOWN
-		out[key + "_rate"] = UNKNOWN_RATE
-
-const HEADER := "Monster Compendium"
-
-# Same book look as the Item Compendium: corner vines, framed list box on the right page (equip_R0), ornate description frame (shop2_l0).
 func _ready() -> void:
 	super()
 	layer = 32
-	hint_label.text = HEADER
-	var art := TextureRect.new()
-	art.texture = load("res://assets/ui/menu/equip_R0.png") if ResourceLoader.exists("res://assets/ui/menu/equip_R0.png") else null
-	art.scale = Vector2(PAGE_SCALE, PAGE_SCALE)
-	art.position = PAGE_R
+	table = MenuWidgetTable.load_page(PAGE)
+	hint_label.text = table.text(0)
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(art)
 	root.move_child(art, list.get_index())
-	for side in 2:
-		var v := TextureRect.new()
-		var p := ItemCompendium.MENU_PAL + "/frames/000.png"
-		if ResourceLoader.exists(p):
-			v.texture = load(p)
-			v.material = OpdLoader.make_material(ItemCompendium.MENU_PAL)
-		v.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		v.size = Vector2(178, 178)
-		v.position = Vector2(318 if side == 0 else PAGE_L.x + 468 - 178 - 6, 92)
-		v.flip_h = side == 1
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		root.add_child(v)
+	GuidFrame.add_vines(art)
+	_setup_list()
 	pages.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pages.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pages.draw.connect(_draw_pages)
+	ButtonPrompts.bind_redraw(pages)
 	root.add_child(pages)
+	mk_up = MenuMarker.make(MenuMarker.UP, MARKER_UP, pages)       # 0x823fa2b0: animated pair, pulse 0.5 s on a scroll
+	mk_down = MenuMarker.make(MenuMarker.DOWN, MARKER_DOWN, pages)
+	set_buttons([])   # the B cell + "Back" are drawn with the widgets
 	back.connect(close)
-	set_buttons([["B", "Back"]])
-	list.check_on_confirm = false
-	list.position = Vector2(791, 214)
-	list.size = Vector2(400, 396)
-	list.row_h = 33.0
-	list.font_size = 30
-	list.visible_rows = 11
+	list.confirmed.connect(_on_confirmed)
+	list.button.connect(_on_button)
 	var rows := []
 	for r in entries:
-		rows.append({"text": row_text(r), "value": int(r.index), "hint": HEADER})
+		var k := known(r)
+		rows.append({"text": row_text(r), "value": int(r.index), "hint": hint_label.text, "refuse": not k})   # `???` row: kind 3, nothing opens
 	set_rows(rows)
+	_refresh_markers()
+
+# list geometry from the exe values (720p): arrab 32 px x 1.5 x 2/3 = 32, tracking -150 -> -2.4, rows from bottom 189.33 pitch 42.67, red copy -0.67, pen (886.67, bottom - 8)
+func _setup_list() -> void:
+	var f: Font = MenuWidgetTable.font_of(1)
+	var row_w := 2   # widget 2 = the first row
+	list.check_on_confirm = true
+	list.check_page_se = false   # the riffle plays kind 6 per period
+	list.wrap_fresh_only = true
+	list.middle_scroll = true
+	list.scroll_up_row = 3      # up: top - 1 when cursor <= top + 3
+	list.scroll_down_row = 7    # down: top + 1 when cursor >= top + 7
+	list.font = f
+	list.font_size = table.px(row_w)
+	list.text_scale = table.scale_of(row_w)
+	list.tracking = table.tracking(row_w)
+	list.red_offset = Vector2(-0.67, -0.67)
+	list.row_h = ROW_PITCH
+	list.visible_rows = ROWS
+	list.text_x = 0.0
+	var top_y := ROW_BOTTOM_0 - (ROW_PITCH * 0.5 + list.font_size * 0.35)
+	list.position = Vector2(ROW_X, top_y)
+	list.size = Vector2(BONE_AT.x + 18.0 - ROW_X, ROW_PITCH * ROWS)
+	list.pen_x = PEN_X - ROW_X
+	list.pen_dy = (ROW_BOTTOM_0 - 8.0) - (top_y + ROW_PITCH * 0.5)
+	list.bone_y = BONE_AT.y - top_y
+	list.bone_len = BONE_LEN
+
+func current_record() -> Dictionary:
+	return entries[list.index] if not list.rows.is_empty() and list.index < entries.size() else {}
+
+func _on_moved(_i: int) -> void:
+	hint_label.text = table.text(0)
+	_refresh_markers()
+	pages.queue_redraw()
+
+# up when top > 0, down when count > 11 and top < count - 11; a scroll pulses the marker of its direction
+func _refresh_markers() -> void:
+	if mk_up == null:
+		return
+	mk_up.enabled = list.top > 0
+	mk_down.enabled = entries.size() > ROWS and list.top < entries.size() - ROWS
+	if list.top < _last_top:
+		mk_up.pulse()
+	elif list.top > _last_top:
+		mk_down.pulse()
+	_last_top = list.top
+
+# LT / RT (0x823f9790): cursor -+ 10 clamped, top max(top - 10, 0) / min(top + 10, max(count - 11, 0)); kind 1 even when nothing moves
+func _on_button(action: String) -> void:
+	if action != "menu_lt" and action != "menu_rt":
+		return
+	var n := entries.size()
+	if n == 0:
+		return
+	if action == "menu_lt":
+		list.index = maxi(list.index - LT_RT_STEP, 0)
+		list.top = maxi(list.top - LT_RT_STEP, 0)
+	else:
+		list.index = mini(list.index + LT_RT_STEP, n - 1)
+		list.top = mini(list.top + LT_RT_STEP, maxi(n - ROWS, 0))
+	list._place_pen()
+	list.queue_redraw()
+	MenuList.sfx(MenuList.SE_MOVE)
+	_on_moved(list.index)
 
 func close() -> void:
 	closed.emit()
 	queue_free()
 
-func current_record() -> Dictionary:
-	if list.rows.is_empty():
-		return {}
-	return entries[list.index]
+# ---- page graph: 0x19 -A-> 0x1c riffle -> 0x1a; 0x1a -B-> 0x1b riffle -> 0x19; LB / RB re-open 0x1a on the previous / next known spread
+func _on_confirmed(i: int) -> void:
+	if i < 0 or i >= entries.size() or not known(entries[i]):
+		return
+	list.set_active(false)
+	_riffle(false, func(): _show_spread(i - (i % 2), false))
 
-func _on_moved(_i: int) -> void:
-	hint_label.text = HEADER
-	pages.queue_redraw()
+func _riffle(backward: bool, then: Callable) -> void:
+	var r := CompendiumRiffle.new()
+	r.backward = backward
+	add_child(r)
+	r.done.connect(func():
+		then.call()
+		remove_child(r)   # the next page linked to the riffle first, so its exit turns nothing
+		r.queue_free())
 
-func _pic(rec: Dictionary) -> Texture2D:
-	var n := ((int(rec.o00) & 0xffff) << 16) | (int(rec.o02) & 0xffff)
-	if not _pic_cache.has(n):
-		var p := PIC_DIR % n
-		_pic_cache[n] = load(p) if ResourceLoader.exists(p) else null
-	return _pic_cache[n]
+func _show_spread(left: int, turn_back: bool) -> void:
+	var sp := MonsterEntryPage.create(self, left)
+	sp.turn_back = turn_back
+	sp.leave.connect(_on_spread_left)
+	sp.step.connect(_on_spread_step)
+	var old := spread
+	spread = sp
+	add_child(sp)
+	if old != null:
+		remove_child(old)
+		old.queue_free()
+
+# next / previous known spread (RB / LB): a backward or forward turn of the same page
+func _on_spread_step(dir: int) -> void:
+	var left := (spread as MonsterEntryPage).left
+	var target := MonsterEntryPage.neighbour(entries, save, left, dir)
+	if target < 0:
+		return
+	MenuList.sfx(MenuList.SE_PAGE)
+	_show_spread(target, dir < 0)
+
+func _on_spread_left(left: int) -> void:
+	var sp := spread
+	# B: state[0] (the even index) + 1 when its entry is unknown; the list keeps its top
+	var cur := left + (1 if not known(entries[left]) else 0)
+	_riffle(true, func():
+		spread = null
+		if sp != null and sp.get_parent() == self:
+			remove_child(sp)
+			sp.queue_free()
+		list.index = clampi(cur, 0, entries.size() - 1)
+		list._scroll()
+		list._place_pen()
+		list.set_active(true)
+		_on_moved(list.index))
 
 func _draw_pages() -> void:
-	var rec := current_record()
-	var f: Font = font if font else ThemeDB.fallback_font
-	pages.draw_string(f, Vector2(362, 238), HEADER, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, INK)
-	if rec.is_empty():
-		return
-	var fl := fields(rec)
-	var x := 372.0
-	pages.draw_string(f, Vector2(x, 290), fl.no, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, INK)
-	pages.draw_string(f, Vector2(x + 90, 290), fl.name, HORIZONTAL_ALIGNMENT_LEFT, 300, 30, INK)
-	if known(rec):
-		var t := _pic(rec)
-		if t != null:
-			pages.draw_texture_rect(t, Rect2(560, 296, 192, 136), false)
-	var y := 330.0
-	for line in [["Score", fl.score], ["Kills", fl.kills], ["Soul", fl.soul]]:
-		if line[0] == "Soul" and line[1] == "":
-			continue
-		pages.draw_string(f, Vector2(x, y), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, INK)
-		pages.draw_string(f, Vector2(x + 80, y), line[1], HORIZONTAL_ALIGNMENT_LEFT, 110, 24, INK)
-		y += 28.0
-	pages.draw_string(f, Vector2(x, y), "Items", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, INK)
-	y += 28.0
-	for key in ["common", "rare"]:
-		pages.draw_string(f, Vector2(x + 20, y), fl[key + "_name"], HORIZONTAL_ALIGNMENT_LEFT, 250, 22, INK)
-		pages.draw_string(f, Vector2(x + 280, y), fl[key + "_rate"], HORIZONTAL_ALIGNMENT_LEFT, 110, 22, INK)
-		y += 26.0
-	if known(rec):
-		pages.draw_multiline_string(f, Vector2(x, 570), str(rec.get("desc", "")), HORIZONTAL_ALIGNMENT_LEFT, 390, 24, 4, INK)
+	table.draw(pages, W_TITLE, table.text(W_TITLE), MenuWidgetTable.INK, TITLE_X, TITLE_Y)
+	table.draw(pages, W_BACK, table.text(W_BACK), MenuWidgetTable.INK, BACK_X)
+	var bw := table.width(W_BACK, table.text(W_BACK))
+	ButtonPrompts.draw_glyph(pages, &"menu_cancel", Rect2(Vector2(BACK_X - bw * 0.5 - 36.0, 618.67), Vector2(GLYPH_PX, GLYPH_PX)))

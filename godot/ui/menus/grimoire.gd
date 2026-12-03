@@ -91,6 +91,7 @@ const GEAR_FRAME := {Mode.OFFENSIVE: [7, Vector2(480, 488)], Mode.DEFENSIVE: [61
 const EXP_BAR := Rect2(659, 557, 360, 4)   # 0x823f48e8: fill quad x 659 .. 659 + 360 * fraction, y 557 + 64 * row, height 4, colour 0x009132ff
 const BODY_FONT := "res://assets/ui/fonts/arrab.fnt"   # widget font style 1 = arrab (0x82370628), scale 1.5 x 2/3 = its native 32 px
 const BODY := 32
+const GEAR_TRACK := -1.6   # -100 x 24 / 1000 x 2/3: tracking of the gear / list rows (MN-equipment-pages-9)
 const EXP_GREEN := Color8(0x00, 0x91, 0x32)
 const ART_AT := Vector2(778.67, 96.0)
 const ICON_Y := [240.0, 304.0, 368.0, 432.0, 512.0, 576.0, 640.0, 704.0]   # 0x823f46a8: Offensive left slot icons (the B group is 8 lower than row y - 35)
@@ -244,6 +245,23 @@ func _row_top(y: float, size: int, row_h: float) -> float:
 	return _bl(f, y, size) - size * 0.35 - row_h * 0.5
 
 # our baseline for a text widget whose 1080p bottom is y
+# arrab text with the exe's per-widget tracking t (units 0.001 x 24 px at 1080p, x 2/3): left at x, or right-aligned so that x is the right edge (MN-equipment-pages-9)
+static func track_px(t: float) -> float:   # arrab: t x 0.001 x 24 px at 1080p, x 2/3 (-100 = -1.6, -50 = -0.8)
+	return t * 0.001 * 24.0 * S
+
+func _tt(f: Font, at: Vector2, txt: String, col: Color, t: float, right := false) -> void:
+	var trk := track_px(t)
+	var x := at.x - (MenuList.text_width(f, txt, BODY, 1.0, trk) - trk) if right else at.x
+	MenuList.draw_text(pages, f, Vector2(x, at.y), txt, BODY, col, Vector2.ONE, trk)
+
+# the same for several lines (explicit line breaks of the text, pitch = font height + 2 like draw_multiline_string)
+func _tt_lines(f: Font, at: Vector2, txt: String, col: Color, t: float) -> void:
+	var pitch := f.get_height(BODY) + 2.0
+	var lines := txt.split("
+")
+	for k in lines.size():
+		_tt(f, at + Vector2(0, pitch * k), lines[k], col, t)
+
 func _bl(f: Font, y: float, size: int) -> float:
 	return y * S   # the exe y is the text bottom = our baseline (Results / Shop; docs/menus/grimoire-top.md)
 
@@ -364,6 +382,7 @@ func _enter(m: Mode, row := 0) -> void:
 		Mode.OFFENSIVE, Mode.DEFENSIVE:
 			set_buttons([])   # A / B glyph cells + labels are drawn by _draw_legend
 			_plain_list()
+			list.tracking = GEAR_TRACK
 			list.pen_x = 350.0 - (624 * S - 44)   # pen at (350, row bottom - 11.33)
 			list.pen_dy = BODY * 0.35 - 11.33
 			var ys: Array = OFF_ROW_Y if m == Mode.OFFENSIVE else DEF_ROW_Y
@@ -375,6 +394,7 @@ func _enter(m: Mode, row := 0) -> void:
 			_slot_rows()
 		Mode.PICK:
 			_plain_list()
+			list.tracking = GEAR_TRACK
 			set_buttons([])   # A / B / X / Y cells + labels are drawn by _draw_legend
 			list.wrap_fresh_only = true   # the wrap past either end only on a fresh press
 			list.tab_se = 2               # a tab change plays kind 2
@@ -566,7 +586,7 @@ func _on_confirm(i: int) -> void:
 
 # Monster / Item Compendium: a second MenuFrame on top; B closes it and returns to this list.
 func _open_compendium(id: String) -> void:
-	var c: MenuFrame = MonsterCompendium.create(save) if id == "monsters" else ItemCompendium.create(save)
+	var c: MenuFrame = MonsterCompendium.create(save, char_id) if id == "monsters" else ItemCompendium.create(save, char_id)
 	list.set_active(false)
 	c.closed.connect(func():
 		compendium = null
@@ -772,7 +792,7 @@ func _draw_pages() -> void:
 		Mode.TOP:
 			_draw_top(f, cur)
 		Mode.OFFENSIVE, Mode.DEFENSIVE:
-			pages.draw_string(f, Vector2(512 * S, _bl(f, 224, 36)), "Offensive Gear" if mode == Mode.OFFENSIVE else "Defensive Gear", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, INK)   # widget 1
+			MenuList.draw_text(pages, f, Vector2(512 * S, _bl(f, 224, 36)), "Offensive Gear" if mode == Mode.OFFENSIVE else "Defensive Gear", 36, INK, Vector2.ONE, -2.4)   # widget 1
 			if mode == Mode.OFFENSIVE:   # B group: the box and the 8-segment bars are in frame 7; the code only draws the green fill
 				for k in 4:
 					_exp_bar(k, exp_fraction(8 + k))
@@ -890,14 +910,14 @@ func _stat_table(f: Font, cur: Dictionary, aft: Dictionary) -> void:
 	for k in GrimoireStats.ORDER.size():
 		var n: String = GrimoireStats.ORDER[k]
 		var y := _bl(f, 250 + 40.0 * k, BODY)   # 0x823e9c50 widgets 1..7 (x 808), current 8..14 right-aligned at 975, new 15..21 at 1078
-		pages.draw_string(f, Vector2(808 * S, y), n, HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, INK)
-		pages.draw_string(f, Vector2(975 * S - 50, y), str(cur[n]), HORIZONTAL_ALIGNMENT_RIGHT, 50, BODY, INK)
+		_tt(f, Vector2(808 * S, y), n, INK, -50.0)
+		_tt(f, Vector2(975 * S, y), str(cur[n]), INK, -50.0, true)
 		var col := INK
 		if aft[n] != cur[n]:
 			var up: bool = aft[n] > cur[n]
 			col = UP_BLUE if up else DOWN_RED
 			_arrow(Vector2(1005, 254 + 40.0 * k), up, col)   # p_ui_equip0 frame 58 "up" / 59 "down" (16 x 32, origin bottom centre) at (1015 - 10, 252 + 40 k + 2)
-		pages.draw_string(f, Vector2(1078 * S - 50, y), str(aft[n]), HORIZONTAL_ALIGNMENT_RIGHT, 50, BODY, col)
+		_tt(f, Vector2(1078 * S, y), str(aft[n]), col, -50.0, true)
 
 # 16 x 16 icon sheet tile of an item (Pickup.icon_texture, the same sheets and fields), top-left at the 1080p point, drawn 32 x 32 (size INFERRED from the HUD icon)
 func _item_icon(id: int, at: Vector2) -> void:
@@ -928,7 +948,7 @@ func _pick_page(f: Font, id: int, cur: Dictionary, aft: Dictionary) -> void:
 	var rn := _resist_sum(_words_for(pick_slot, id)) if id != 0 else rv
 	for k in 11:   # widgets 22..32: "%+d" (-999..999) right-aligned at x 620 / 764 / 908 / 1052, y 538 / 586 / 634 (column-wise like the icons)
 		var col := UP_BLUE if rn[k] > rv[k] else DOWN_RED if rn[k] < rv[k] else INK
-		pages.draw_string(f, Vector2((620 + 144.0 * (k / 3)) * S - 60, _bl(f, 538 + 48.0 * (k % 3), BODY)), "%+d" % clampi(rn[k], -999, 999), HORIZONTAL_ALIGNMENT_RIGHT, 60, BODY, col)
+		_tt(f, Vector2((620 + 144.0 * (k / 3)) * S, _bl(f, 538 + 48.0 * (k % 3), BODY)), "%+d" % clampi(rn[k], -999, 999), col, -50.0, true)
 	_draw_quantities(f)
 	_draw_legend(true)
 	pk_up.enabled = list.top > 0   # list pair 0x823db980(1)
@@ -936,18 +956,18 @@ func _pick_page(f: Font, id: int, cur: Dictionary, aft: Dictionary) -> void:
 	var eq := model.word(pick_slot)   # item box = the item equipped in this slot (0x823eb128), the description box below = the cursor item
 	if eq != 0:
 		_item_icon(eq, Vector2(520, 670))   # icon sheet tile (0x823c9448), 0x823e8f50
-		pages.draw_string(f, Vector2(576 * S, _bl(f, 705, BODY)), _name(eq), HORIZONTAL_ALIGNMENT_LEFT, 280, BODY, INK)   # widget 33
+		_tt(f, Vector2(576 * S, _bl(f, 705, BODY)), _name(eq), INK, -100.0)   # widget 33
 		var n := model.use_count() if pick_slot == 14 else 1   # Item tab: carried count (save +0x42cf + char), red at 9
-		pages.draw_string(f, Vector2(1015 * S, _bl(f, 705, BODY)), "×", HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, INK)   # widget 34 (text 0xf0001)
-		pages.draw_string(f, Vector2(1045 * S, _bl(f, 705, BODY)), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, DOWN_RED if n >= 9 else INK)   # widget 35
+		_tt(f, Vector2(1015 * S, _bl(f, 705, BODY)), "×", INK, -100.0)   # widget 34 (text 0xf0001)
+		_tt(f, Vector2(1045 * S, _bl(f, 705, BODY)), str(n), DOWN_RED if n >= 9 else INK, -50.0)   # widget 35
 	if id != 0:
 		_item_icon(id, Vector2(520, 795))
 		pk_box.enabled = true   # item box marker 0x823db828(1) at (514.67, 494)
 	_desc_box(f, id, pick_slot)
-	pages.draw_string(f, Vector2(1230 * S, _bl(f, 255, BODY)), PICK_TITLE[pick_slot], HORIZONTAL_ALIGNMENT_LEFT, 260, BODY, Color.WHITE)   # widget 46 (white)
-	pages.draw_string(f, Vector2(1300 * S, _bl(f, 314, BODY)), "Items", HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, INK)   # widget 47, text 0x100250
-	pages.draw_string(f, Vector2(1750 * S - 84, _bl(f, 314, BODY)), "Qty.", HORIZONTAL_ALIGNMENT_RIGHT, 84, BODY, INK)   # widget 48 right-aligned, 0x10019f
-	pages.draw_string(f, Vector2(1580 * S, _bl(f, 978, BODY)), sort_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, Color.WHITE)   # widget 73, left-aligned, white on the picture's lower black strip
+	_tt(f, Vector2(1230 * S, _bl(f, 255, BODY)), PICK_TITLE[pick_slot], Color.WHITE, -100.0)   # widget 46 (white)
+	_tt(f, Vector2(1300 * S, _bl(f, 314, BODY)), "Items", INK, -100.0)   # widget 47, text 0x100250
+	_tt(f, Vector2(1750 * S, _bl(f, 314, BODY)), "Qty.", INK, -100.0, true)   # widget 48 right-aligned, 0x10019f
+	_tt(f, Vector2(1580 * S, _bl(f, 978, BODY)), sort_label(), Color.WHITE, -100.0)   # widget 73, left-aligned, white on the picture's lower black strip
 
 # quantity column (0x823eab10): "×" + `% 2d`, left-aligned at x 1136 (1704 x 2/3), in the row colour
 func _draw_quantities(f: Font) -> void:
@@ -964,7 +984,7 @@ func _draw_quantities(f: Font) -> void:
 		elif r.has("color"):
 			col = r.color
 		var y := list.position.y + list.row_y(i) + list.row_h * 0.5 + list.font_size * 0.35
-		pages.draw_string(f, Vector2(1704 * S, y), str(r.get("qty", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, col)
+		_tt(f, Vector2(1704 * S, y), str(r.get("qty", "")), col, -50.0)
 
 # Level / EXP fill of B-group row k (0x823f48e8): a green quad over the bar printed in frame 7, width 360 * fraction (1080p)
 func _exp_bar(k: int, frac: float) -> void:
@@ -1040,18 +1060,18 @@ func _desc_box(f: Font, id: int, slot: int) -> void:
 	var d := ItemDef.of(id) if id != 0 else null
 	if d == null:
 		return
-	pages.draw_string(f, Vector2(576 * S, _bl(f, 830, BODY)), d.item_name, HORIZONTAL_ALIGNMENT_LEFT, 330, BODY, INK)   # widget 36 / gear page 16..18
-	pages.draw_multiline_string(f, Vector2(504 * S, _bl(f, 876, BODY)), d.desc, HORIZONTAL_ALIGNMENT_LEFT, 380, BODY, 2, INK)   # widget 37
+	_tt(f, Vector2(576 * S, _bl(f, 830, BODY)), d.item_name, INK, -100.0)   # widget 36 / gear page 16..18
+	_tt_lines(f, Vector2(504 * S, _bl(f, 876, BODY)), d.desc, INK, -100.0)   # widget 37
 	var defensive := mode == Mode.DEFENSIVE or (mode == Mode.PICK and pick_slot in DEFENSIVE_SLOTS)
 	for e in info_entries(id, slot):
 		var x0 := 536.0 if e.part == 0 else 806.0
 		var vx := 626.0 if e.part == 0 else (906.0 if defensive else 896.0)
-		pages.draw_string(f, Vector2(x0 * S, _bl(f, 960, BODY)), e.label, HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, INK)
+		_tt(f, Vector2(x0 * S, _bl(f, 960, BODY)), e.label, INK, -50.0)
 		if e.value != null:
 			var v: int = e.value
 			var col := UP_BLUE if v > 0 else DOWN_RED
 			_arrow(Vector2(vx - 10.0, 962), v > 0, col)   # frame 58 / 59 at (value x - 10, 960 + 2)
-			pages.draw_string(f, Vector2(vx * S, _bl(f, 960, BODY)), "%d" % absi(v), HORIZONTAL_ALIGNMENT_LEFT, -1, BODY, col)
+			_tt(f, Vector2(vx * S, _bl(f, 960, BODY)), "%d" % absi(v), col, -50.0)
 
 # A / B glyph cells with "OK" / "Back"; the list page adds X "Sort" (offered when the list is not empty, chooser closed) and Y "Unequip" (chooser closed)
 func _draw_legend(list_page: bool) -> void:
@@ -1102,7 +1122,7 @@ func _right_summary(f: Font) -> void:
 	for k in RIGHT_ORDER.size():
 		var id := model.word(RIGHT_ORDER[k])
 		if id != 0:
-			pages.draw_string(f, Vector2(1312 * S, _bl(f, 275 + 48.0 * k, BODY)), slot_text(RIGHT_ORDER[k]), HORIZONTAL_ALIGNMENT_LEFT, 330, BODY, INK)   # widgets 28..42 (26..40 Defensive)
+			_tt(f, Vector2(1312 * S, _bl(f, 275 + 48.0 * k, BODY)), slot_text(RIGHT_ORDER[k]), INK, -100.0)   # widgets 28..42 (26..40 Defensive)
 
 # equip words with `id` placed in `slot` (a two-hander fills both hands; a one-hander replaces a two-hander in the other hand)
 func _words_for(slot: int, id: int) -> Dictionary:

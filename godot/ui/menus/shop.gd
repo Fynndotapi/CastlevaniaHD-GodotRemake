@@ -63,6 +63,7 @@ var qty: int:
 var qty_max: int:
 	get: return picker.max_v
 var sort_open := false
+var _item_icons := {}
 var sort_mode := -1          # -1 = the captured order, else Grimoire sort modes (0 Alphabetical, 1 By Strength, 2 By Value, 3.. By Type)
 var tab_cursor: Array = [0, 0, 0, 0, 0, 0, 0, 0]   # per-category cursor memory (+0x168 + 4 c)
 var tab_top: Array = [0, 0, 0, 0, 0, 0, 0, 0]
@@ -807,6 +808,13 @@ func _collect_list(gold: int) -> void:
 	_w("items", "Items", 1, 1300, 314, 1.5, 1.5)
 	_w("cost", "Cost", 1, 1670, 314, 1.5, 1.5)
 	_w("sort", "Sort", 1, 1320, 962, 1.5, 1.5)
+	_w("sort_label", sort_label(), 1, 1580, 978, 1.5, 1.5, 0, -100.0, WHITE)   # widget 77 (MN-shop-11): white arrab at (1053.33, 652), the current sort label
+
+# label of the current sort ("" for the default record order, the mode name, "By Type" for every weapon-type key)
+func sort_label() -> String:
+	if sort_mode < 0:
+		return ""
+	return Grimoire.SORT_NAME[sort_mode] if sort_mode < 3 else "By Type"
 
 func _wrap(text: String, width: float) -> Array:
 	var f: Font = arrab if arrab else ThemeDB.fallback_font
@@ -848,9 +856,24 @@ func _draw_page() -> void:
 	if mode != Mode.LIST:
 		return
 	ButtonPrompts.draw_glyph(canvas, &"menu_x", Rect2(Vector2(844.0, 616.67), Vector2(GLYPH_PX, GLYPH_PX)))   # X cell of "Sort" (widget 1320, 962 -> 880, 641.33): text - (36, 24.67), INFERRED (the exe cell position is unread)
+	_draw_item_icon()
 	var n := list.rows.size()
 	mk_up.enabled = list.top > 0
 	mk_down.enabled = n > ROWS_SHOWN and list.top < n - ROWS_SHOWN
+
+# the cursor item's icon (MN-shop-11, 0x823c9448 cell): 16 x 16 sheet tile drawn 48 px = 32 at (346.67, 530) while the list is not empty
+func item_icon_rect() -> Rect2:
+	return Rect2(Vector2(346.67, 530.0), Vector2(GLYPH_PX, GLYPH_PX))
+
+func _draw_item_icon() -> void:
+	var id := current_id()
+	if id == 0:
+		return
+	if not _item_icons.has(id):   # keep the texture alive: the canvas only holds its RID
+		_item_icons[id] = Pickup.icon_texture(id)
+	var t: Texture2D = _item_icons[id]
+	if t != null:
+		canvas.draw_texture_rect(t, item_icon_rect(), false)
 
 # equip words with `id` in its slot, for the "after" stats (a two-hander fills both hands)
 func words_for(id: int) -> Dictionary:

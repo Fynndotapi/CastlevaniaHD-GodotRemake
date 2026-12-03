@@ -155,6 +155,13 @@ func release(mode: int, time: float) -> void:
 	focus_pt = null
 	_switch(mode, time)
 
+## The zoom the sound camera mode is picked from (0x82598338(mode, 0), MN-sound-settings-8): modes 0..2 -> 1 / 2 / 3, Full Screen (fit) -> 0, other modes 1.0
+func sound_zoom() -> float:
+	var m := current_mode()
+	if m >= ACTUAL and m <= X3:
+		return zoom_for(m)
+	return 0.0 if m == FULL else 1.0
+
 func current_mode() -> int:   # camera +8: the mode of the active slot
 	return slots[slot]
 

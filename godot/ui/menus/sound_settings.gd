@@ -536,12 +536,19 @@ func _on_confirm(i: int) -> void:
 		"done": _leave()
 
 var _leaving := false
+# 0x823f0158 (Done and B, before the save check): with a stage camera, re-pick the sound camera mode from its zoom so a changed Play All SFX applies at once (MN-sound-settings-8)
+func reapply_sound_camera() -> void:
+	var cam := get_viewport().get_camera_2d() if is_inside_tree() else null
+	if cam is PlayerCamera:
+		SePlayer.set_camera_zoom((cam as PlayerCamera).sound_zoom())
+
 func _leave() -> void:   # 0x823f2b78 stops the preview, then the save message when changed (0x823f2c08), then the page goes
 	if _leaving:
 		return
 	_leaving = true
 	_stop_preview_now()
 	list.set_active(false)
+	reapply_sound_camera()
 	var c := changed()
 	if c and not in_stage:
 		await SaveMessage.save(self)

@@ -1,198 +1,294 @@
-# Item Compendium (Grimoire row 5, Help & Options; list builder 0x823fc8a0 called by page 0x1d 0x823fb078, MENU_REFERENCE.md "Item Compendium").
-# Eight tabs (LB / RB, `0xd0` 0..7): 0 Weapons (ids 51..), 1 magic and skills (subweapons, souls, dark magic, learning spells, glyphs, spirits,
-# beasts, martial arts: the eight id ranges 1551, 1651, 1851, 1861, 2061, 2161, 2211, 2221), 2..6 guards of class 1 / 2 / 4 / 3 / 5
-# (Head, Chest, Legs, Back, Accessory), 7 use items (2321..). A row is listed only when the item has a name and save bit 0x1 (held at least
-# once, `0x82224b48`) is set; there are no `???` rows. Left page = name, stat block ATK DEF STR CON INT MND LCK and the description; X = Sort.
-# INFERRED: tab names (the original uses icons), the stat block contents (page class 0x823fd200 not read: weapon ATK / DEF / bonus columns,
-# guard DEF / bonus columns), the list position, only two sort orders (the original cycles By Type / By Value / By Strength and a type filter).
-# Ranges without a table in the Godot catalogue (kinds 10, 11) have no names and list nothing.
+# Item Compendium page 0x1d (`0x823fadf0` ctor, init `0x823fb078`, input `0x823fb310`; docs/menus/item-compendium.md): eight icon tabs (LB / RB), the 12-row list of items held
+# at least once, the stat block / resist grid / rarity stars / item icon of the cursor item on the left page, the X sort chooser in the right page. Widgets come from the exe table
+# (assets/json/menus/item_compendium.json via MenuWidgetTable); contents, sort and stats are ItemCompendiumData (item tables, text table, save). B returns to the caller with `closed`.
 class_name ItemCompendium extends MenuFrame
 signal closed
-const INK := Color(0.1, 0.07, 0.05)
-const TAB_NAMES := ["Weapons", "Skills", "Head", "Chest", "Legs", "Back", "Accessories", "Items"]
-const GUARD_CLASS := {2: 1, 3: 2, 4: 4, 5: 3, 6: 5}   # tab -> guard class (o0c): Head 1, Chest 2, Legs 4, Back 3, Accessory 5
-const SKILL_KINDS := [5, 6, 7, 8, 9, 10, 11, 12]
-const WEAPON_BONUS := {"STR": "o0e", "INT": "o10", "CON": "o12", "MND": "o14", "LCK": "o16"}
-const STAT_ORDER := ["ATK", "DEF", "STR", "CON", "INT", "MND", "LCK"]
+const PAGE := "item_compendium"
+const K := MenuWidgetTable.K
+const ROWS := 12
+const W_TITLE := 1
+const W_STAT_LABEL := 2
+const W_STAT_VALUE := 9
+const W_GRID := 16
+const W_NAME := 27
+const W_DESC := 28
+const W_BACK := 29
+const W_SORT := 30
+const W_ROW := 31
+const W_SORT_LABEL := 44
+const TITLE_X := 816.0 * K
+const ROW_X := 1300.0 * K
+const ROW_BOTTOM_0 := 242.67
+const ROW_PITCH := 32.0
+const PEN_X := 853.33
+const PEN_DY_UP := 9.33    # pen y = row bottom - 9.33
+const MARKER_UP := Vector2(1000, 186.67)
+const MARKER_DOWN := Vector2(1000, 613.33)
+const BONE_AT := Vector2(1170.67, 224.0)
+const BONE_LEN := 392.67
+const PAGE_STEP := 11
+const ICON_AT := Vector2(346.67, 530.0)
+const ICON_PX := 32.0
+const DESC_PITCH := 42.0 * K
+const STAR_X := 1070.0
+const STAR_STEP := 26.0
+const STAR_Y := 924.0
+const TAB_FRAMES := [161, 163, 20, 21, 22, 23, 165, 26]   # lit (current tab); the others use the dimmed frames below (0x823fc6c8)
+const TAB_FRAMES_DIM := [162, 164, 71, 72, 73, 74, 166, 77]
+const TAB_X0 := 1168.0 + 96.0
+const TAB_STEP := 64.0
+const TAB_Y := 176.0
+const FRAME_ITEM_L := 13
+const FRAME_ITEM_R := 14
+const FRAME_STAR := 2
+const FRAME_LB := 3
+const FRAME_RB := 4
+const GLYPH_B := Vector2(400, 651.33)
+const GLYPH_X := Vector2(560, 651.33)
 var save: SaveData
+var char_id := SaveData.SOMA
+var table: MenuWidgetTable
 var tab_index := 0
-var sort_alpha := false
+var sort_key := ItemCompendiumData.KEY_DEFAULT
+var sort_label := ""
+var ids: Array = []
+var cursors: Array = []      # per tab cursor (+0xd4 + 4 tab)
+var choosing := false
+var chooser_keys: Array = []
 var pages := Control.new()
+var art := Control.new()
+var dyn := Control.new()     # stars of the cursor item
+var tab_lit: Array = []
+var tab_dim: Array = []
+var mk_up: MenuMarker
+var mk_down: MenuMarker
+var _icons := {}
+var _last_top := 0
 
-static func create(p_save: SaveData) -> ItemCompendium:
+static func create(p_save: SaveData, p_char := SaveData.SOMA) -> ItemCompendium:
 	var c := ItemCompendium.new()
 	c.save = p_save
+	c.char_id = p_char
+	c.cursors.resize(ItemCompendiumData.TABS)
+	c.cursors.fill(0)
 	return c
 
-# Ids of a tab in id order that were held at least once (bit 0x1) and have a name.
 func tab_ids(t: int) -> Array:
-	var out := []
-	var kinds := []
-	match t:
-		0: kinds = [3]
-		1: kinds = SKILL_KINDS
-		7: kinds = [13]
-		_: kinds = [4]
-	for k in kinds:
-		var first := int(ItemCatalog.THRESHOLDS[k - 1])
-		var n := ItemCatalog.table(k).size()
-		for i in n:
-			var id := first + i
-			if not save.seen(id):
-				continue
-			var d := ItemDef.of(id)
-			if d == null or d.item_name == "":
-				continue
-			if t in GUARD_CLASS and d.guard_class() != int(GUARD_CLASS[t]):
-				continue
-			out.append(id)
-	return out
-
-const ART := "res://assets/ui/menu/%s.png"
-const MENU_PAL := "res://assets/ui/opd_menu/p_ui_menu0"   # frames 0 / 2 = the corner vines (LEFT_UP / right_DOWN)
-const TAB_FRAMES := [161, 163, 20, 21, 22, 23, 24, 26]   # p_ui_equip0: sword, arts, head, body, foot, back, ring, Item flask
-const HEADER := "Item Compendium"
-var tab_icons: Array = []
-var grid_icons: Array = []
-var _icons: Array = []   # [TextureRect, ...] built in _ready
-
-func _icon(pos: Vector2, pal_dir: String, frame: int, variant := 0, sz := Shop.ICON_SIZE) -> TextureRect:
-	var r := TextureRect.new()
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	r.position = pos
-	r.size = sz
-	var p := pal_dir + "/frames/%03d.png" % frame
-	if ResourceLoader.exists(p):
-		r.texture = load(p)
-		var m := OpdLoader.make_material(pal_dir)
-		m.set_shader_parameter("palette_offset", variant)
-		r.material = m
-	root.add_child(r)
-	return r
+	return ItemCompendiumData.tab_ids(save, t)
 
 func _ready() -> void:
 	super()
 	layer = 32
-	hint_label.text = HEADER
-	var art := TextureRect.new()   # framed list box over the right page (game art equip_R0)
-	art.texture = load(ART % "equip_R0") if ResourceLoader.exists(ART % "equip_R0") else null
-	art.scale = Vector2(PAGE_SCALE, PAGE_SCALE)
-	art.position = PAGE_R
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(art)
-	root.move_child(art, list.get_index())
-	var vine_l := _icon(Vector2(318, 92), MENU_PAL, 0, 0, Vector2(178, 178))
-	var vine_r := _icon(Vector2(PAGE_L.x + 468 - 178 - 6, 92), MENU_PAL, 0, 0, Vector2(178, 178))
-	vine_r.flip_h = true
-	var dsc := TextureRect.new()   # description frame (shop2_l0 lower ornate frame)
-	if ResourceLoader.exists(ART % "shop2_l0"):
-		var at := AtlasTexture.new()
-		at.atlas = load(ART % "shop2_l0")
-		at.region = Rect2(14, 626, 624, 212)
-		dsc.texture = at
-	dsc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	dsc.position = Vector2(322, 528)
-	dsc.size = Vector2(440, 142)
-	dsc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(dsc)
-	for k in 11:   # resist / bonus grid, 4 x 3 (as the shop list)
-		var gi := _icon(Vector2(344 + 100.0 * (k / 3), 428 + 28.0 * (k % 3)), Shop.ICON_PAL, Shop.GRID_FRAME, 0, Vector2(26, 26))
-		var at := AtlasTexture.new()
-		at.atlas = gi.texture
-		at.region = Rect2(16 + 144 * (k / 3), Shop.GRID_CELL * (k % 3), Shop.GRID_CELL, Shop.GRID_CELL)
-		gi.texture = at if at.atlas else null
-		grid_icons.append(gi)
-	for k in TAB_FRAMES.size():
-		tab_icons.append(_icon(Vector2(846 + 42.0 * k, 100), Shop.ICON_PAL, TAB_FRAMES[k], 1, Vector2(40, 30)))
-	_icon(Vector2(316, 98), Shop.ICON_PAL, Shop.KEY_FRAMES.LB)
-	_icon(Vector2(1204, 98), Shop.ICON_PAL, Shop.KEY_FRAMES.RB)
+	table = MenuWidgetTable.load_page(PAGE)
+	hint_label.text = table.text(0)
+	for node in [art, dyn]:
+		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(node)
+		root.move_child(node, list.get_index())
+	GuidFrame.make(art, FRAME_ITEM_L, Vector2(464, 144))
+	GuidFrame.make(art, FRAME_ITEM_R, Vector2(1168, 144))
+	GuidFrame.make(art, FRAME_LB, Vector2(464, 144))
+	GuidFrame.make(art, FRAME_RB, Vector2(1872, 144))
+	for k in ItemCompendiumData.TABS:
+		var at := Vector2(TAB_X0 + TAB_STEP * k, TAB_Y)
+		tab_lit.append(GuidFrame.make(art, TAB_FRAMES[k], at, 0, 0, GuidFrame.EQUIP))
+		tab_dim.append(GuidFrame.make(art, TAB_FRAMES_DIM[k], at, 0, 0, GuidFrame.EQUIP))
+	_setup_list()
 	pages.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pages.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pages.draw.connect(_draw_pages)
+	ButtonPrompts.bind_redraw(pages)
 	root.add_child(pages)
-	back.connect(close)
-	list.tab.connect(func(d: int): set_tab((tab_index + d + TAB_NAMES.size()) % TAB_NAMES.size()))
-	list.button.connect(func(a: String):
-		if a == "menu_x":
-			sort_alpha = not sort_alpha
-			set_tab(tab_index, true))
-	list.check_on_confirm = false
-	list.position = Vector2(791, 214)
-	list.size = Vector2(400, 396)
-	list.row_h = 33.0
-	list.font_size = 30
-	list.visible_rows = 11
-	set_buttons([["B", "Back"], ["X", "Sort"]])
+	mk_up = MenuMarker.make(MenuMarker.UP, MARKER_UP, pages)
+	mk_down = MenuMarker.make(MenuMarker.DOWN, MARKER_DOWN, pages)
+	set_buttons([])   # B / X cells and "Back" / "Sort" are drawn with the widgets
+	back.connect(_on_back)
+	list.tab.connect(func(d: int): set_tab((tab_index + d + ItemCompendiumData.TABS) % ItemCompendiumData.TABS))
+	list.button.connect(_on_button)
+	list.confirmed.connect(_on_confirmed)
 	set_tab(0)
 
-func set_tab(t: int, keep := false) -> void:
-	var cur := current_id() if keep else 0
+func _setup_list() -> void:
+	list.font = MenuWidgetTable.font_of(1)
+	list.font_size = table.px(W_ROW)
+	list.text_scale = table.scale_of(W_ROW)
+	list.tracking = table.tracking(W_ROW)
+	list.red_offset = Vector2(-0.67, -0.67)
+	list.check_on_confirm = false   # A does nothing
+	list.wrap_fresh_only = true
+	list.middle_scroll = true
+	list.scroll_up_row = 3     # up: top - 1 when cursor <= top + 3
+	list.scroll_down_row = 8   # down: top + 1 when cursor >= top + 8
+	list.tab_se = -1
+	list.row_h = ROW_PITCH
+	list.visible_rows = ROWS
+	list.text_x = 0.0
+	var top_y := ROW_BOTTOM_0 - (ROW_PITCH * 0.5 + list.font_size * 0.35)
+	list.position = Vector2(ROW_X, top_y)
+	list.size = Vector2(BONE_AT.x + 18.0 - ROW_X, ROW_PITCH * ROWS)
+	list.pen_x = PEN_X - ROW_X
+	list.pen_dy = (ROW_BOTTOM_0 - PEN_DY_UP) - (top_y + ROW_PITCH * 0.5)
+	list.bone_y = BONE_AT.y - top_y
+	list.bone_len = BONE_LEN
+
+# ---- tabs, sort, list
+func set_tab(t: int) -> void:
+	if t != tab_index and not cursors.is_empty() and not list.rows.is_empty() and not choosing:
+		cursors[tab_index] = list.index
+	var changed := t != tab_index
 	tab_index = t
-	var ids := tab_ids(t)
-	if sort_alpha:
-		ids.sort_custom(func(a, b): return ItemDef.of(a).item_name.naturalnocasecmp_to(ItemDef.of(b).item_name) < 0)
+	choosing = false
+	sort_key = ItemCompendiumData.KEY_DEFAULT   # the list build ends with key 0x16
+	if changed:
+		MenuList.sfx(2)
+	_rebuild(int(cursors[t]) if changed else 0, false)
+
+# rebuild the list of the tab under the current sort key; `reset_cursor` = after a sort (cursor 0 / first weapon of the type)
+func _rebuild(cursor: int, after_sort: bool) -> void:
+	var mode := ItemCompendiumData.apply_key(sort_key, tab_index)
+	sort_label = mode.label
+	ids = ItemCompendiumData.sort_ids(tab_ids(tab_index), int(mode.mode))
 	var rows := []
-	var sel := 0
 	for id in ids:
-		rows.append({"text": ItemDef.of(id).item_name, "value": id, "hint": HEADER})
-		if id == cur:
-			sel = rows.size() - 1
-	set_rows(rows)
-	if not rows.is_empty():
-		list.index = sel
-		list._scroll()
-		list._place_pen()
-		_on_moved(sel)
-	else:
-		hint_label.text = HEADER
-	pages.queue_redraw()
+		rows.append({"text": ItemDef.of(id).item_name, "value": id, "hint": hint_label.text, "confirm_se": -1})
+	list.set_rows(rows)
+	var c := ItemCompendiumData.cursor_after(ids, sort_key) if after_sort else clampi(cursor, 0, maxi(ids.size() - 1, 0))
+	_place(c)
+
+func _place(cursor: int) -> void:
+	list.index = cursor
+	list.top = ItemCompendiumData.top_for(cursor, list.rows.size(), ROWS)
+	list._place_pen()
+	list.queue_redraw()
+	_last_top = list.top
+	_on_moved(cursor)
 
 func current_id() -> int:
-	return 0 if list.rows.is_empty() else int(list.current().get("value", 0))
+	if choosing or list.rows.is_empty():
+		return 0
+	return int(list.current().get("value", 0))
 
-func close() -> void:
+func _on_moved(_i: int) -> void:
+	hint_label.text = table.text(0)
+	_refresh_markers()
+	_refresh_dyn()
+	pages.queue_redraw()
+
+func _refresh_markers() -> void:
+	if mk_up == null:
+		return
+	var n := list.rows.size()
+	mk_up.enabled = list.top > 0
+	mk_down.enabled = n >= ROWS + 1 and list.top < n - ROWS
+	if list.top < _last_top:
+		mk_up.pulse()
+	elif list.top > _last_top:
+		mk_down.pulse()
+	_last_top = list.top
+	for k in tab_lit.size():
+		tab_lit[k].visible = k == tab_index
+		tab_dim[k].visible = k != tab_index
+
+func _refresh_dyn() -> void:
+	for c in dyn.get_children():
+		c.queue_free()
+		dyn.remove_child(c)
+	var id := current_id()
+	if id == 0:
+		return
+	for j in ItemCompendiumData.rarity(ItemDef.of(id)):   # rarity stars from x 1070 leftwards
+		GuidFrame.make(dyn, FRAME_STAR, Vector2(STAR_X - STAR_STEP * j, STAR_Y))
+
+# ---- input: X chooser, LT / RT, B
+func _on_button(action: String) -> void:
+	if action == "menu_x":
+		if not choosing and not list.rows.is_empty():
+			_open_chooser()
+	elif action == "menu_lt" or action == "menu_rt":
+		_page_step(-PAGE_STEP if action == "menu_lt" else PAGE_STEP)
+
+# cursor -+ 11, top - 11 / min(top + 11, count - 12); kind 1 only when the cursor moved
+func _page_step(d: int) -> void:
+	var n := list.rows.size()
+	if n == 0:
+		return
+	var c := clampi(list.index + d, 0, n - 1)
+	var t := maxi(list.top + d, 0) if d < 0 else mini(list.top + d, maxi(n - ROWS, 0))
+	if c == list.index:
+		return
+	list.index = c
+	list.top = t
+	list._place_pen()
+	list.queue_redraw()
+	MenuList.sfx(MenuList.SE_MOVE)
+	_on_moved(c)
+
+func _open_chooser() -> void:
+	choosing = true
+	chooser_keys = ItemCompendiumData.sort_keys(tab_index, ids)
+	var rows := []
+	for key in chooser_keys:
+		rows.append({"text": ItemCompendiumData.key_name(key), "value": key, "hint": hint_label.text})
+	MenuList.sfx(MenuList.SE_OK)
+	list.set_rows(rows)
+	var c := maxi(chooser_keys.find(sort_key), 0)   # cursor on the current key, top = clamp(c - 6, 0, n - 12)
+	list.index = c
+	list.top = clampi(c - 6, 0, maxi(rows.size() - ROWS, 0))
+	list._place_pen()
+	_last_top = list.top
+	_on_moved(c)
+
+func _on_confirmed(i: int) -> void:
+	if not choosing:
+		return
+	sort_key = int(chooser_keys[i])
+	choosing = false
+	_rebuild(0, true)
+
+func _on_back() -> void:
+	if choosing:   # B: close the chooser and re-apply the old key (the cursor resets too); kind 0 was played by the list
+		choosing = false
+		_rebuild(0, true)
+		return
+	MenuList.sfx(MenuList.SE_PAGE)
 	closed.emit()
 	queue_free()
 
-func _on_moved(_i: int) -> void:
-	hint_label.text = HEADER   # the top bar always reads "Item Compendium"
-	pages.queue_redraw()
-
-# Stat block values of an item: weapons ATK (rec+0x1c) / DEF (rec+0x20) / bonus columns, guards DEF (o3c) / bonus columns; {} for the rest.
-static func stat_block(d: ItemDef) -> Dictionary:
-	var out := {}
-	if d.kind == ItemDef.KIND_WEAPON:
-		out["ATK"] = d.weapon_attack()
-		out["DEF"] = int(d.row.get("o20", 0))
-		for k in WEAPON_BONUS:
-			out[k] = int(d.row.get(WEAPON_BONUS[k], 0))
-	elif d.kind == ItemDef.KIND_GUARD:
-		out["ATK"] = 0
-		out["DEF"] = d.guard_def()
-		for k in ItemDef.GUARD_BONUS:
-			if k in WEAPON_BONUS:
-				out[k] = int(d.row.get(ItemDef.GUARD_BONUS[k], 0))
-	return out
-
+# ---- widgets
 func _draw_pages() -> void:
+	var ink := MenuWidgetTable.INK
 	var id := current_id()
-	var f: Font = font if font else ThemeDB.fallback_font
-	for k in tab_icons.size():
-		(tab_icons[k].material as ShaderMaterial).set_shader_parameter("palette_offset", 0 if k == tab_index else 1)
-	pages.draw_string(f, Vector2(362, 238), HEADER, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, INK)
 	var d := ItemDef.of(id) if id != 0 else null
-	var sb := stat_block(d) if d != null else {}
-	var cols := [["ATK", "STR", "INT", "LCK"], ["DEF", "CON", "MND"]]
-	for c in 2:
-		for r in cols[c].size():
-			var y: float = 304.0 + 27.0 * r
-			var x: float = 384.0 + 175.0 * c
-			pages.draw_string(f, Vector2(x, y), cols[c][r], HORIZONTAL_ALIGNMENT_LEFT, -1, 26, INK)
-			pages.draw_string(f, Vector2(x + 105, y), str(sb.get(cols[c][r], 0)) if d != null else "", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, INK)
-	var rv := Shop.resist_values(id)
-	for k in 11:
-		pages.draw_string(f, Vector2(344 + 100.0 * (k / 3) + 30, 428 + 28.0 * (k % 3) + 21), "%+d" % rv[k], HORIZONTAL_ALIGNMENT_LEFT, 60, 24, INK)
 	if d != null:
-		pages.draw_string(f, Vector2(372, 566), d.item_name, HORIZONTAL_ALIGNMENT_LEFT, 360, 28, INK)
-		pages.draw_multiline_string(f, Vector2(346, 596), d.desc, HORIZONTAL_ALIGNMENT_LEFT, 390, 24, 3, INK)
+		_draw_item(d, ink)
+	for k in 7:   # ATK .. LCK labels
+		table.draw(pages, W_STAT_LABEL + k, table.text(W_STAT_LABEL + k), ink)
+	table.draw(pages, W_BACK, table.text(W_BACK), ink)
+	table.draw(pages, W_SORT, table.text(W_SORT), ink)
+	table.draw(pages, W_SORT_LABEL, sort_label, Color.WHITE)
+	ButtonPrompts.draw_glyph(pages, &"menu_cancel", Rect2(GLYPH_B, Vector2(32, 32)))
+	ButtonPrompts.draw_glyph(pages, &"menu_x", Rect2(GLYPH_X, Vector2(32, 32)))
+
+func _draw_stats(sb: Dictionary, ink: Color) -> void:
+	for k in 7:
+		var s: String = ItemCompendiumData.STAT_ORDER[k]
+		if sb.has(s):
+			table.draw(pages, W_STAT_VALUE + k, "%d" % ItemCompendiumData.clamp_stat(int(sb[s])), ink)
+
+func _draw_item(d: ItemDef, ink: Color) -> void:
+	table.draw(pages, W_TITLE, d.item_name, ink, TITLE_X)
+	_draw_stats(ItemCompendiumData.stat_block(d), ink)
+	if d.kind == ItemDef.KIND_GUARD or d.kind == ItemDef.KIND_SOUL:
+		var g := ItemCompendiumData.resist_grid(d)
+		for k in 11:
+			table.draw(pages, W_GRID + k, "%+d" % ItemCompendiumData.clamp_stat(int(g[k])), ink)
+	table.draw(pages, W_NAME, d.item_name, ink)
+	var lines: PackedStringArray = d.desc.split("\n")
+	for k in lines.size():
+		table.draw(pages, W_DESC, lines[k], ink, NAN, table.pos(W_DESC).y + DESC_PITCH * k)
+	var id := current_id()
+	if not _icons.has(id):   # keep the texture alive: the canvas only holds its RID
+		_icons[id] = Pickup.icon_texture(id)
+	var t: Texture2D = _icons[id]
+	if t != null:
+		pages.draw_texture_rect(t, Rect2(ICON_AT, Vector2(ICON_PX, ICON_PX)), false)   # 0x823c9448 cell, drawn 48 px = 32 at 720p

@@ -42,6 +42,7 @@ func _init() -> void:
 	th.check_eq("Done after a change: closed(true) (no save before boot)", got, [true])
 	s.queue_free()
 	await process_frame
+	await _leave_reapply()
 	await _jukebox()
 	_override()
 	th.finish()
@@ -138,3 +139,31 @@ func _override() -> void:   # MN-sound-settings-7 (0x82593438)
 	th.check_eq("BgmPlayer.play_stage uses the override", b.cue_name, "BGM_3_3")
 	b.queue_free()
 	SaveData.set_current(SaveData.new_game())
+
+# MN-sound-settings-8: leaving re-picks the sound camera mode from the stage camera's zoom (Full Screen + Play All SFX -> mode 11)
+func _leave_reapply() -> void:
+	var host := Node2D.new()
+	var cam := PlayerCamera.new()
+	host.add_child(cam)
+	root.add_child(host)
+	cam.setup(Vector2(2000, 1000))
+	cam.make_current()
+	for i in PlayerCamera.slots.size():
+		if PlayerCamera.slots[i] == PlayerCamera.FULL:
+			cam.slot = i
+	th.check_near("Full Screen: sound zoom 0", cam.sound_zoom(), 0.0)
+	var s := SoundSettings.create(SaveData.current())
+	root.add_child(s)
+	await process_frame
+	s.save.block[SaveData.O_VOLUMES + 3] = 1
+	SePlayer.cam_mode = 9
+	await s._leave()
+	th.check_eq("leave with Play All SFX in Full Screen: mode 11", SePlayer.cam_mode, 11)
+	var s2 := SoundSettings.create(SaveData.current())
+	root.add_child(s2)
+	await process_frame
+	s2.save.block[SaveData.O_VOLUMES + 3] = 0
+	await s2._leave()
+	th.check_eq("Play All SFX off: mode 10", SePlayer.cam_mode, 10)
+	host.queue_free()
+	await process_frame
