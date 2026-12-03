@@ -384,7 +384,7 @@ func _play(n: String, raw := false) -> void:   # raw: a name of this character's
 	var loop := not (attack != null and n in attack.body_names()) and not n in CharacterSpells.cast_anim_names() and not n in ["a%03d" % A_JUMP, "a%03d" % A_DOUBLE_JUMP, "a%03d" % A_ATTACK, "a%03d" % A_CROUCH_ATTACK, "a%03d" % A_ATTACK_AIR, "a%03d" % A_HURT, "a%03d" % A_HURT_T1, "a%03d" % A_HURT_HOP, "a%03d" % A_DEATH, "a%03d" % A_LAND, "a%03d" % A_LAND_MID, "a%03d" % A_LAND_HARD, "a%03d" % A_LAND_ROLL, "a%03d" % A_TURN, "a%03d" % A_JUMP_WALK, "a%03d" % A_BACKDASH]
 	# Double jump (DLL 0x20) and fall (0x22) loop or hold by this character's own table mode (2 = loop, else play once and hold).
 	# Soma and every other character have mode 0 for both except Fuma's spin (0x20 mode 2); the fall used to loop for all of them.
-	if def != null and not _remap.is_empty():
+	if def != null:
 		if n == "a%03d" % A_DOUBLE_JUMP:
 			loop = def.mode_of(0x20) == 2
 		elif n == "a%03d" % A_FALL:
@@ -428,6 +428,8 @@ func absorbs_glyphs() -> bool:
 	return look_up and def != null and def.key == "Shanoa"
 
 # Plays a DLL anim id through this character's table (animmap.json); mode 2 loops, others play once and hold.
+var _last_dll_anim_id := -1
+
 func _play_dll(id: int) -> void:
 	var d: CharacterDef = def
 	var o := d.opd_of(id) if d != null else -1
@@ -437,12 +439,16 @@ func _play_dll(id: int) -> void:
 	if o < 0:
 		return
 	var n := "a%03d" % o
-	if cur_anim == "#" + n:
+	if cur_anim == "#" + n and _last_dll_anim_id == id:
 		return
+	var same_art_new_state := cur_anim == "#" + n and _last_dll_anim_id != id
+	_last_dll_anim_id = id
 	cur_anim = "#" + n
 	spr.sprite_frames.set_animation_loop(n, (d.mode_of(id) if d != null else 0) == 2)
 	_set_colour_shown(d.colour_on(id) if d != null else not (id >= 0x40 and id <= 0x45))
 	_body.play(n)
+	if same_art_new_state:
+		spr.set_frame_and_progress(0, 0.0)
 
 func _air(s: Air) -> void:   # ChangeState for the jump family
 	air = s
@@ -1132,9 +1138,11 @@ func _physics_process(delta: float) -> void:
 			_dust_start(0xa)   # Function_830ACD18: effect event 0xc param 0 -> dust kind 1 (state 0xa)
 			se(5 if def != null and def.slide_se2 else 4)   # Function_830ACD18 pushes 4 SE_PL_SLIDE1, 5 SE_PL_SLIDE2 when vt+0x248 is set (CharacterDef.slide_se2; CONFIRMED ids)
 			slide_vx = SLIDE_SPEED * WALK * _boost(2) * facing   # Slick Boots (t 2) x(1 + 0.01 x P.18c); decel stays on the base speed
+	var turn_started := false
 	if dir != 0 and not crouching:
 		if dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
 			turn_t = TURN_TIME
+			turn_started = true
 		if not (def != null and def.air_swing_locks_facing and attack != null and attack.attacking and attack.air and not on_ground):
 			facing = dir
 	# horizontal (1 px steps; walk up slopes by lifting up to 2 px, snap back down when grounded)
@@ -1355,11 +1363,16 @@ func _physics_process(delta: float) -> void:
 		_play_dll(0x16)
 	elif _stop_t > 0.0:   # state 4 walk stop: anim 0xd once, then idle
 		_play_dll(0xd)
-	elif turn_t > 0.0 and on_ground and (dir == 0 or vx == 0.0):
-		_play("a%03d" % A_TURN)
+	elif turn_t > 0.0 and on_ground:
+		# A new reversal restarts the turn even if the same animation is already running.
+		if turn_started:
+			cur_anim = ""
+		_play_dll(0x11)
+		if turn_started:
+			spr.set_frame_and_progress(0, 0.0)
 	elif dir != 0 and vx != 0.0:
 		if exe_state == 5:   # state 5 turn with a direction held: its own anim (0x11), so walk start 9 begins with state 2 (it used to run out under the turn and hold its last frame through state 2: the "walk slides" report, Discord 2026-12-01)
-			_play("a%03d" % A_TURN)
+			_play_dll(9)   # turn timer ended; the derived state catches up on the next tick
 		elif exe_state == 3:   # state 3: the walk loop (anim 0xc)
 			_play("a%03d" % A_WALK)
 		elif exe_state == 0x15 or exe_state == 0x11:   # walk out of a light landing: anim 0xb
