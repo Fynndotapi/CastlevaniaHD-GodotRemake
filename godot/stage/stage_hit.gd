@@ -444,6 +444,24 @@ func oneway_floor(px: int, py: int) -> bool:
 				return true
 	return false
 
+func rising_floor_y(x: int, old_feet: float, next_feet: float, box: Rect2, drop_y: int) -> float:
+	var result := INF
+	for m in movers:
+		if not m is StageMover or not m.active() or m.motion_frame != Engine.get_physics_frames():
+			continue
+		var r: Rect2 = m.rect()
+		var old: Rect2 = m.previous_rect
+		# Match the integer rows used by oneway_floor, including subpixel positions on a top row.
+		if r.position.y >= old.position.y or floori(old_feet) > floori(old.position.y) or floori(next_feet) < floori(r.position.y):
+			continue
+		if not m.solid_kind() and floori(r.position.y) <= drop_y:
+			continue
+		for dx in [int(box.position.x), 0, int(box.end.x)]:
+			if x + dx >= r.position.x and x + dx < r.end.x:
+				result = minf(result, floor(r.position.y))
+				break
+	return result
+
 # The shot base tile test at pixel (x, y) (base update 0x824823a0 -> contact check 0x82482ac0, slots +0x15e / +0x160 = 0; Alucard's Tulkas fireball and Shotel, the DLL shots
 # through SomaDllShot.shell_tile): t = the tile type; t = 0 -> contact only on a floor / right-edge probe hit or a solid mover; t != 0 -> none on a water tile with t & 3 == 0,
 # none for half-cell bits 0x30 without slope bits 0xc0, else contact.

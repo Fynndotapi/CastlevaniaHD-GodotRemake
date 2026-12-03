@@ -8,6 +8,9 @@ var solid := false          # kind 0x20000003 (true) / 0x20000001 one-way (false
 var enabled := true
 var moving_flag := false    # kind word bit 29 (0x20000000, WA-AL09i): moveFloor / moveFloor2, balance pans, furiko bob; read by StageHit.moving_collider_at (Daybreak units end on it)
 
+var previous_rect := Rect2()
+var motion_frame := -1
+
 func rect() -> Rect2:
 	return Rect2(position.x - w * 0.5, position.y, w, h)
 
@@ -27,6 +30,8 @@ func _riding(p) -> bool:
 func step(_dt: float) -> void: pass
 
 func update(dt: float, players: Array) -> void:   # called by StageObjects each frame
+	previous_rect = rect()
+	motion_frame = Engine.get_physics_frames()
 	var riders := players.filter(_riding)
 	var before := position
 	step(dt)

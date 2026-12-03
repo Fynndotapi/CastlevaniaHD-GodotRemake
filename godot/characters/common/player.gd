@@ -1250,6 +1250,15 @@ func _physics_process(delta: float) -> void:
 		var ty := fy + vel.y * dt          # explicit Euler: old velocity moves, then accelerate
 		vel.y = min(vel.y + gravity * (WATER_GRAVITY if water else 1.0) * dt, WATER_MAX_FALL if water else MAX_FALL)
 		var ny := y
+		var rising_top := hit.rising_floor_y(x, fy, ty, col_box(), drop_y)
+		# Check an existing top-row overlap even when there is no downward pixel step.
+		if rising_top == INF and ty >= fy and _floor_below(x, y, true):
+			rising_top = float(y)
+		if rising_top != INF:
+			ny = int(rising_top); ty = rising_top
+			on_ground = true
+			_land(vel.y)
+			vel.y = 0.0
 		while int(floor(ty)) != ny:
 			if ty > ny:
 				ny += 1
