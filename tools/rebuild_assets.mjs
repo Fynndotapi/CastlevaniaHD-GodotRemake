@@ -3,9 +3,11 @@
 // Usage:
 //   node tools/rebuild_assets.mjs [--zip <file.zip>] [--tu <TU file>|--no-tu] [--work <dir>] [--no-audio] [--force]   rebuild (skips steps whose output exists unless --force)
 //   node tools/rebuild_assets.mjs --verify [--no-audio]       check generated files against tools/assets.sha256
+//   node tools/rebuild_assets.mjs --list                      show which game files were found below game/
+// --game <dir> (default game/): where the game files are: raw console packages (any folder layout) or one zip per package.
 //   node tools/rebuild_assets.mjs --update-manifest [--no-audio]   rewrite tools/assets.sha256 from the files on disk (--no-audio keeps old audio entries)
 // --work (default _scratch/rebuild, git-ignored) holds the unzipped package and the extracted game files.
-// --tu: Dec 2011 title update (STFS LIVE, default: game/update/TU_*). Its data files are overlaid on the base
+// --tu: Dec 2011 title update (STFS LIVE, default: the TU_* file below game/). Its data files are overlaid on the base
 // extraction and the .xexp/.dllp delta patches are applied (tools/xexpatch.mjs); the target is the patched game.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,15 +21,54 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-// Original game files live in game/ (git-ignored): game/base (XBLA zip), game/update (title update), game/dlc (DLC packages).
-const GAME = path.join(ROOT, 'game');
-const firstIn = (dir, re) => { const d = path.join(GAME, dir); return fs.existsSync(d) ? (fs.readdirSync(d).filter((f) => re.test(f)).map((f) => path.join(d, f))[0] || null) : null; };
-const ZIP = opt('--zip') ? path.resolve(opt('--zip')) : (firstIn('base', /\.zip$/i) || path.join(GAME, 'base', 'Castlevania - Harmony of Despair (World) (XBLA).zip'));
+// Original game files live in game/ (git-ignored, ASSETS.md), anywhere below it: the raw STFS packages as copied off
+// the console (fixed content file names, PACKAGES below; title update TU_*), or No-Intro style zips holding one package each.
+const GAME = path.resolve(ROOT, opt('--game', 'game'));
 const WORK = path.resolve(ROOT, opt('--work', '_scratch/rebuild'));
 const MANIFEST = path.join(ROOT, 'tools', 'assets.sha256');
 const NO_AUDIO = flag('--no-audio');
 const FORCE = flag('--force');
-const TU = flag('--no-tu') ? null : opt('--tu') ? path.resolve(opt('--tu')) : firstIn('update', /^TU_/);
+// Content file name -> [package name (= its No-Intro zip name; DLC are numbered in this name's sort order), SHA-256 of the raw file]
+const PACKAGES = {
+  '652844FE3155A56E8CE9CA6EF3D78208784BB55558': ['Castlevania - Harmony of Despair (World) (XBLA)', 'b88c0a2481685dad0fbc9e4ef3589cd1a601bb10952389edb723e1eb78b6d49e'],
+  '36DA9EF296B35F21C2470D71D9A21F5F8DFC6DDE58': ['Castlevania - Harmony of Despair - Beauty, Desire, Situation Dire Map Pack (World) (Addon)', '8c1217d41afbad81e6e946a8a5e4ada7a2cbeaf13a0a88cb68859e00786c6609'],
+  '8DB70085912C5829AC27A086CB48D8B39E2744FA58': ['Castlevania - Harmony of Despair - Extra Stage - Lord of Flies (World) (Addon)', '2a554efc8c7e0c7d06f98a4630df4defae25f748de588fb765af71015d3f93c8'],
+  'B7ED140B15B0633AF9A9CDC03BA3FCDCAE40188D58': ['Castlevania - Harmony of Despair - Extra Stage - Origins (World) (Addon)', '5b630862868b6123514362177efab52d97ef0fe0c6af4ac4efb1f78adc478130'],
+  'E939382FFF0128B6E9FBA68C8F1BDB186EA8ABA758': ['Castlevania - Harmony of Despair - Extra Stage - The Legend of Fuma (World) (Addon)', '65603f296008cc0531fcc5af5b856075b2d1697f7f0ff48145b9b1df256c8855'],
+  '9CF520072EB8FA1F1BFFAE7F2C4CC375043CDA9658': ['Castlevania - Harmony of Despair - Extra Stage - The One Who is Many (World) (Addon)', '4e7f4fa7ac24381bf6de96f65b43a5e82eb2539998966641987bbe5a8a54006e'],
+  '4409D8560E8F59DEDB448006A29C59A848CD5EE358': ['Castlevania - Harmony of Despair - Getsu Fuma Character Pack (World) (Addon)', 'e5bcb5fa8615985289e4c5ef37bc49d45ed6a99829d0a7f090958bf65a874546'],
+  '6B3288174B104C3F6DAB3745EFD926FAE1633C9158': ['Castlevania - Harmony of Despair - Julius Belmont Character Pack (World) (Addon)', 'fee8b22bfaa015746db5f40c0bbeb8f94f596db22088478e07ff99e15147c722'],
+  '7BCC4D1584357909C3590FD2CF556CB5C461841758': ['Castlevania - Harmony of Despair - Maria Rendard Character Pack (World) (Addon)', 'f644b742e82e0374b740ea61114a1bc1b70ff351a0449ba104042ebe6d2df78a'],
+  'F8DC444EBF6B95EF7B512EBEF08166CF19BE00C058': ['Castlevania - Harmony of Despair - Music Pack 1 (World) (Addon)', '6a8d2f6cf213cc09b1631f885e253708840ef66bc8f5ad74e8946a238d3da963'],
+  'EFF0D697C13160626B286CDB8845F984F0E3A8C558': ['Castlevania - Harmony of Despair - Music Pack 2 (World) (Addon)', 'ffdf11c9597d6a139630f10abcdad485cd92e9cff642e8b78d48a9badba30151'],
+  '790C6B622EF79C9F915DE7B07A9689061C04592858': ['Castlevania - Harmony of Despair - Richter Belmont Character Pack (World) (Addon)', '41be59f495d87baaf3c363889300ab357302adb8a754af744d628e09ea515293'],
+  '2DFBA40020122B64483033DAAF9ABDCA3D88E1CB58': ['Castlevania - Harmony of Despair - Simon Belmont Character Pack (World) (Addon)', '36c4985d7112c4fc4e89f35503e2d624392dfeb71445bb50a5bbf8b88ae68aa3'],
+  '8DCC2DA228A8A90B6779B50577552677467E899A58': ['Castlevania - Harmony of Despair - Yoko Belnades Character Pack (World) (Addon)', 'e370b03b12617dc3c9f20899499eb53b9016044ab720c35eaa0a7fed49e57429'],
+};
+const BASE_NAME = PACKAGES['652844FE3155A56E8CE9CA6EF3D78208784BB55558'][0];
+// Every package found below game/: { name, file, zip, sha256 (raw packages only) }. A raw file wins over a zip of the same package.
+const FOUND = (() => {
+  const m = new Map(); let tu = null, tuZip = null;
+  const files = []; (function w(d) { if (fs.existsSync(d)) for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const p = path.join(d, e.name); if (e.isDirectory()) w(p); else files.push(p); } })(GAME);
+  for (const f of files) {
+    const b = path.basename(f);
+    if (/^TU_/i.test(b)) { tu ??= f; continue; }
+    const k = PACKAGES[b.toUpperCase()];
+    if (k) { m.set(k[0], { name: k[0], file: f, zip: false, sha256: k[1] }); continue; }
+    if (!/\.zip$/i.test(b)) continue;
+    const name = b.replace(/\.zip$/i, '');
+    if (/ - TU \d/i.test(name)) { tuZip ??= f; continue; }
+    if (!m.has(name)) m.set(name, { name, file: f, zip: true });
+  }
+  return { pkgs: m, tu: tu || tuZip };
+})();
+const basePkg = opt('--zip') ? { name: BASE_NAME, file: path.resolve(opt('--zip')), zip: /\.zip$/i.test(opt('--zip')) }
+  : FOUND.pkgs.get(BASE_NAME) || [...FOUND.pkgs.values()].find((p) => p.zip && /\(XBLA\)/i.test(p.name)) || null;
+const ZIP = basePkg ? basePkg.file : null;
+// DLC packages in name order (the package numbers dlcpk/NN depend on it); Music Packs are not used.
+const DLC = [...FOUND.pkgs.values()].filter((p) => p !== basePkg && p.name !== BASE_NAME && !/\(XBLA\)/i.test(p.name) && !/Music Pack/i.test(p.name)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+const TU = flag('--no-tu') ? null : opt('--tu') ? path.resolve(opt('--tu')) : FOUND.tu;
+const TU_ZIP = !!TU && /\.zip$/i.test(TU);
 // Generated trees covered by the manifest. Audio is encoder-dependent (ffmpeg/libvorbis version), so a mismatch there is only a warning.
 const TREES = ['assets/json', 'assets/audio', 'godot/assets'];
 const SOFT = (rel) => rel.startsWith('assets/audio/') || rel.startsWith('godot/assets/audio/');
@@ -67,8 +108,10 @@ function updateManifest() {
   // keep old entries for files this run cannot produce: audio under --no-audio
   if (fs.existsSync(MANIFEST)) for (const [k, h] of readManifest().e) if (!m.has(k) && NO_AUDIO && SOFT(k)) m.set(k, h);
   const lines = ['# sha256  path   (generated by tools/rebuild_assets.mjs --update-manifest)'];
-  if (fs.existsSync(ZIP)) lines.push(`# source-zip ${sha(ZIP)} ${path.basename(ZIP)}`);
-  if (TU && fs.existsSync(TU)) lines.push(`# title-update ${sha(TU)} ${path.basename(TU)}`);
+  const old = fs.existsSync(MANIFEST) ? fs.readFileSync(MANIFEST, 'utf8').split(/\r?\n/) : [];
+  if (basePkg?.zip && fs.existsSync(ZIP)) lines.push(`# source-zip ${sha(ZIP)} ${path.basename(ZIP)}`);
+  else lines.push(...old.filter((l) => l.startsWith('# source-zip ')));   // raw package: keep the zip line (the raw hash is in PACKAGES)
+  if (TU && !TU_ZIP && fs.existsSync(TU)) lines.push(`# title-update ${sha(TU)} ${path.basename(TU)}`);
   for (const k of [...m.keys()].sort()) lines.push(`${m.get(k)}  ${k}`);
   fs.writeFileSync(MANIFEST, lines.join('\n') + '\n');
   log(`manifest: ${m.size} files -> tools/assets.sha256`);
@@ -90,8 +133,9 @@ function verify() {
   let imp = 0; // *.import files only exist after the project was opened in Godot
   for (const [k, h] of e) { if (!have.has(k)) { if (k.endsWith('.import')) imp++; else if (!(SOFT(k) && NO_AUDIO)) miss(k, 'missing'); } else if (have.get(k) !== h) miss(k, 'hash differs'); }
   for (const k of have.keys()) if (!e.has(k)) miss(k, 'not in manifest');
-  if (zip && fs.existsSync(ZIP)) { if (sha(ZIP) !== zip) { bad++; console.log('FAIL source zip hash differs'); } else log('source zip OK'); }
-  if (tu && TU && fs.existsSync(TU)) { if (sha(TU) !== tu) { bad++; console.log('FAIL title update hash differs'); } else log('title update OK'); }
+  if (basePkg && !basePkg.zip && basePkg.sha256 && fs.existsSync(ZIP)) { if (sha(ZIP) !== basePkg.sha256) { bad++; console.log('FAIL game package hash differs'); } else log('game package OK'); }
+  else if (zip && ZIP && fs.existsSync(ZIP)) { if (sha(ZIP) !== zip) { bad++; console.log('FAIL source zip hash differs'); } else log('source zip OK'); }
+  if (tu && TU && !TU_ZIP && fs.existsSync(TU)) { if (sha(TU) !== tu) { bad++; console.log('FAIL title update hash differs'); } else log('title update OK'); }
   if (imp) log(`${imp} Godot *.import files missing (open godot/ in the editor once)`);
   log(`verify: ${e.size} manifest entries, ${bad} failures, ${soft} audio warnings (encoder-dependent)`);
   process.exit(bad ? 1 : 0);
@@ -116,8 +160,11 @@ function unzip(zipPath, outDir) {
     return { name, out, method, src };
   }
 }
-async function extractZip() {
-  const z = unzip(ZIP, path.join(WORK, 'pkg'));
+// Raw STFS file of a package: the file itself, or its one entry unzipped into tmp.
+async function rawPackage(file, tmp) {
+  if (!/\.zip$/i.test(file)) return file;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const z = unzip(file, tmp);
   await new Promise((res, rej) => {
     const dst = fs.createWriteStream(z.out); const s = z.method === 8 ? z.src.pipe(zlib.createInflateRaw()) : z.src;
     s.on('error', rej); dst.on('finish', res); dst.on('error', rej); s.pipe(dst);
@@ -126,14 +173,16 @@ async function extractZip() {
 }
 
 // ---- title update: overlay full files, patch default.xex + player DLLs in place (originals kept as *.base) ----
-function applyTitleUpdate(ex, mark) {
+async function applyTitleUpdate(ex, mark) {
   if (!fs.existsSync(TU)) throw new Error(`title update not found: ${TU}`);
-  const id = sha(TU);
+  const tuFile = await rawPackage(TU, path.join(WORK, 'tupkg'));
+  const id = sha(tuFile);
   if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8').trim() === id) { log('1b  title update already applied, skipping'); return; }
   if (fs.existsSync(mark)) throw new Error('a different title update was applied; rerun with --force');
   log(`1b  title update ${path.basename(TU)}`);
   const tu = path.join(WORK, 'tu'); fs.rmSync(tu, { recursive: true, force: true });
-  node('stfs_extract.mjs', TU, tu);
+  node('stfs_extract.mjs', tuFile, tu);
+  if (TU_ZIP) fs.rmSync(path.join(WORK, 'tupkg'), { recursive: true, force: true });
   let n = 0;
   for (const f of walk(tu)) {
     const r = path.relative(tu, f); const dst = path.join(ex, r);
@@ -172,12 +221,11 @@ function stageToGodot(id, data) {
   if (id === "00_00") for (const nm of ["survival_set", "survival_set_hard"]) { const sp = P(`assets/json/stage/${nm}.json`); if (fs.existsSync(sp)) { const h = JSON.parse(fs.readFileSync(sp, "utf8")); fs.writeFileSync(path.join(s0, `${nm}.json`), JSON.stringify({ spawns: h.spawns, statScale: h.statScale, zones: h.zones, enemies: h.enemies, objects: h.objects }) + '\n'); } }
 }
 
-// ---- DLC stage packages (game/dlc, docs/DLC.md): Map Pack + Extra Stages -> chapters 7-11 ----
+// ---- DLC stage packages (docs/DLC.md): Map Pack + Extra Stages -> chapters 7-11 ----
 // Each package's stageNN_def.dat holds the same 0x98-byte record as the exe stage table (name, map, u32 index = chapter, bgm cue, boss cue).
 async function dlcStages() {
-  const dir = path.join(GAME, 'dlc');
-  const zips = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /Extra Stage|Map Pack/i.test(f) && /\.zip$/i.test(f)).map((f) => path.join(dir, f)) : [];
-  if (!zips.length) { log('5d  no DLC stage packages in game/dlc, skipping'); return; }
+  const zips = DLC.filter((p) => /Extra Stage|Map Pack/i.test(p.name)).map((p) => p.file);
+  if (!zips.length) { log('5d  no DLC stage packages in game/, skipping'); return; }
   log(`5d  DLC stages: ${zips.length} packages -> godot/assets/stageNN_MM, stage_bgm.json, DLC music`);
   const bgmPath = P('godot/assets/stage_bgm.json'); const sb = fs.existsSync(bgmPath) ? JSON.parse(fs.readFileSync(bgmPath, 'utf8')) : {};
   const chapters = {}; const cues = new Set(); const sounds = [];
@@ -185,10 +233,7 @@ async function dlcStages() {
   for (const [i, z] of zips.entries()) {
     const ex = path.join(WORK, 'dlc', String(i));
     if (FORCE || !fs.existsSync(path.join(ex, 'data'))) {
-      fs.rmSync(path.join(WORK, 'dlcpkg'), { recursive: true, force: true });
-      const u = unzip(z, path.join(WORK, 'dlcpkg'));
-      await new Promise((res, rej) => { const dst = fs.createWriteStream(u.out); const s = u.method === 8 ? u.src.pipe(zlib.createInflateRaw()) : u.src; s.on('error', rej); dst.on('finish', res); dst.on('error', rej); s.pipe(dst); });
-      node('stfs_extract.mjs', u.out, ex);
+      node('stfs_extract.mjs', await rawPackage(z, path.join(WORK, 'dlcpkg')), ex);
       fs.rmSync(path.join(WORK, 'dlcpkg'), { recursive: true, force: true });
     }
     const data = path.join(ex, 'data'); const sdir = path.join(data, 'stage');
@@ -230,25 +275,22 @@ async function dlcStages() {
   fs.writeFileSync(loopsPath, JSON.stringify(loops, null, 1) + '\n');
 }
 
-// ---- DLC item tables (game/dlc, docs/DLC_TABLES.md, DLC_IDS.md): data/item/*_dlcNN.dat -> assets/json/<table>_dlc_named.json ----
+// ---- DLC item tables (docs/DLC_TABLES.md, DLC_IDS.md): data/item/*_dlcNN.dat -> assets/json/<table>_dlc_named.json ----
 // Global id of DLC row i = kind base + H + i, H = file header word 0x0c (DLC_IDS.md section 2), so each row carries `local` = H + i and
 // ItemCatalog places it at that index after the base rows. Row layout = the base *_named.json record (id/text_id + oXX s16 columns for
 // the tables whose base record starts with the id pair, oXX from 0x00 for weapons and subweapons) plus name / desc / package.
 const DLC_ITEM_TABLES = ['weaponset', 'guardset', 'subweaponset', 'soulset', 'learningset', 'glyphset', 'specialset', 'useset'];
 const ID_PAIR = new Set(['guardset', 'soulset', 'learningset', 'glyphset', 'specialset', 'useset']);   // base records start with {id, text_id}
-// Extract every non-music DLC package (sorted file order -> _scratch/rebuild/dlcpk/00..) once; returns the root, or null when game/dlc has none.
+// Extract every non-music DLC package (package name order -> _scratch/rebuild/dlcpk/00..) once; returns the root, or null when game/ has none.
 async function dlcExtractAll() {
-  const dir = path.join(GAME, 'dlc');
-  const zips = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.zip$/i.test(f) && !/TU \d|Music Pack/i.test(f)).sort().map((f) => path.join(dir, f)) : [];
+  const zips = DLC.map((p) => p.file);
   if (!zips.length) return null;
   const root = path.join(WORK, 'dlcpk');
   for (const [i, z] of zips.entries()) {
     const ex = path.join(root, String(i).padStart(2, '0'));
     if (FORCE || !fs.existsSync(path.join(ex, 'data'))) {
-      const tmp = path.join(WORK, 'dlcpkg_items'); fs.rmSync(tmp, { recursive: true, force: true });
-      const u = unzip(z, tmp);
-      await new Promise((res, rej) => { const dst = fs.createWriteStream(u.out); const s = u.method === 8 ? u.src.pipe(zlib.createInflateRaw()) : u.src; s.on('error', rej); dst.on('finish', res); dst.on('error', rej); s.pipe(dst); });
-      node('stfs_extract.mjs', u.out, ex);
+      const tmp = path.join(WORK, 'dlcpkg_items');
+      node('stfs_extract.mjs', await rawPackage(z, tmp), ex);
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
@@ -256,7 +298,7 @@ async function dlcExtractAll() {
 }
 async function dlcItems() {
   const root = await dlcExtractAll();
-  if (!root) { log('5e  no DLC packages in game/dlc, skipping DLC items'); return; }
+  if (!root) { log('5e  no DLC packages in game/, skipping DLC items'); return; }
   log(`5e  DLC item tables: ${fs.readdirSync(root).length} packages -> assets/json/<table>_dlc_named.json`);
   const dec = path.join(WORK, 'dlc_decoded');
   fs.rmSync(dec, { recursive: true, force: true });
@@ -285,7 +327,7 @@ async function dlcItems() {
 // ---- eraseWall DLC pictures (docs/gimmicks/eraseWall.md fix 1): data/gimmick/ewall/ewall<p0>_<p1>.dds of the DLC packs (03_00..02 in 00_09, 07_00..01 in 00_11) -> godot/assets/gimmicks/ewall/<name>.png ----
 async function dlcEwall() {
   const root = await dlcExtractAll();
-  if (!root) { log('5g  no DLC packages in game/dlc, skipping the eraseWall pictures'); return; }
+  if (!root) { log('5g  no DLC packages in game/, skipping the eraseWall pictures'); return; }
   log('5g  DLC eraseWall pictures -> godot/assets/gimmicks/ewall');
   fs.mkdirSync(P('godot/assets/gimmicks/ewall'), { recursive: true });
   for (const pk of fs.readdirSync(root).sort()) {
@@ -298,7 +340,7 @@ async function dlcEwall() {
 // ---- DLC character packs (docs/DLC_CHARACTERS.md): file inventory, player_<name>.def, text, sprites -> godot/assets/players (+ fx/weapon), anim maps -> animmap.json ----
 async function dlcCharacters() {
   const root = await dlcExtractAll();
-  if (!root) { log('5f  no DLC packages in game/dlc, skipping DLC characters'); return; }
+  if (!root) { log('5f  no DLC packages in game/, skipping DLC characters'); return; }
   log('5f  DLC characters: sprites -> godot/assets/players + fx/weapon, anim maps -> players/animmap.json, assets/json/dlc_characters.json');
   fs.mkdirSync(P('godot/assets/players'), { recursive: true });
   node('dlc_characters.mjs', root, ROOT);
@@ -343,7 +385,7 @@ async function dlcCharacters() {
 // Separate from the base bake (4b) so index.json of godot/assets/enemies stays as it is. Audit: tools/enemy_audit.mjs, docs/CHAPTER2_ENEMIES.md.
 async function dlcEnemies() {
   const root = await dlcExtractAll();
-  if (!root) { log('5g  no DLC packages in game/dlc, skipping DLC enemies'); return; }
+  if (!root) { log('5g  no DLC packages in game/, skipping DLC enemies'); return; }
   log('5g  DLC enemy sprites -> godot/assets/enemies_dlc/<package>/<dll folder>/<id>');
   for (const pk of fs.readdirSync(root).sort()) {
     const src = path.join(root, pk, 'data/enemy');
@@ -355,18 +397,18 @@ async function dlcEnemies() {
 
 // ---- pipeline ----
 async function rebuild() {
-  if (!fs.existsSync(ZIP)) throw new Error(`source zip not found: ${ZIP} (use --zip)`);
+  if (!ZIP || !fs.existsSync(ZIP)) throw new Error(`game package not found below ${GAME}${ZIP ? ': ' + ZIP : ''}. Copy the XBLA package (${'652844FE3155A56E8CE9CA6EF3D78208784BB55558'}) or its zip into game/, see ASSETS.md`);
   const ex = path.join(WORK, 'extracted'); const data = path.join(ex, 'data');
   const mark = path.join(ex, '.title_update');
   if (FORCE || !fs.existsSync(path.join(data, 'sound'))) {
-    log('1/6 unzip + STFS extract');
-    const pkg = await extractZip();
+    log(`1/6 STFS extract ${path.relative(ROOT, ZIP)}`);
+    const pkg = await rawPackage(ZIP, path.join(WORK, 'pkg'));
     node('stfs_extract.mjs', pkg, ex);
     fs.rmSync(path.join(WORK, 'pkg'), { recursive: true, force: true });
     fs.rmSync(mark, { force: true });
   } else log('1/6 extracted files present, skipping (use --force)');
-  if (TU) applyTitleUpdate(ex, mark);
-  else log('1b  no title update (--no-tu or no game/update/TU_* file): assets = launch version');
+  if (TU) await applyTitleUpdate(ex, mark);
+  else log('1b  no title update (--no-tu or no TU_* file below game/): assets = launch version');
 
   log('2/6 tables + text -> assets/json');
   fs.mkdirSync(P('assets/json'), { recursive: true });
@@ -470,7 +512,15 @@ async function rebuild() {
   log('done. Run with --verify to compare against tools/assets.sha256');
 }
 
-if (flag('--verify')) verify();
+function listPackages() {
+  log(`game files below ${GAME}:`);
+  log(`  game          ${basePkg ? path.relative(GAME, basePkg.file) : 'MISSING'}`);
+  log(`  title update  ${TU ? path.relative(GAME, TU) : 'none (assets = launch version)'}`);
+  for (const p of DLC) log(`  DLC           ${p.name.replace('Castlevania - Harmony of Despair - ', '').replace(' (World) (Addon)', '')}  (${path.relative(GAME, p.file)})`);
+  if (!DLC.length) log('  DLC           none');
+}
+if (flag('--list')) listPackages();
+else if (flag('--verify')) verify();
 else if (flag('--update-manifest')) updateManifest();
 else if (flag('--dlc-characters-only')) dlcCharacters().catch((e) => { console.error(e.message); process.exit(1); });
 else if (flag('--dlc-ewall-only')) dlcEwall().catch((e) => { console.error(e.message); process.exit(1); });
