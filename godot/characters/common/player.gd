@@ -23,6 +23,16 @@ const CUT_FALL_GRAVITY := 627.2   # DAT_830921ec: state 0x10 Enter 0x830ad380 (a
 # dive kick = state 0x16 (air, down + jump after the double jump), Enter 0x830adec0 / Update 0x830ae0d8
 const KICK_VX := 260.0     # DAT_830921b0, digital direction (analog stick scaling not built)
 const KICK_VY := 450.0     # DAT_830921b4, no gravity while kicking
+const KICK_ANGLED_VY := KICK_VX / tan(deg_to_rad(32.0))   # Prototype normal path, 32 degrees from vertical.
+
+static func dive_kick_velocity(direction: int, wide: bool) -> Vector2:
+	if direction == 0:
+		return Vector2(0.0, KICK_VY)
+	if not wide or not bool(ProjectSettings.get_setting("gameplay/intentional_bugs/wide_angle_dive_kicks", false)):
+		return Vector2(KICK_VX * direction, KICK_ANGLED_VY)
+	# Rotate the normal velocity to 40 degrees; preserve total speed pending original-game measurements.
+	var speed := Vector2(KICK_VX, KICK_ANGLED_VY).length()
+	return Vector2(sin(deg_to_rad(40.0)) * speed * direction, cos(deg_to_rad(40.0)) * speed)
 const KICK_BOUNCE_HOLD := 0.5   # 0x830ae0d8: the bounce rise counts as held for 0.5 s (past CUT_TIME, so it is never cut)
 const KICK_BOUNCE_VY := -300.0  # DAT_830921c0: kick hit something (obj+0x27c set by the exe hit code 0x8244b258) -> state 0xb
 # slide = state 0xa (crouch + jump on solid floor), Enter 0x830acc18 / Update 0x830acd70 (CHARACTER_PHYSICS.md "Slide")
@@ -1139,8 +1149,9 @@ func _physics_process(delta: float) -> void:
 			facing = dir
 	# horizontal (1 px steps; walk up slopes by lifting up to 2 px, snap back down when grounded)
 	var kick_enter := not on_ground and pressed and down_held and air_jump_used and not water and air != Air.RISE and not _air_swing() and (def == null or def.dive_kick)   # FUN_830ab878 -> state 0x16 (not checked in 0xb); DLL vt+0x258 gate
+	var kick_velocity := dive_kick_velocity(dir, not use_script and GameInput.wide_kick(dir)) if kick_enter else Vector2.ZERO
 	if kick_enter:
-		kick_vx = KICK_VX * dir   # set before the move so the entry frame already kicks at 260 px/s
+		kick_vx = kick_velocity.x
 	var vx := slide_vx * dt if slide_t >= 0.0 else (0.0 if crouching else dir * walk_speed() * dt)
 	if kick_enter or air == Air.KICK:
 		vx = kick_vx * dt
@@ -1164,7 +1175,7 @@ func _physics_process(delta: float) -> void:
 		se(0)   # SE_PL_JUMP1: INFERRED (the DLL jump Enter pushes no sound; host consumer not found)
 		_air(Air.RISE)
 	elif kick_enter:
-		vel.y = KICK_VY
+		vel.y = kick_velocity.y
 		gravity = 0.0
 		se(2)   # Function_830ADF90 (dive kick Enter) pushes 2 SE_PL_JUMP_KICK (CONFIRMED)
 		if def != null and def.dive_kick_voice > 0:   # the same Enter writes voice variant vt+0x47c (Julius 4 = VX_JUL_ATK4)

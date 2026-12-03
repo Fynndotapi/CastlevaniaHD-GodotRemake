@@ -1,6 +1,19 @@
 # Input actions (keyboard + Xbox pad). Original default layout: docs/CONTROLS.md.
 class_name GameInput
 const LSTICK_DZ := 7849.0 / 32767.0   # XInput left-stick dead zone
+const WIDE_KICK_MIN := 0.15   # Forgiving test band below the movement threshold.
+const WIDE_KICK_MAX := 0.35
+
+static func wide_kick_qualifies(stick: Vector2, dpad_side: int, dpad_down: bool) -> bool:
+	return dpad_down and dpad_side != 0 and sign(stick.x) == dpad_side and absf(stick.x) >= WIDE_KICK_MIN and absf(stick.x) < WIDE_KICK_MAX and absf(stick.y) < WIDE_KICK_MAX
+
+static func wide_kick(direction: int) -> bool:
+	for device in Input.get_connected_joypads():
+		var side := int(Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_RIGHT)) - int(Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_LEFT))
+		var stick := Vector2(Input.get_joy_axis(device, JOY_AXIS_LEFT_X), Input.get_joy_axis(device, JOY_AXIS_LEFT_Y))
+		if side == direction and wide_kick_qualifies(stick, side, Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_DOWN)):
+			return true
+	return false
 # Local player's menu mode (`player+0x94c`, exe 0x82448160): 0 = play, 1 = input goes to a menu (pause, phrase wheel, book fountain).
 # The stage keeps running; every gameplay read goes through held / just / axis, which return nothing while the mode is not 0.
 # Closing a menu with B (or any button) must not also fire that button in play (V 2026-10-26: B threw a subweapon on leaving the pause menu /
