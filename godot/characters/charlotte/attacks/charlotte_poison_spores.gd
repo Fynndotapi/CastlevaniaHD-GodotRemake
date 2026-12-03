@@ -38,7 +38,7 @@ var frames: Array = []
 var anim_part: Dictionary = {}
 var is_solid := Callable()           # tile test, set by CharacterSpells._add_shot
 
-static func make_burst(facing: int, dmg: float, cast_point: Vector2, type: int, cls: GDScript = null) -> Array:   # cls: subclass (Moldy Corpse: EnemyMoldSpore)
+static func make_burst(facing: int, dmg: float, cast_point: Vector2, type: int, cls: GDScript = null, who: Node = null) -> Array:   # cls: subclass (Moldy Corpse: EnemyMoldSpore)
 	var d := -1 if facing < 0 else 1
 	var at := cast_point + Vector2(OFFSET.x * d, OFFSET.y)
 	var n := count_for(type)
@@ -64,7 +64,7 @@ static func make_burst(facing: int, dmg: float, cast_point: Vector2, type: int, 
 			s.rate = randi_range(100, 199) * 0.1
 			s.z_index = DrawOrder.WEAPON
 			out.append(s)
-	SePlayer.play(SE_BURST, at)
+	Player.attack_se(who, SE_BURST, at) if who != null else SePlayer.play(SE_BURST, at)
 	return out
 
 func _ready() -> void:

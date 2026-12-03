@@ -27,7 +27,7 @@ var accel := 2.0
 var part: Dictionary = {}
 var is_solid := Callable()                  # tile test, set by CharacterSpells._add_shot
 
-static func make_cast(facing: int, dmg: float, cast_point: Vector2, type: int, cls: GDScript = null) -> Array:   # cls: subclass (Man-eating Plant: EnemyDemonseed)
+static func make_cast(facing: int, dmg: float, cast_point: Vector2, type: int, cls: GDScript = null, who: Node = null) -> Array:   # cls: subclass (Man-eating Plant: EnemyDemonseed)
 	var d := -1 if facing < 0 else 1
 	var at := cast_point + Vector2(OFFSET.x * d, OFFSET.y)
 	var out := []
@@ -40,7 +40,7 @@ static func make_cast(facing: int, dmg: float, cast_point: Vector2, type: int, c
 		s.accel = randf_range(2.0, 22.0)
 		s.z_index = DrawOrder.WEAPON
 		out.append(s)
-	SePlayer.play(SE_SPAWN, at)
+	Player.attack_se(who, SE_SPAWN, at) if who != null else SePlayer.play(SE_SPAWN, at)
 	return out
 
 func _ready() -> void:

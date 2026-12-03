@@ -1,6 +1,8 @@
 # Soma (and any character through `def`, roadmap M2/05): walk / jump / crouch with pixel-exact collision against StageHit.
 # Units: px and px/s, dt = 1/60. Movement values from dllSoma.dll, see docs/PLAYER_PHYSICS.md.
 class_name Player extends Node2D
+signal loop_made(id: int, cue: String, offset: Vector2, start: bool)   # a looping cue of this player's attack started / stopped (NetSession relays it, M5/34)
+var _loop_seq := 0
 signal sound_made(cue: String, offset: Vector2)   # offset = where the sound was made relative to the player (shots, spells); a sound this player's console made (NetSession relays it so the other consoles' copies play it, M5/34)
 const DT := 1.0 / 60.0   # nominal physics step
 const DT_MAX := 2.0 / 59.94   # exe main loop 0x82222c08 clamps the measured frame time to this (roadmap M1/08)
@@ -469,6 +471,31 @@ static func attack_cue(n: Node, cue_name: String, pos: Variant = null) -> void:
 		p.se_cue(cue_name, pos)
 	else:
 		SePlayer.play_cue(cue_name, pos)
+
+## Looping cue of an attack object (Bible, Persephone): starts it here and announces start / stop (SOUND_LOOP) under a per-owner handle id. Always returns a handle
+## (a bare node when this console has no audio) so attack_loop_stop can announce the stop; stop it only through attack_loop_stop.
+static func attack_loop(n: Node, id: int, pos: Variant = null) -> AudioStreamPlayer2D:
+	var cue_name := SePlayer.cue(id)
+	var h := SePlayer.play_loop_cue(cue_name, pos)
+	var p := _sound_owner(n)
+	if p == null or cue_name == "":
+		return h
+	if h == null:
+		h = AudioStreamPlayer2D.new()
+	p._loop_seq += 1
+	h.set_meta("net_loop", [p, p._loop_seq])
+	p.loop_made.emit(p._loop_seq, cue_name, (pos - p.position) if pos is Vector2 else Vector2.ZERO, true)
+	return h
+
+static func attack_loop_stop(h: Variant) -> void:   # untyped: a handle freed meanwhile is fine
+	if h == null or not is_instance_valid(h):
+		return
+	if h.has_meta("net_loop"):
+		var info: Array = h.get_meta("net_loop")
+		h.remove_meta("net_loop")
+		if is_instance_valid(info[0]):
+			info[0].loop_made.emit(int(info[1]), "", Vector2.ZERO, false)
+	SePlayer.stop(h)
 
 static func _sound_owner(n: Node) -> Player:
 	var a := n

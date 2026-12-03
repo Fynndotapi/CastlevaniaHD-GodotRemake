@@ -3,7 +3,7 @@
 # copy's own sound_made never fires (no echo) and the owner does not play it twice. Both consoles share this process, so SePlayer.played (the cue log) counts both.
 extends SceneTree
 var th := TestHarness.new(self)
-var port := 25010
+var port := 25011
 func plays(cue: String) -> int:
 	return SePlayer.played.count(cue)
 
@@ -60,12 +60,15 @@ func _init() -> void:
 	var spb := plays(scue)
 	Player.attack_se(spell, 0x1d)
 	th.check("a spell cue reaches the other console too", await th.wait_for(func(): return plays(scue) == spb + 2, 120))
-	# a loop stays owner-only (no relay)
+	# a loop starts on the other console at the copy and stops there when the owner stops it
 	var lb := plays(scue)
-	var h := SePlayer.play_loop(0x1d, shot.position)
-	await th.wait_seconds(0.3)
-	SePlayer.stop(h)
-	th.check("a looping cue is owner-only", plays(scue) == lb + 1, str(plays(scue) - lb))
+	var h := Player.attack_loop(shot, 0x1d, shot.position)
+	th.check("the loop plays on the owner once at once", plays(scue) == lb + 1)
+	th.check("and starts on the other console", await th.wait_for(func(): return plays(scue) == lb + 2 and t[1]._loops.size() == 1, 120))
+	Player.attack_loop_stop(h)
+	th.check("the loop stops there when the owner stops it", await th.wait_for(func(): return t[1]._loops.is_empty(), 120))
+	Player.attack_loop_stop(h)
+	th.check("a second stop is silent", t[1]._loops.is_empty())
 	th.check("no echo from the shots", echoes[0] == 0)
 	# a client's voice goes through the host to the host console's copy
 	var cown: Player = ld[1].players[1]
@@ -73,6 +76,17 @@ func _init() -> void:
 	var vb := plays(vcue)
 	SePlayer.voice(7, cown.position, cown)
 	th.check("the client's voice reaches the host's copy (owner + one)", await th.wait_for(func(): return plays(vcue) == vb + 2, 120), str(plays(vcue) - vb))
+	# a client's loop reaches the host and ends there when that player leaves
+	var ch := Player.attack_loop(cown, 0x1d, cown.position)
+	th.check("the client's loop starts on the host", await th.wait_for(func(): return t[0]._loops.size() == 1, 120))
+	t[0]._on_peer_left(int(t[0].roster[1][0]))
+	th.check("the loop is stopped when its owner leaves", t[0]._loops.is_empty())
+	SePlayer.stop(ch)
+	# a Charlotte static spawner announces its cue through the owner it is given
+	var seed_cue := SePlayer.cue(CharlotteDemonseed.SE_SPAWN)
+	var seb := plays(seed_cue)
+	CharlotteDemonseed.make_cast(1, 1.0, own.position, 0, null, own)
+	th.check("the Demonseed spawn cue reaches the other console", await th.wait_for(func(): return plays(seed_cue) == seb + 2, 120), str(plays(seed_cue) - seb))
 	for n in t:
 		n.shutdown()
 	th.finish()

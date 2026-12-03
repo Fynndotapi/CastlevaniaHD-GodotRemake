@@ -57,7 +57,7 @@ var spread := SPREAD                         # emitter +0x180 (Glasya Labolas 0.
 var scale0 := SCALE0                         # vt+0x90 scale range (Glasya Labolas 0.1 / 0.6)
 var scale1 := SCALE1
 
-static func make_emitter(facing: int, dmg: float, cast_point: Vector2, type: int, follow_cb: Callable, shot_cb: Callable) -> CharlotteAcidBubbles:
+static func make_emitter(facing: int, dmg: float, cast_point: Vector2, type: int, follow_cb: Callable, shot_cb: Callable, who: Node = null) -> CharlotteAcidBubbles:
 	var e := CharlotteAcidBubbles.new()
 	e.emitter = true
 	e.harmful = false
@@ -67,7 +67,7 @@ static func make_emitter(facing: int, dmg: float, cast_point: Vector2, type: int
 	e.follow = follow_cb
 	e.on_shot = shot_cb
 	e.position = cast_point + Vector2(OFFSET.x * e.dir, OFFSET.y)
-	SePlayer.play(SE_EMIT, e.position)
+	Player.attack_se(who, SE_EMIT, e.position) if who != null else SePlayer.play(SE_EMIT, e.position)
 	return e
 
 func _ready() -> void:

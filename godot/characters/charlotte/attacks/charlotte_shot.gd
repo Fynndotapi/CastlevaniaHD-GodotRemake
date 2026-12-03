@@ -61,13 +61,13 @@ static func tag(n: Node, id: int) -> void:
 
 const LEARNING_BASE := 1861
 
-static func make(id: int, facing: int, dmg: float, at: Vector2, level: int, follow: Callable, on_shot: Callable, held: Array, healer := Callable(), targets := Callable()) -> Array:
-	var out := _make(id, facing, dmg, at, level, follow, on_shot, held, healer, targets)
+static func make(id: int, facing: int, dmg: float, at: Vector2, level: int, follow: Callable, on_shot: Callable, held: Array, healer := Callable(), targets := Callable(), who: Node = null) -> Array:
+	var out := _make(id, facing, dmg, at, level, follow, on_shot, held, healer, targets, who)
 	for n in out:
 		tag(n, id)
 	return out
 
-static func _make(id: int, facing: int, dmg: float, at: Vector2, level: int, follow: Callable, on_shot: Callable, held: Array, healer: Callable, targets: Callable) -> Array:
+static func _make(id: int, facing: int, dmg: float, at: Vector2, level: int, follow: Callable, on_shot: Callable, held: Array, healer: Callable, targets: Callable, who: Node = null) -> Array:
 	match id:
 		FIREBALL:
 			var f := CharlotteFireball.new()
@@ -126,17 +126,17 @@ static func _make(id: int, facing: int, dmg: float, at: Vector2, level: int, fol
 		ICE_NEEDLE:
 			return [CharlotteIceNeedle.make_spawner(facing, dmg, at, follow, on_shot)]
 		FEATHERBLADES:
-			return CharlotteFeatherblades.make_cast(facing, dmg, at, level - 1)
+			return CharlotteFeatherblades.make_cast(facing, dmg, at, level - 1, who)
 		FLAME_SHOT:
 			return [CharlotteFlameShot.make(facing, dmg, at)]
 		NIGHTMARE:
 			return [CharlotteNightmare.make(facing, dmg, at)]
 		DEMONSEED:
-			return CharlotteDemonseed.make_cast(facing, dmg, at, level - 1)
+			return CharlotteDemonseed.make_cast(facing, dmg, at, level - 1, null, who)
 		POISON_SPORES:
-			return CharlottePoisonSpores.make_burst(facing, dmg, at, level - 1)
+			return CharlottePoisonSpores.make_burst(facing, dmg, at, level - 1, null, who)
 		ACID_BUBBLES:
-			return [CharlotteAcidBubbles.make_emitter(facing, dmg, at, level - 1, follow, on_shot)]
+			return [CharlotteAcidBubbles.make_emitter(facing, dmg, at, level - 1, follow, on_shot, who)]
 		DEATHSCYTHE:
 			return [CharlotteDeathscythe.make_spawner(facing, dmg, at, level - 1, on_shot)]
 		DELTA_SPARK:

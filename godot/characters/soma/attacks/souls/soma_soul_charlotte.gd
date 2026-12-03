@@ -85,17 +85,17 @@ static func make(li: int, facing: int, dmg: float, at: Vector2, level: int, foll
 		SEA_DEMON:
 			out = [CharlotteIceFang.make(facing, dmg, _adj(li, facing, at, CharlotteIceFang.OFFSET), type)]
 		MAN_EATING_PLANT:
-			out = CharlotteDemonseed.make_cast(facing, dmg, _adj(li, facing, at, CharlotteDemonseed.OFFSET), type)
+			out = CharlotteDemonseed.make_cast(facing, dmg, _adj(li, facing, at, CharlotteDemonseed.OFFSET), type, null, player)
 		MOLDY_CORPSE:
-			out = CharlottePoisonSpores.make_burst(facing, dmg, _adj(li, facing, at, CharlottePoisonSpores.OFFSET), type)
+			out = CharlottePoisonSpores.make_burst(facing, dmg, _adj(li, facing, at, CharlottePoisonSpores.OFFSET), type, null, player)
 		THUNDER_DEMON:
 			out = [CharlotteThunderbolt.make(facing, dmg, _adj(li, facing, at, CharlotteThunderbolt.OFFSET), type)]
 		GLASYA:
-			out = [CharlotteAcidBubbles.make_emitter(facing, dmg, at, type, follow, on_shot)]   # the emitter's own (30 d, -5)
+			out = [CharlotteAcidBubbles.make_emitter(facing, dmg, at, type, follow, on_shot, player)]   # the emitter's own (30 d, -5)
 		ASTARTE:
 			out = CharlotteDeltaSpark.make_cast(facing, dmg, _adj(li, facing, at, CharlotteDeltaSpark.OFFSET), type)
 		HARPY:
-			out = CharlotteFeatherblades.make_cast(facing, dmg, _adj(li, facing, at, CharlotteFeatherblades.OFFSET), type)
+			out = CharlotteFeatherblades.make_cast(facing, dmg, _adj(li, facing, at, CharlotteFeatherblades.OFFSET), type, player)
 		DRACULA:
 			var di := AlucardDarkInferno.new()
 			di.setup_spell(facing, dmg, at)   # + (25 d, 0)

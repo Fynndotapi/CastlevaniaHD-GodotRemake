@@ -147,7 +147,7 @@ func _push() -> Array:
 	var rt := rehit_of(id)
 	var held: Array = []
 	var made := CharlotteShot.make(id, player.facing if "facing" in player else 1, spell_damage(id), cast_origin(), level_of(id),
-		Callable(self, "cast_origin"), Callable(self, "_late_shot").bind(id, key, rt), held, Callable(self, "_heal"), Callable(self, "_targets"))
+		Callable(self, "cast_origin"), Callable(self, "_late_shot").bind(id, key, rt), held, Callable(self, "_heal"), Callable(self, "_targets"), player)
 	for s in made:
 		if s is ShanoaGlyphShot:
 			(s as ShanoaGlyphShot).bind_feet(player)   # PB-2b

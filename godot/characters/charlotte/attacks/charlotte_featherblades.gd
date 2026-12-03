@@ -46,7 +46,7 @@ var fading := false
 var part: Dictionary = {}
 var is_solid := Callable()
 
-static func make_cast(facing: int, dmg: float, cast_point: Vector2, type: int) -> Array:
+static func make_cast(facing: int, dmg: float, cast_point: Vector2, type: int, who: Node = null) -> Array:
 	var d := -1 if facing < 0 else 1
 	var n := count_for(type)
 	var base := Vector2(d, 0.0).angle()
@@ -61,7 +61,7 @@ static func make_cast(facing: int, dmg: float, cast_point: Vector2, type: int) -
 		b.z_index = DrawOrder.WEAPON
 		out.append(b)
 		if i == 0 and n % 2 == 1:
-			SePlayer.play(SE, b.position)
+			Player.attack_se(who, SE, b.position) if who != null else SePlayer.play(SE, b.position)
 	return out
 
 func _ready() -> void:

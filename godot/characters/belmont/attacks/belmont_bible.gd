@@ -22,7 +22,7 @@ static func phase_count(lb: int) -> int:
 func _start() -> void:
 	set_frame("uy00", 14 if b == 8 else 13)
 	vel = Vector2(SPEED0 * dir, 0.0)
-	se = SePlayer.play_loop(0x17, position)   # M-B1: SE_SW_BIBLE loops until the fade end (handle +0x18c)
+	se = Player.attack_loop(self, 0x17, position)   # M-B1: SE_SW_BIBLE loops until the fade end (handle +0x18c)
 	z_index = DrawOrder.FRONT - 1   # BI-L1: layer 5, in front of the players
 	if get_parent() != null:   # BI-A1: afterimage (life 0.3, scale0 1.0, interval 0.02) of the Bible frame
 		trail_a = AfterimageTrail.new()
@@ -58,7 +58,7 @@ func _update(dt: float) -> void:
 				pages.finish()
 			if not fading_out:   # the sound stops and the afterimage stops spawning; the object goes once the last ghost has expired
 				fading_out = true
-				SePlayer.stop(se)
+				Player.attack_loop_stop(se)
 				spr.visible = false
 				vel = Vector2.ZERO
 				if trail_a != null and is_instance_valid(trail_a):
@@ -72,7 +72,7 @@ var pages: BiblePages = null
 var fading_out := false
 
 func remove() -> void:
-	SePlayer.stop(se)
+	Player.attack_loop_stop(se)
 	if pages != null and is_instance_valid(pages):
 		pages.finish()   # the effect ends when its last page is dead
 	if trail_a != null and is_instance_valid(trail_a):
@@ -81,4 +81,4 @@ func remove() -> void:
 	super.remove()
 
 func _exit_tree() -> void:   # a loop voice must not outlive its owner (audit 2026-11-28)
-	SePlayer.stop(se)
+	Player.attack_loop_stop(se)

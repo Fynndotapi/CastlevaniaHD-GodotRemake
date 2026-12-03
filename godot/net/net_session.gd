@@ -18,7 +18,7 @@ const SEND_HZ := 30.0             # player and enemy state streams
 const SNAP_DIST := 96.0           # a jump this far is a respawn / teleport: no interpolation
 enum { HELLO = 1, START, PLAYER, ENEMIES, HIT, HIT_DONE, CHEST_REQ, CHEST, VIS,
 	WELCOME, REFUSE, ROSTER, SETTINGS, CHAR, READY, REQUEST, LEAVE, DISBAND, KICKED, NOTICE,   # the second row = lobby messages (events, reliable)
-	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
+	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND, SOUND_LOOP }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
 const CLOCK_HZ := 2.0
 enum State { WAITING, FINALIZED, STARTED }     # WAITING: joins allowed; FINALIZED: closed (host may reopen); STARTED: in the stage
 # roster entry = [peer id, character id, name, colour, ready, requested chapter, requested hard, ping ms, unlocked-chapter mask]
@@ -58,6 +58,7 @@ var my_color := 0
 var my_mask := 0x7FF              # unlocked chapters of this console's save (unlocked_mask)
 var start_seed := 0               # sent with START so every console draws the same random numbers
 var in_team := false              # client: WELCOME received
+var _loops := {}                  # remote copies' looping cues (SOUND_LOOP): slot * LOOP_KEY + owner's handle id -> the AudioStreamPlayer2D here
 var _gone := {}                   # peers that left during a stage (slots stay until the team is back in the lobby)
 var _ping_t := 0.0
 var _closed := false
@@ -144,6 +145,7 @@ func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_c
 		var own: Player = players[local_slot]
 		if not own.sound_made.is_connected(_sound_send):
 			own.sound_made.connect(_sound_send)
+			own.loop_made.connect(_loop_send)
 	for i in players.size():
 		if i == local_slot:
 			continue
@@ -206,6 +208,40 @@ func _water_msg(from: int, m: Array) -> void:
 func _sound_send(cue: String, off: Vector2) -> void:
 	if net != null and local_slot >= 0:
 		net.send(0 if is_host() else 1, [SOUND, local_slot, cue, off.x, off.y])
+
+# SOUND_LOOP [slot, handle id, start, cue, off x, off y]: a loop the owner started (Player.attack_loop) / stopped (id kept); id -1 + stop = all of a slot's loops (its player left).
+# The copy's loop sits where the loop began (it does not follow a moving Bible). Reliable like SOUND; the host relays.
+const LOOP_KEY := 1000000
+func _loop_send(id: int, cue: String, off: Vector2, start: bool) -> void:
+	if net != null and local_slot >= 0:
+		net.send(0 if is_host() else 1, [SOUND_LOOP, local_slot, id, start, cue, off.x, off.y])
+
+func _loop_msg(from: int, m: Array) -> void:
+	if is_host():
+		for r in roster:
+			if int(r[R_PEER]) != 1 and int(r[R_PEER]) != from:
+				net.send(int(r[R_PEER]), m)
+	var slot := int(m[1])
+	if slot == local_slot or slot < 0 or slot >= players.size():
+		return
+	var id := int(m[2])
+	if id < 0:
+		_loops_stop(slot)
+		return
+	var key := slot * LOOP_KEY + id
+	if bool(m[3]):
+		var cp: Player = players[slot]
+		var h := SePlayer.play_loop_cue(str(m[4]), cp.position + Vector2(float(m[5]), float(m[6])))
+		_loops[key] = h   # null without audio: kept so the stop pairs up
+	elif _loops.has(key):
+		SePlayer.stop(_loops[key])
+		_loops.erase(key)
+
+func _loops_stop(slot := -1) -> void:   # slot -1 = every copy loop (stage over / connection gone)
+	for key in _loops.keys():
+		if slot < 0 or int(key) / LOOP_KEY == slot:
+			SePlayer.stop(_loops[key])
+			_loops.erase(key)
 
 func _sound_msg(from: int, m: Array) -> void:
 	if is_host():
@@ -692,6 +728,8 @@ func _on_packet(from: int, m: Array) -> void:
 			_water_msg(from, m)
 		SOUND:
 			_sound_msg(from, m)
+		SOUND_LOOP:
+			_loop_msg(from, m)
 		PVP_HIT:
 			_pvp_hit_msg(m)
 		PVP_REPORT:
@@ -926,6 +964,9 @@ func _on_peer_left(id: int) -> void:
 			_lobby_remove(id, "")
 		return
 	_gone[id] = true
+	_loops_stop(slot_of(id))   # its loops end with it (clients are told below)
+	if is_host() and net != null and slot_of(id) >= 0:
+		_loop_gone(slot_of(id))
 	if StageSession.survival() and is_host() and net != null:
 		_send_members([GONE, slot_of(id)])
 	for i in roster.size():
@@ -933,7 +974,13 @@ func _on_peer_left(id: int) -> void:
 			players[i].visible = false   # host: the copy stays out of the way (gap: slot freeing, -4 rule for the host side)
 			print("net: peer %d (slot %d) left" % [id, i])
 
+func _loop_gone(slot: int) -> void:   # host: tell the other clients that this slot's loops are over
+	for r in roster:
+		if int(r[R_PEER]) != 1 and int(r[R_PEER]) != int(roster[slot][R_PEER]):
+			net.send(int(r[R_PEER]), [SOUND_LOOP, slot, -1, false, "", 0.0, 0.0])
+
 func _on_lost() -> void:
+	_loops_stop()
 	if _closed:
 		return
 	if lobby and not started:   # the lobby: refused while joining, otherwise the team is gone
@@ -1358,6 +1405,7 @@ func return_to_lobby() -> void:
 		_broadcast_roster()
 
 func shutdown() -> void:   # drop the connection now (the screens call it when they leave the online flow)
+	_loops_stop()
 	_closed = true
 	_join_cancelled = true
 	_rv_stop()

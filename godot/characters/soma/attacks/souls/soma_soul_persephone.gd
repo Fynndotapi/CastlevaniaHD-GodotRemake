@@ -141,10 +141,10 @@ func hit_rects() -> Array:
 func _se(on: bool) -> void:
 	if not on:
 		if loop_se != null and is_instance_valid(loop_se):
-			loop_se.queue_free()
+			Player.attack_loop_stop(loop_se)
 		loop_se = null
 		return
-	loop_se = SePlayer.play_loop(SE_LOOP, position)
+	loop_se = Player.attack_loop(self, SE_LOOP, position)
 
 func step(dt: float) -> void:
 	if dead:
