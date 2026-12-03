@@ -360,6 +360,17 @@ func act(node: Node, kind: String, arg := 0.0) -> void:
 	else:
 		apply_world(node, kind, arg, session.local_slot if session != null else 0)
 
+func online() -> bool:   # an online session drives this stage (act() goes through the host)
+	return net_act.is_valid()
+
+func is_host() -> bool:
+	return session == null or session.is_host()
+
+## One generic relay for the gimmick net packets (M4/09 "Gimmick online relays"): the class posts act(self, "net", word) and every console's copy gets
+## net_recv(word, sender slot) from the host's broadcast. The word is a small integer the class packs itself (exe packet layouts are M5/30: our own, INFERRED).
+func net_send(node: Node, word: int) -> void:
+	act(node, "net", float(word))
+
 func hit_candle(c: Node, power: float, by: Node2D) -> void:   # every player attack on a candle-list entry (candles, break walls, attack switches)
 	if net_act.is_valid():
 		act(c, "hit", power)
@@ -380,6 +391,8 @@ func apply_world(node: Node, kind: String, arg: float, slot: int) -> void:
 		"boss":   # ironMaiden boss event 0x211 (Puppet Master, host AI): arg = the target's slot (M5/34)
 			if node.has_method("boss_request") and int(arg) >= 0 and int(arg) < players.size():
 				node.boss_request(players[int(arg)])
+		"net":   # generic gimmick packet (net_send): the class decodes the word
+			node.net_recv(int(arg), slot)
 		"take":   # survivalItem: the console that took the food tells the others (gimmick message 0x20f, net type 6, vt+0x74 0x823a7920): they remove their copy
 			if node.has_method("net_take"):
 				node.net_take()

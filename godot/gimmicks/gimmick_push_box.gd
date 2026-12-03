@@ -7,7 +7,7 @@
 # handle x 0.001 + 20131.072 (in front of the players). Not breakable (rule 9: no region, no HP). No sounds / effects.
 # The player-side stand-on contact 0x204 is the player move step 0x82457b80 (read 2026-11-15: standing local players, weight 1, FAITHFUL: riders = players standing on the top). INFERRED / GAPS: the player's push sender is mapped to Player.walk_dir + facing + the
 # front-edge probe (the exe tests DLL state 2 / 3 / 0x15 and posture < 2); the floor / wall probes see terrain and the other crates (the exe's probes also see room objects:
-# the crate-on-crate rule); the snap target is y + 2 + probe offset = the free row above the surface; the online relay 0x216 (host positions, guests follow) is not built (M5).
+# the crate-on-crate rule); the snap target is y + 2 + probe offset = the free row above the surface; online (net_send / net_recv, fix 0x216): the host relays its integer position whenever it changes, guests follow it (the accumulated velocity of the exe packet is not sent: guests do not simulate; layout M5/30, ours INFERRED).
 class_name GimmickPushBox extends StageMover
 const DIR := "res://assets/gimmicks/box00"
 const GRAVITY := 500.0           # 0x821cbb08
@@ -29,6 +29,9 @@ var dead := false
 var hit: StageHit = null
 var siblings: Array = []         # the other PushBoxes of the stage (a shared Array)
 var spr: Sprite2D = null
+var so: StageObjects = null
+var net_pos := Vector2.INF       # guest: the last position received (0x216)
+var sent_pos := Vector2.INF       # host: the last integer position relayed (a float vector: kept out of the gimmick digest)
 
 static func add_to(so: Node, o: Dictionary) -> GimmickPushBox:
 	var b := GimmickPushBox.new()
@@ -44,6 +47,7 @@ static func add_to(so: Node, o: Dictionary) -> GimmickPushBox:
 			break
 	b.siblings.append(b)
 	b.build()
+	b.so = so as StageObjects
 	so.add_child(b)
 	if b.hit != null:
 		b.hit.movers.append(b)
@@ -119,7 +123,12 @@ func update(dt: float, players: Array) -> void:   # called by StageObjects each 
 			pushers.append([p, d])
 	riders = players.filter(_riding)
 	_count_on_top()
+	if so != null and so.online() and not so.is_host():
+		_follow()
+		return
 	physics_step(dt)
+	if so != null and so.online():
+		_relay()
 
 func physics_step(dt: float) -> void:   # 0x823a1e38 + move 0x823a22e0
 	var old := position
@@ -149,7 +158,32 @@ func physics_step(dt: float) -> void:   # 0x823a1e38 + move 0x823a22e0
 		else:
 			position.x += vx * dt
 	position.y += vy * dt
-	var d := position - old
+	_carry(position - old)
+
+## Guest (online, not the host): overwrite the position with the last 0x216 values (+0x16c..+0x178) instead of simulating; riders and pushers are carried by the difference.
+func _follow() -> void:
+	if net_pos == Vector2.INF:
+		return
+	var old := position
+	position = net_pos
+	vx = 0.0
+	vy = 0.0
+	on_floor = _floor_off(position.x - PROBE, position.y + 2.0) != 0 or _floor_off(position.x + PROBE, position.y + 2.0) != 0   # the guest re-probes the floor
+	_carry(position - old)
+
+func net_recv(word: int, _slot: int) -> void:   # 0x216 {position}: packed (x + 0x8000) | (y + 0x8000) << 16 (our layout, INFERRED; the exe adds the accumulated velocity)
+	if so != null and not so.is_host():
+		net_pos = Vector2((word & 0xffff) - 0x8000, ((word >> 16) & 0xffff) - 0x8000)
+
+## Host: whenever the integer position changed, relay it (0x823a2290) and reset the accumulators.
+func _relay() -> void:
+	var ip := position.floor()
+	if ip == sent_pos:
+		return
+	sent_pos = ip
+	so.net_send(self, ((int(ip.x) + 0x8000) & 0xffff) | (((int(ip.y) + 0x8000) & 0xffff) << 16))
+
+func _carry(d: Vector2) -> void:
 	if on_top == 0 and d != Vector2.ZERO:   # carry 0x823a2cd0: 0x205 (vx dt, vy dt) to every rider and pusher
 		var carried := riders.duplicate()
 		for pu in pushers:

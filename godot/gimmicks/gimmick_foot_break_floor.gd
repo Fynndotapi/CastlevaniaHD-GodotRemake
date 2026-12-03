@@ -6,7 +6,7 @@
 # anim runs at min(counter, 4) * 0.25 speed (`0x82103a2c`), so it only advances while someone stands on it (CONFIRMED code; INFERRED: one 0x204
 # per standing player). Each frame change plays SE 0xfd (SE_GM_KUZUREYUKA_START); when the anim ends: SE 0xfe, collision removed, the pieces
 # effect `0x82378fa0` (the last anim frame's cells burst straight up, RockPieces.burst_parts; landing smoke 0x82392350) and the object dies.
-# p0 >= 3 (never placed): no sprite and no collider (state 0 never ends, 0x82391d58). Draw: layer 3, depth 5065.536 (0x82392190). Gaps: `0x20f` network sync (M5).
+# p0 >= 3 (never placed): no sprite and no collider (state 0 never ends, 0x82391d58). Draw: layer 3, depth 5065.536 (0x82392190). Online: the break is the 0x20f packet (net_send) + the kind-6 receive (net_recv); the exe packet layout is M5/30 (ours: INFERRED).
 class_name GimmickFootBreakFloor extends StageMover
 signal broke(floor)
 const DIR := "res://assets/gimmicks/bbrock/p_hd_bbrock0%d"
@@ -18,6 +18,7 @@ const PIECE_HI := 200.0
 const UP := Vector2(0, -1)        # zero burst vector -> default direction (0, 1) in y-up = straight up (0x825c1030 / 0x821f8ab0)
 var variant := 0                  # +0xfc sprite index, -1 = p0 >= 3: no sprite, no collider
 var broken := false
+var sent := false                 # +0x104: the 0x20f packet went out (the break waits for its broadcast)
 var contacts := 0                 # +0x100 as set by the last update
 var spr: AnimatedSprite2D
 var steps := 5
@@ -85,16 +86,32 @@ func advance(dt: float, n: int) -> void:
 	tick += dt * 60.0 * minf(n, 4) * SPEED_PER_CONTACT
 	var idx := int(tick / STEP_TICKS)
 	if idx >= steps:
-		broken = true
-		visible = false
-		SePlayer.play(SE_BREAK, position + Vector2(16, 8))
-		_pieces()
-		broke.emit(self)
+		_break_or_send()
 		return
 	if idx != shown:
 		shown = idx
 		_show()
 		SePlayer.play(SE_STEP, position + Vector2(16, 8))
+
+func _break_or_send() -> void:   # 0x20f on the break (net type 6): online the host orders it and every console's copy (this one too) breaks from the broadcast
+	var so := get_parent() as StageObjects
+	if so == null or not so.online():
+		_break()
+	elif not sent:
+		sent = true
+		so.net_send(self, 1)
+
+func _break() -> void:
+	broken = true
+	visible = false
+	SePlayer.play(SE_BREAK, position + Vector2(16, 8))
+	_pieces()
+	broke.emit(self)
+
+## Online break message (kind 6, 0x82392168): the copy breaks as if its own anim had ended. An echo or a second sender finds it broken and does nothing.
+func net_recv(_word: int, _slot: int) -> void:
+	if not broken and variant >= 0:
+		_break()
 
 # Pieces (0x82378fa0): one piece per part of the last anim frame ("break"), at the centre with the zero burst vector (straight up) +- 30 deg, speed 80..200,
 # gravity 250, fade 3.0 s + 0.5 s, removed on a solid tile (RockPieces); a piece landing calls 0x82392350: p_com00 smoke life 0.5, scale 0.5 -> 1.5 (fix 6),

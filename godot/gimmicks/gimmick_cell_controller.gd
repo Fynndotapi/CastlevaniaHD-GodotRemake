@@ -5,7 +5,7 @@
 # - Update: clock += dt; the sway is a CONE VECTOR (read 2026-11-16, cellController.md "Sway vector"): a = (pi / 6) cos(pi / 2 t), b = (pi / 6) sin(pi / 2 t), vector = the z axis turned
 #   by (a about x, b about y) = (cos a sin b, -sin a, cos a cos b) (lane order / signs INFERRED: the quaternion helper's lanes are lost in the decompile), 30 deg half angle, one circle
 #   per 4 s. A light direction handed to the type 3..5 cells each frame.
-# - Hit relay (0x205 to the cells, packed events, 0x210 online batches): the Godot cells run their own hit check, so the relay only matters online (M5): not built.
+# - Hit relay (0x205 to the cells, packed events, 0x210 online batches): offline the Godot cells run their own hit check; online relay_hit / net_recv (bottom of the file).
 # Open: message handler 0x82389308, the release walk at +0xf8, the sway vector use in the cell draw (here: it is the normal-map light direction, INFERRED).
 class_name GimmickCellController extends Node2D
 
@@ -72,3 +72,37 @@ func _end_rule() -> void:
 
 func _physics_process(dt: float) -> void:
 	step(minf(dt, Player.DT_MAX))
+
+# ---- online (cellController.md fix 6): handler 0x82389308 packs a 0x205 into one 32-bit event word, the 0x210 batch carries the words, the receiver rebuilds a quantized
+# direction and delivers 0x205 to the cell. Here one word per world event (the exe packs up to 60 per message; layout M5/30, INFERRED) through StageObjects.net_send.
+const STRONG_FLAG := 205.0   # [0x821dfe5c]: a longer impulse sets the strength flag (enemy-side knock)
+
+static func event_word(cell_index: int, impulse: Vector2) -> int:   # bits 31..16 cell index, byte 1 direction (sign + 2-bit |component x 100| >> 5 per axis), byte 0 strength flag
+	var d := impulse.normalized()
+	var b := 0
+	if d.x < 0.0:
+		b |= 1
+	b |= ((int(absf(d.x) * 100.0) & 0xff) >> 5) << 1
+	if d.y < 0.0:
+		b |= 16
+	b |= ((int(absf(d.y) * 100.0) & 0xff) >> 5) << 5
+	return ((cell_index & 0xffff) << 16) | (b << 8) | (1 if impulse.length() > STRONG_FLAG else 0)
+
+static func word_impulse(word: int) -> Vector2:   # the receiver: small integer direction, normalized, x 200 (flag 0) or x 600 (flag 1)
+	var b := (word >> 8) & 0xff
+	var x := float((b >> 1) & 7) * (-1.0 if (b & 1) != 0 else 1.0)
+	var y := float((b >> 5) & 7) * (-1.0 if (b & 16) != 0 else 1.0)
+	return Vector2(x, y).normalized() * (GimmickCell.KNOCK_CAP if (word & 1) != 0 else GimmickCell.PLAYER_STRENGTH)
+
+func relay_hit(cell: GimmickCell, impulse: Vector2) -> void:   # 0x205 from a cell (online): queue the event word, the break comes back through net_recv
+	var so := get_parent() as StageObjects
+	var i := cells.find(cell)
+	if so == null or i < 0:
+		cell.message_impulse(impulse)
+		return
+	so.net_send(self, event_word(i, impulse))
+
+func net_recv(word: int, _slot: int) -> void:   # 0x210 word -> 0x205 to the cell (first writer wins: a broken cell ignores it)
+	var i := (word >> 16) & 0xffff
+	if i < cells.size() and is_instance_valid(cells[i]):
+		cells[i].message_impulse(word_impulse(word))

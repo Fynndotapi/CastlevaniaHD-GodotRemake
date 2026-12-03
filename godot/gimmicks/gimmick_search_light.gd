@@ -37,6 +37,7 @@ var just_pressed := false          # +0x185
 var turning := false               # +0xe9
 var manual := false                # tests only: set_angle() freezes the stepper
 var other: GimmickSearchLight = null
+var so: StageObjects = null
 var crossing := false              # +0x186
 var was_crossing := false          # +0x187
 var cross_pt := Vector2.ZERO       # +0x1a4 / +0x1a8 (global; never set before the first 0.3 s tick: INFERRED origin)
@@ -69,6 +70,7 @@ static func add_to(so: Node, o: Dictionary) -> GimmickSearchLight:
 			c.other = g
 			g.other = c
 			break
+	g.so = so as StageObjects
 	so.add_child(g)
 	g.build()
 	return g
@@ -122,9 +124,21 @@ class BeamLayer extends Node2D:
 				draw_texture_rect(GimmickSearchLight._tex_glow, Rect2(g.to_local(r.pt) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(r.alpha, 0.0, 1.0)))
 
 func message(b = null) -> void:   # 0x20a(byte) from the parent footSwitch (handler 0x823c15b0)
+	if so != null and so.online() and not so.is_host():
+		return   # online only the host steps; the guests follow its 0x219
 	held = bool(b) if b != null else false
 	if held:
 		just_pressed = true
+
+## Peers apply 0x219 (slot +0x74 0x823c1640): index = value, step = +1 at <= 0, -1 at >= 6. The host's own echo is ignored (it stepped itself).
+func net_recv(word: int, _slot: int) -> void:
+	if so != null and so.is_host():
+		return
+	index = clampi(word, 0, 6)
+	if index <= 0:
+		step_dir = 1
+	elif index >= 6:
+		step_dir = -1
 
 func set_angle(a: float) -> void:   # tests only
 	manual = true
@@ -170,6 +184,8 @@ func _step_angle(dt: float) -> void:
 			index += step_dir
 			if index <= 0 or index >= 6:
 				step_dir = -step_dir
+			if so != null and so.online():   # 0x823c1678: the host sends message 0x219 {index}
+				so.net_send(self, index)
 			if just_pressed:
 				clock = 0.0
 			else:

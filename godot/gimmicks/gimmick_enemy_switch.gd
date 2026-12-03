@@ -4,7 +4,7 @@
 # Target search: first look after (handle % 100) x 0.01 s (handle = the set.dat object index here, INFERRED: handles are runtime values), then once per second; found -> fixed;
 # not found by the 11th try (about 10.x s after load) -> fixed with no target. Fixed target: online only the host checks; the target is dropped when it no longer exists, is
 # dying (killed / removed) -> done; no target -> done at once. Done: children messaged once, then the object removes itself.
-# Online: the guests receive `done` by the gimmick var resync (net_vars_applied) instead of the exe's relay message 0x82377978 (packet kind 1); the host relays by that digest.
+# Online: the host relays `done` once (net_send, the exe's 0x82377978 packet kind 1); the guests' net_recv sets done (layout M5/30, ours INFERRED).
 class_name GimmickEnemySwitch extends Node2D
 var mode := 0                    # +0xe8 (p0 < 3)
 var state := 0                   # +0xe4: 0 load, 1 watching, 2 done
@@ -113,10 +113,15 @@ func _send() -> void:   # 0x8238f3c0
 			2:
 				messages.append([ch, false])
 				ch.message(false)
-	if not _is_host():
+	if not _is_host() or sent:
 		return
 	sent = true
+	var so := stage as StageObjects   # 0x82377978(.., 1): online, once, the host relays the done packet (kind 1)
+	if so != null and so.online():
+		so.net_send(self, 1)
 
-func net_vars_applied() -> void:   # a guest: the host's `done` arrived with the gimmick var resync (the exe's kind 1 receive 0x8238f398)
-	if done and state == 1:
+## Online receive 0x8238f398 (packet kind 1): while not done -> sent = done = true, the guest opens its doors without relaying back. The host's own echo finds done set.
+func net_recv(_word: int, _slot: int) -> void:
+	if not done:
 		sent = true
+		done = true

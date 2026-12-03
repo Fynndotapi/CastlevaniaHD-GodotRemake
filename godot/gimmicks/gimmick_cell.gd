@@ -10,7 +10,8 @@
 # INFERRED (kept open in the doc): the player attack direction (the exe's 0x82227f00 is unread: attacker -> cell centre), the enemy region knock vector / strength (Menace's regions carry no
 # knock here: region centre -> cell centre, strength 200), the border-kick parity (edge nodes with even index, side rows with even index), the UV mapping (rest-grid fraction), the
 # piece alpha (min(life, 1)), the mini-jelly start (rest, never kicked), the normal-map shader (n . L, as viscera), the draw layer (behind the characters), vertex colours of types 3..5 (white).
-# Online relay (0x205 to the controller, 0x210 batches) is M5: not built.
+# Online (M4/09 relays, cellController.md fix 6): a hit goes 0x205 -> the controller (GimmickCellController.relay_hit) -> net_send of the quantized event word; every console's
+# copy breaks from the broadcast (the controller's net_recv -> message_impulse); only the attacker's console (types 0..2) / the host (types 3..5) runs the hit check.
 class_name GimmickCell extends Node2D
 
 const SIZES := [32, 64, 128, 32, 64, 128]
@@ -222,6 +223,9 @@ func is_breakable_by_player() -> bool:
 func take_hit(_power: float, by: Node2D = null) -> bool:   # a player-side region (types 0..2 only: types 3..5 are not on the candle list)
 	if type >= 3 or state != 3 or broken:
 		return false
+	var net := _net()
+	if net != null and by != net.local_player():
+		return false   # online only the attacker's console decides (0x205 -> controller -> 0x210); the others break from the broadcast
 	var d := Vector2(1, 0)   # attack direction 0x82227f00 (fix 15): the attack region's knock vector when non-zero, else cell region centre - attack region centre
 	if has_meta("attack_centre"):
 		d = hurt_rect().get_center() - (get_meta("attack_centre") as Vector2)   # the player attack regions carry no knock vector here (INFERRED zero, roadmap M4/09)
@@ -229,8 +233,15 @@ func take_hit(_power: float, by: Node2D = null) -> bool:   # a player-side regio
 	elif by != null and is_instance_valid(by):
 		d = position - (by.position + Vector2(0, -16))   # no attack box known (a message relay): attacker -> cell stand-in
 	var imp := player_impulse(d)
+	if net != null and controller is GimmickCellController:
+		(controller as GimmickCellController).relay_hit(self, imp)   # the break itself arrives with the broadcast (the controller's net_recv)
+		return true
 	_break(imp, imp.length())
 	return true
+
+func _net() -> StageObjects:   # the stage when an online session drives it, else null
+	var s := so as StageObjects
+	return s if s != null and s.online() else null
 
 # Player-side region impulse (read 2026-11-16): d = normalize(attack direction, zero passes through), impulse = (d.x x 200, -d.y x 200); the exe negates y because its piece space is
 # render y-up, Godot's pieces are y-down, so here the same impulse is (d.x x 200, d.y x 200).
@@ -240,6 +251,9 @@ static func player_impulse(d: Vector2) -> Vector2:
 func take_enemy_region(region_centre: Vector2, knock := Vector2.ZERO) -> bool:   # a flagged enemy-side region (types 3..5): |knock| capped at 600
 	if state != 3 or broken:
 		return false
+	if _net() != null and controller is GimmickCellController:   # online only the host's enemies run: its region hit is relayed like a player's (flag 1 when |knock| > 205)
+		(controller as GimmickCellController).relay_hit(self, knock if knock.length() <= KNOCK_CAP else knock.normalized() * KNOCK_CAP)
+		return true
 	var k := knock
 	var s := minf(k.length(), KNOCK_CAP)   # fix 16: a zero knock vector = direction 0, strength 0 (the pieces only fall)
 	_break(k, s)
@@ -326,6 +340,9 @@ func step(dt: float) -> void:
 func _enemy_check() -> void:
 	if so == null or not so.has_method("all_enemies"):
 		return
+	var net := _net()
+	if net != null and not net.is_host():
+		return   # a remote copy never runs its own hit check
 	var r := hurt_rect()
 	for e in so.all_enemies():
 		if not is_instance_valid(e) or not (e is EnemyMenace or e is EnemyBrauner) or e.removed or e.hp <= 0.0:

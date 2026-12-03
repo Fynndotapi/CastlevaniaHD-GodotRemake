@@ -21,6 +21,7 @@ var state := 2              # +0xe4 (0 / 1 = load)
 var pending := false        # +0x110
 var who: Node2D = null      # +0x114
 var boss_req := false       # +0x118
+var asked := false          # online: the walk-in message went out, waiting for the broadcast
 var caught := false         # +0x119
 var decided := false        # +0x11a
 var start_x := 0.0          # +0x108
@@ -156,6 +157,27 @@ func boss_request_net(p) -> void:
 	else:
 		boss_request(p)
 
+## Walk-in (0x823942a8): offline the player is taken at once. Online the sender posts message 0x211 {slot} (net packet 0xb, flag = walk-in) through the world path and waits for the
+## broadcast (`asked` stops a re-send until the maiden is reset); every console takes the first writer.
+func _walk_in(p: Node2D) -> void:
+	var so := get_parent() as StageObjects
+	if so != null and so.online() and so.players.has(p):
+		asked = true
+		so.net_send(self, so.players.find(p))
+		return
+	who = p
+	boss_req = false
+	pending = true
+
+## Receive 0x823950e0 (packet kind 0xb, walk-in flag): ignored when the maiden has a request (+0x110) or a player (+0x114); else it takes that slot's player as a walk-in.
+func net_recv(word: int, _slot: int) -> void:
+	var so := get_parent() as StageObjects
+	if so == null or pending or who != null or word < 0 or word >= so.players.size():
+		return
+	who = so.players[word]
+	boss_req = false
+	pending = true
+
 func boss_request(p) -> void:
 	if p == null or pending or who != null:
 		return
@@ -173,12 +195,10 @@ func update(dt: float, players: Array) -> void:
 	# pre-update 0x823942a8
 	if state == 2:
 		sealed = box_on_top.is_valid() and box_on_top.call(position)
-		if not sealed and param0 == 0 and not pending and who == null:
+		if not sealed and param0 == 0 and not pending and who == null and not asked:
 			for p in players:
 				if catchable(p, true) and rect().has_point(p.position + Vector2(0, -1)):   # 0x82372980: a player body point inside the rect (feet - 1, INFERRED probe point)
-					who = p
-					boss_req = false
-					pending = true
+					_walk_in(p)
 					break
 	match state:
 		2:
@@ -301,6 +321,7 @@ func _reset() -> void:   # state 7: clear the player, back to 2
 		_release_player()
 	who = null
 	pending = false
+	asked = false
 	caught = false
 	decided = false
 	boss_req = false

@@ -10,12 +10,12 @@
 # (tiles only); on a hit the floor probe 0x823c2d80 at the line's left end (a room-box hit: INFERRED the same point) gives depth = -ofs (minus 8 when > 8) and the
 # step becomes d - depth (depth 0 = no change). So the pan stops when its TOP reaches the floor tiles. Each player weighs 1 (0x204 weight +0x1c = 1, the player move step 0x82457b80, CONFIRMED 2026-11-15);
 # the delay also applies when starting from level/rest (INFERRED).
-# Enemies are never weighed (they never send 0x204, FAITHFUL). Gaps: no co-op weight replication.
+# Enemies are never weighed (they never send 0x204, FAITHFUL). Online: weigh / net_recv replicate the weights (host total + per-slot list; layout M5/30 INFERRED).
 # Draw 0x8237e1b8 (read 2026-11-16, balance.md "Draw read", CONFIRMED unless tagged; `BalanceDraw`): beam frame 0 rotated off / 24 rad at (X -+ half, Y + 48); hooks anim 1 / 2 (9 / 10
 # while moving) at (X -+ half, Y); pans frame 3 + frame 8 at (X -+ (half + 24), Y + 48 + len +- off); chain = one textured item (libra_chain 2 x 2 atlas, links tile-size quads): top run
 # (ceil(p0 / 8) links from x0 = -5 - (off rem 16) - half, y Y + 16, tiles TL / BL by parity) and two vertical runs (x X - half - 32 / X + half + 16, L = len +- off, links 8 apart
 # from Y + L + 35, tiles TR / BR by parity), depth 5065.536 layer 3. INFERRED: the layer / depth of the eight OPD instances (layer 3, behind the players), the beam rotation sign
-# (the same as the gear picture: positive = counter-clockwise), the vertical link quad hanging below its anchor line Y + L + 35 - 8 i (doc wording "above" read as render y-up). Online receive (0x8237eb20) stays M5.
+# (the same as the gear picture: positive = counter-clockwise), the vertical link quad hanging below its anchor line Y + L + 35 - 8 i (doc wording "above" read as render y-up).
 class_name GimmickBalance extends Node
 const SPEED := 40.0
 const DELAY := 0.4
@@ -39,6 +39,11 @@ var left: Pan
 var right: Pan
 var hit: StageHit = null   # the stage grid (move probe)
 var draw_node: Node2D = null
+var so: StageObjects = null
+var remote_w := {}        # online: slot -> that console's own weight (+0x1c4 list, message 0x20e)
+var host_total := 0       # +0x19c as a client: the host's last total (message 0x20d)
+var sent_total := 0       # host: the last total sent (+0x19c)
+var sent_local := 0       # client: the last own weight sent (+0x1d0)
 
 class Pan extends StageMover:   # one solid pan; the left one steps the whole scale before its own move
 	func _init() -> void:
@@ -59,6 +64,7 @@ static func add_to(so: Node, o: Dictionary) -> GimmickBalance:
 	var b := GimmickBalance.new()
 	b.setup(Vector2(int(o.x), int(o.y)), float(p[0]), float(p[1]))
 	b.hit = so.hit
+	b.so = so as StageObjects
 	so.add_child(b)
 	for pan in [b.left, b.right]:
 		so.add_child(pan)
@@ -91,12 +97,48 @@ func pan_pos(is_left: bool) -> Vector2:   # top-centre of the pan box
 	return Vector2(origin.x - (dist * 0.5 + 24.0), line_y() + offset) if is_left else Vector2(origin.x + dist * 0.5 + 24.0, line_y() - offset)
 
 func weigh(players: Array) -> int:   # 0x8237ed70: left minus right
+	if so != null and so.online():
+		return _weigh_online()
 	var wl := 0
 	var wr := 0
 	for p in players:
 		if left._riding(p): wl += 1
 		elif right._riding(p): wr += 1
 	return wl - wr
+
+# Online weigh (read 2026-11-16, balance.md "Weigh online"): only the local player's contact counts here. The host adds the remote players' weights from the 0x20e list and
+# sends the total (0x20d) when it changes; a client sends its own weight (0x20e) when it changes and follows the host's total. Godot sign: left heavy = positive.
+func _local_weight() -> int:
+	var lp := so.local_player()
+	if lp == null:
+		return 0
+	return 1 if left._riding(lp) else (-1 if right._riding(lp) else 0)
+
+func _weigh_online() -> int:
+	var w := _local_weight()
+	if so.is_host():
+		var total := w
+		for slot in remote_w:
+			total += int(remote_w[slot])
+		if total != sent_total:
+			sent_total = total
+			so.net_send(self, _pack(false, total))
+		return total
+	if w != sent_local:
+		sent_local = w
+		so.net_send(self, _pack(true, w))
+	return host_total
+
+static func _pack(is_weight: bool, v: int) -> int:   # our layout (INFERRED, M5/30): ((value + 0x8000) << 1) | 0x20d / 0x20e
+	return ((v + 0x8000) << 1) | (1 if is_weight else 0)
+
+## Receive 0x8237eb20: kind 4 (0x20d) = the host's total, kind 5 (0x20e) = the sender's weight, stored by slot. A console ignores the echo of its own kind.
+func net_recv(word: int, slot: int) -> void:
+	var v := (word >> 1) - 0x8000
+	if (word & 1) != 0:
+		remote_w[slot] = v
+	elif so != null and not so.is_host():
+		host_total = v
 
 func step(dt: float, players: Array) -> void:   # 0x8237dae0
 	var wsum := weigh(players)
