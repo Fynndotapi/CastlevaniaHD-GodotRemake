@@ -1132,8 +1132,8 @@ func _physics_process(delta: float) -> void:
 			_dust_start(0xa)   # Function_830ACD18: effect event 0xc param 0 -> dust kind 1 (state 0xa)
 			se(5 if def != null and def.slide_se2 else 4)   # Function_830ACD18 pushes 4 SE_PL_SLIDE1, 5 SE_PL_SLIDE2 when vt+0x248 is set (CharacterDef.slide_se2; CONFIRMED ids)
 			slide_vx = SLIDE_SPEED * WALK * _boost(2) * facing   # Slick Boots (t 2) x(1 + 0.01 x P.18c); decel stays on the base speed
-	if dir != 0 and not crouching:
-		if dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
+	if dir != 0 and (not crouching or slide_t < 0.0):
+		if not crouching and dir != facing and on_ground and land == 0 and slide_t < 0.0 and dash_t < 0.0:
 			turn_t = TURN_TIME
 		if not (def != null and def.air_swing_locks_facing and attack != null and attack.attacking and attack.air and not on_ground):
 			facing = dir
