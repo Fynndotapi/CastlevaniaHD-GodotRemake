@@ -103,7 +103,7 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 func _make_souls() -> void:
 	var sfr := OpdLoader.load_object(DIR_SOUL)
 	for i in 2:
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = sfr
 		s.material = OpdLoader.make_material(DIR_SOUL)
 		s.centered = false

@@ -129,7 +129,7 @@ func _make_sprite(list: int, anim: int, loop: bool) -> AnimatedSprite2D:
 	var sf := OpdLoader.load_object(d)
 	var a := "a%03d" % anim
 	sf.set_animation_loop(a, loop)
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = sf
 	s.material = OpdLoader.make_material(d)
 	s.centered = false

@@ -111,14 +111,14 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 		mach[k] = {"mode": 0, "next": 0, "timer": -1.0, "vis": false, "changed": false}
 	_cape_sf = OpdLoader.load_object(dir_path)
 	_head_sf = OpdLoader.load_object(dir_path)
-	cape = AnimatedSprite2D.new()
+	cape = StepSprite.new()
 	cape.sprite_frames = _cape_sf
 	cape.material = OpdLoader.make_material(dir_path)
 	cape.centered = false
 	cape.z_index = 0   # all parts layer 3 depth 10000 (equal): the tree order is the part order (demon 0, cape 1, head 2)
 	add_child(cape)
 	cape.frame_changed.connect(_place_parts)
-	headspr = AnimatedSprite2D.new()
+	headspr = StepSprite.new()
 	headspr.sprite_frames = _head_sf
 	headspr.material = OpdLoader.make_material(dir_path)
 	headspr.centered = false

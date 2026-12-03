@@ -170,7 +170,7 @@ func _build_parts() -> void:
 	add_child(trail)
 
 func _part_spr(anim: int) -> AnimatedSprite2D:
-	var a := AnimatedSprite2D.new()
+	var a := StepSprite.new()
 	a.sprite_frames = sf
 	a.material = spr.material
 	a.centered = false

@@ -1,7 +1,7 @@
 # One sprite part of Death (docs/enemies/death.md "Parts"): an anim part (`0x82242600(this, anim)`, played by `0x8225cec0`) or a frame part (`0x82242c88(this, frame)`)
 # of the p_sgami00 set. The part sits at the boss point + `extra` (the exe `vt+0x38` offset call) and mirrors about the frame origin (all p_sgami00 pivots are (0, 0)).
 # `busy` = part byte +0x49: set when an anim starts, cleared when a one-shot anim ends or, for a looping anim, when its first cycle wraps.
-class_name DeathPart extends AnimatedSprite2D
+class_name DeathPart extends StepSprite
 
 var extra := Vector2.ZERO          # offset from the boss point (world px, already carries the facing)
 var mirror := false

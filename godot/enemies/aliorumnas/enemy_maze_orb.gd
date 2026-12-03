@@ -50,7 +50,7 @@ func _ready() -> void:
 	_place()
 
 func _part(anim: int) -> AnimatedSprite2D:
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = _sf
 	s.material = _mat
 	s.centered = false

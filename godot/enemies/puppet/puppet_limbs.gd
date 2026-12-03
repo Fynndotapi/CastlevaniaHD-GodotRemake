@@ -128,7 +128,7 @@ func _make_parts() -> void:
 	for i in 4:
 		var up := own._frame_sprite(own.FR_ARM, 6 + (10 if i < 2 else 0))
 		var fo := own._frame_sprite(own.FR_FORE, 4 + (10 if i < 2 else 0))
-		var h := AnimatedSprite2D.new()
+		var h := StepSprite.new()
 		h.sprite_frames = own.sf
 		h.material = own.spr.material
 		h.centered = false

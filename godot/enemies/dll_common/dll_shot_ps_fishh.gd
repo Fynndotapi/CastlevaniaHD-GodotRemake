@@ -56,7 +56,7 @@ func _build() -> void:
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(DIR, true)   # per-frame pivot (67, 24) subtracted from offsets and boxes, as the fish itself
 	_sf.set_animation_loop(ANIM, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false

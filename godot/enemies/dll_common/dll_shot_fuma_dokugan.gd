@@ -164,7 +164,7 @@ func _make_sprite(list: int, anim: int, loop: bool) -> AnimatedSprite2D:
 	var sf := OpdLoader.load_object(dir_path)
 	var a := "a%03d" % anim
 	sf.set_animation_loop(a, loop)
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = sf
 	s.material = OpdLoader.make_material(dir_path)
 	s.centered = false
@@ -294,7 +294,7 @@ func _splash() -> void:   # state 7 of the rain skull: the effect record {fumaco
 		return
 	var fsf := OpdLoader.load_object(BOOM_DIR)
 	fsf.set_animation_loop("a005", false)
-	var e := AnimatedSprite2D.new()
+	var e := StepSprite.new()
 	e.sprite_frames = fsf
 	e.material = OpdLoader.make_material(BOOM_DIR)
 	e.centered = false

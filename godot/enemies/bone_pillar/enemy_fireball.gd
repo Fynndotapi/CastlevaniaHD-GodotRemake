@@ -58,7 +58,7 @@ func setup(dir: String, sf: SpriteFrames, mat: Material) -> void:
 # The class's draws, shared with Charlotte's Fireball (the same exe class "honeb", vtable 0x821ec4e0): anim 5 twice (draw 0x824da8e8: depth 10065.536 with
 # the fade alpha, 10131.07 with alpha x 0.8) and the glow object 0x821eb500. Sets owner.z_index. Returns [spr, spr2, glow, glow_mat].
 static func build_draws(owner: Node2D, sf: SpriteFrames, mat: Material, face: int) -> Array:
-	var a := AnimatedSprite2D.new()
+	var a := StepSprite.new()
 	a.sprite_frames = sf
 	a.material = mat
 	a.centered = false
@@ -67,7 +67,7 @@ static func build_draws(owner: Node2D, sf: SpriteFrames, mat: Material, face: in
 	var o: Vector2 = sf.get_meta("offsets")["a005"][0]
 	a.flip_h = face < 0
 	a.position = Vector2(SpriteFlip.mirror_x(o.x, 64, face < 0), o.y)   # 64 px art width
-	var b := AnimatedSprite2D.new()
+	var b := StepSprite.new()
 	b.sprite_frames = sf
 	b.material = mat
 	b.centered = false
@@ -78,7 +78,7 @@ static func build_draws(owner: Node2D, sf: SpriteFrames, mat: Material, face: in
 	owner.add_child(b)
 	b.play("a005")
 	owner.z_index = DrawOrder.ENEMY_FIRE
-	var g := AnimatedSprite2D.new()
+	var g := StepSprite.new()
 	g.sprite_frames = sf
 	g.centered = false
 	g.flip_h = a.flip_h                # +0x46 = shot +0x168, the same flip as the shot's own draw

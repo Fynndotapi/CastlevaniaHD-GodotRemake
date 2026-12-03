@@ -77,7 +77,7 @@ func _build() -> void:
 	_sf.set_animation_loop(ANIM, true)
 	piv = Node2D.new()
 	add_child(piv)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(OWN_DIR)
 	spr.centered = false
@@ -213,7 +213,7 @@ func _search() -> Variant:   # 0x82533fa0 regions of size 16 k (k = 1..10) aroun
 	return find_target.call(position, RANGE)
 
 func _pop() -> void:   # part 1 shown: FCcommon anim 2 once, random flip
-	fx = AnimatedSprite2D.new()
+	fx = StepSprite.new()
 	var fsf := OpdLoader.load_object(COMMON_DIR)
 	fsf.set_animation_loop(POP_ANIM, false)
 	fx.sprite_frames = fsf

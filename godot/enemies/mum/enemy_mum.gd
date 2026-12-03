@@ -72,7 +72,7 @@ func _init() -> void:
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
-	fx = AnimatedSprite2D.new()
+	fx = StepSprite.new()
 	fx.sprite_frames = sf
 	fx.material = spr.material
 	fx.centered = false

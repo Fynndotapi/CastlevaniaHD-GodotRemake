@@ -166,7 +166,7 @@ func _build() -> void:
 	_sf = OpdLoader.load_object(dir_path)
 	_anim = "a%03d" % int(info[0])
 	_sf.set_animation_loop(_anim, mode != 5)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(dir_path)
 	spr.centered = false

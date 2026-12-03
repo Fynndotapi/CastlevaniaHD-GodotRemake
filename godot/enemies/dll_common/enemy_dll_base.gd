@@ -333,7 +333,7 @@ func _dying() -> void:   # death state: part 0 hidden, part 1 (the flame) shown;
 		vel = Vector2.ZERO
 		clock = 0.0
 		spr.visible = false
-		fx = AnimatedSprite2D.new()
+		fx = StepSprite.new()
 		var fsf := OpdLoader.load_object(COMMON_DIR)
 		fsf.set_animation_loop(fx_anim, false)
 		fx.sprite_frames = fsf
@@ -384,7 +384,7 @@ func spawn_effect(dir_path: String, anim: String, at: Vector2) -> AnimatedSprite
 	var host := get_parent()
 	if host == null:
 		return null
-	var e := AnimatedSprite2D.new()
+	var e := StepSprite.new()
 	var fsf := OpdLoader.load_object(dir_path)
 	fsf.set_animation_loop(anim, false)
 	e.sprite_frames = fsf

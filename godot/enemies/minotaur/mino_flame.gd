@@ -4,7 +4,7 @@
 # t += dt; x = start x + 30 sin(16 t); y += -1 x 70 x dt; alpha 0 -> 255 at 400 / s, then once t > 0.6 s 255 -> 0 at 400 / s, removed at 0.
 # Not read: the sprite's three angles (+0x30 = 0, +0x34 = spin += t x dt x 70 x 0.25, +0x38 = atan2(-1, 30 sin 16 t)) and blend +0x58 = 6 in
 # the frame draw 0x823d2648, the depth swing (+0xbc x cos(spin) x 0.5): drawn unrotated, above the body (roadmap ENEMY_ROUTINES).
-class_name MinoFlame extends AnimatedSprite2D
+class_name MinoFlame extends StepSprite
 
 const SWAY := 30.0          # 0x821bfa84
 const SWAY_W := 16.0        # 0x821bdd38
@@ -47,6 +47,7 @@ func _place() -> void:
 	offset = sprite_frames.get_meta("offsets")[animation][frame]
 
 func _physics_process(dt: float) -> void:
+	super(dt)
 	if dt == 0.0:
 		return
 	t += dt

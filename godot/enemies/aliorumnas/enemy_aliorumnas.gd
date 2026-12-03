@@ -83,7 +83,7 @@ var _ap_tick := 0.0
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
-	aura = AnimatedSprite2D.new()
+	aura = StepSprite.new()
 	aura.sprite_frames = sf
 	aura.material = OpdLoader.make_material(dir, OpdLoader.BLEND_ADD)
 	aura.centered = false
@@ -93,7 +93,7 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	move_child(aura, 0)
 	sf.set_animation_loop("a%03d" % AURA_ANIM, true)
 	aura.play("a%03d" % AURA_ANIM)
-	echo = AnimatedSprite2D.new()
+	echo = StepSprite.new()
 	echo.sprite_frames = sf
 	echo.material = spr.material
 	echo.centered = false

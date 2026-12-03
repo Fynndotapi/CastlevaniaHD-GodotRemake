@@ -390,7 +390,7 @@ func head_pos() -> Vector2:
 func _make_head() -> void:
 	if head != null or sf == null or not sf.has_animation("a007"):
 		return
-	head = AnimatedSprite2D.new()
+	head = StepSprite.new()
 	head.sprite_frames = sf
 	head.material = spr.material
 	head.centered = false

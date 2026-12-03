@@ -223,7 +223,7 @@ func _setup_optcam() -> void:
 		_smoke_mat.set_shader_parameter("amount", 0.0)
 		spr.material = _optcam_mat
 	if smoke_spr == null and sf != null:
-		smoke_spr = AnimatedSprite2D.new()
+		smoke_spr = StepSprite.new()
 		smoke_spr.sprite_frames = sf
 		smoke_spr.centered = false
 		smoke_spr.material = _smoke_mat

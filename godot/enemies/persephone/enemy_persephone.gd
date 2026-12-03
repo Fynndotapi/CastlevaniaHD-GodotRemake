@@ -129,7 +129,7 @@ func _walk(s: float) -> void:
 func _part(i: int, anim: int, loop: bool) -> void:   # show part i (+0x108[i]) with an anim
 	var p: AnimatedSprite2D = parts.get(i)
 	if p == null:
-		p = AnimatedSprite2D.new()
+		p = StepSprite.new()
 		p.sprite_frames = sf
 		p.material = spr.material
 		p.centered = false

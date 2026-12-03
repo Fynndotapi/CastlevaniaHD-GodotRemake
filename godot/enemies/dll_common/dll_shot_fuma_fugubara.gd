@@ -78,7 +78,7 @@ func _build() -> void:
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(DIR_LIST)
 	_sf.set_animation_loop(ANIM_MOVE, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(DIR_LIST)
 	spr.centered = false

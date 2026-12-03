@@ -178,7 +178,7 @@ func _spawn_fx() -> void:   # effect record {sprite list 1, anim 5, layer 5, lif
 	var host := get_parent()
 	if host == null:
 		return
-	var e := AnimatedSprite2D.new()
+	var e := StepSprite.new()
 	var fsf := OpdLoader.load_object(FUMA_FX_DIR)
 	fsf.set_animation_loop(FUMA_FX_ANIM, false)
 	e.sprite_frames = fsf

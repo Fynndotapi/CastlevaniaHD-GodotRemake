@@ -159,7 +159,7 @@ func _build_pieces() -> void:
 		L.append(_new_limb(i))
 	L[0].node = spr
 	spr.z_index = band(TAB[0].depth)
-	head = AnimatedSprite2D.new()
+	head = StepSprite.new()
 	var hsf := OpdLoader.load_object(DIR, true)
 	hsf.set_animation_loop("a000", true)
 	head.sprite_frames = hsf

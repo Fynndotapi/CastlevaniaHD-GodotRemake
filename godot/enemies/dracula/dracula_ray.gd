@@ -20,7 +20,7 @@ var slots := [0.1, 0.1, 0.1, 0.1, 0.1]
 
 func _ready() -> void:
 	z_index = DrawOrder.FRONT
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = DraculaFx.frames2()
 	spr.material = DraculaFx.mat2()
 	spr.centered = false

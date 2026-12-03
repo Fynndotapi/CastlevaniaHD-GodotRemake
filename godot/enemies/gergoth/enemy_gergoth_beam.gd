@@ -105,7 +105,7 @@ func _init() -> void:   # (not _ready: tests and owners call start_charge() befo
 		var sf := OpdLoader.load_object(SPR)
 		_p_tex = sf.get_frame_texture("a000", 2)   # frame 6 (anim 0 = frames 4, 5, 6)
 		_p_off = sf.get_meta("offsets")["a000"][2]
-		_start_spr = AnimatedSprite2D.new()
+		_start_spr = StepSprite.new()
 		_start_spr.sprite_frames = sf
 		_start_spr.material = _mat_norm
 		_start_spr.centered = false

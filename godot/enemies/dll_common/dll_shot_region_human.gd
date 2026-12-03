@@ -70,7 +70,7 @@ func _build() -> void:
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(DIR)
 	_sf.set_animation_loop("a000", true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false
@@ -161,7 +161,7 @@ func _puff(at: Vector2) -> void:   # 100-byte effect record type 0, kind 0: p_co
 	var host := get_parent()
 	if host == null:
 		return
-	var e := AnimatedSprite2D.new()
+	var e := StepSprite.new()
 	var fsf := OpdLoader.load_object(COM_DIR)
 	fsf.set_animation_loop("a000", false)
 	e.sprite_frames = fsf

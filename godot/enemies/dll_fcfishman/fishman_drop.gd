@@ -12,7 +12,7 @@ const VELOCITIES := [Vector2(24.0, -250.0), Vector2(48.0, -120.0), Vector2(-48.0
 
 var vel := Vector2.ZERO
 var age := 0.0
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 
 static func splash(parent: Node, at: Vector2) -> Array:   # 0x88912b08: three drops at (x, y - 16)
 	var out := []

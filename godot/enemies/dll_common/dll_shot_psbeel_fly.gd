@@ -107,7 +107,7 @@ func _build() -> void:
 		return
 	z_index = DrawOrder.FRONT   # layer 5
 	_sf = OpdLoader.load_object(DIR, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false

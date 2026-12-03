@@ -81,13 +81,13 @@ var _prev_pt := Vector2.INF
 var hit_flag := false
 
 var body := Node2D.new()
-var body_spr := AnimatedSprite2D.new()
+var body_spr := StepSprite.new()
 var flame_nodes: Array = []
 var hib := Node2D.new()
-var hib_spr := AnimatedSprite2D.new()
+var hib_spr := StepSprite.new()
 var hib_mirror := false
 var die := Node2D.new()
-var die_spr := AnimatedSprite2D.new()
+var die_spr := StepSprite.new()
 
 func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir_path, enemy_json, p_target, is_hard)
@@ -103,7 +103,7 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 	add_child(body)
 	for i in FLAMES:
 		var n := Node2D.new()
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = sf
 		s.material = spr.material
 		s.centered = false

@@ -87,7 +87,7 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 	_make_parts()
 
 func _make_parts() -> void:
-	hand = AnimatedSprite2D.new()   # Load: vt+0x388(0xf, 1, 0): anim 0xf looped, hidden until the throw
+	hand = StepSprite.new()   # Load: vt+0x388(0xf, 1, 0): anim 0xf looped, hidden until the throw
 	hand.sprite_frames = sf
 	hand.material = spr.material
 	hand.centered = false

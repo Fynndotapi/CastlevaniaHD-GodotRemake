@@ -46,7 +46,7 @@ func _ready() -> void:
 	var sf := OpdLoader.load_object(DIR)
 	if sf == null or not sf.has_animation("a005"):
 		return
-	var fl := AnimatedSprite2D.new()
+	var fl := StepSprite.new()
 	fl.sprite_frames = sf
 	fl.material = OpdLoader.make_material(DIR)
 	sf.set_animation_loop("a005", false)

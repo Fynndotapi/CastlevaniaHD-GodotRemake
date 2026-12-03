@@ -72,7 +72,7 @@ func _build() -> void:
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(OWN_DIR)
 	_sf.set_animation_loop(ANIM, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(OWN_DIR)
 	spr.centered = false
@@ -194,7 +194,7 @@ func _update(dt: float) -> void:   # 0x84311d28 (the host moved the shot by its 
 				position.y += floor_dy + float(r)   # follows slopes and steps: y += 8 + result every update (also on the popping update)
 
 func _pop() -> void:
-	fx = AnimatedSprite2D.new()
+	fx = StepSprite.new()
 	var fsf := OpdLoader.load_object(COMMON_DIR)
 	fsf.set_animation_loop(POP_ANIM, false)
 	fx.sprite_frames = fsf

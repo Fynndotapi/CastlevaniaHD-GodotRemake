@@ -50,7 +50,7 @@ var n_players := 1                    # session player count: HP/ATK scaling (Cv
 var hit_attacker: Node2D = null       # set by HitCheck.mark_attack for the coming receive_hit: the attacking player (null = unknown / remote)
 var target: Node2D = null             # +0x2c player
 var spawn_pos := Vector2.ZERO         # +0x50
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 var sf: SpriteFrames
 var rng := RandomNumberGenerator.new()
 var _first := true

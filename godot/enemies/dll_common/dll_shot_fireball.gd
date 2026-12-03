@@ -48,7 +48,7 @@ func _build() -> void:
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(COMMON_DIR)
 	_sf.set_animation_loop(ANIM, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(COMMON_DIR)
 	spr.centered = false
@@ -97,7 +97,7 @@ func _pop() -> void:   # state 2 -> 3: part 0 hidden, part 1 (FCcommon anim 2) s
 	harmful = false
 	vel = Vector2.ZERO
 	spr.visible = false
-	fx = AnimatedSprite2D.new()
+	fx = StepSprite.new()
 	var fsf := OpdLoader.load_object(COMMON_DIR)
 	fsf.set_animation_loop(POP_ANIM, false)
 	fx.sprite_frames = fsf

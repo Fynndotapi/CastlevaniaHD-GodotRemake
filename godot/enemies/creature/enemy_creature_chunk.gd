@@ -19,7 +19,7 @@ static func spawn(parent: Node, at: Vector2) -> CreatureChunk:
 	var c := CreatureChunk.new()
 	c.position = at
 	c.z_index = DrawOrder.EFFECT
-	var s := AnimatedSprite2D.new()
+	var s := StepSprite.new()
 	s.sprite_frames = _sf
 	s.material = _mat
 	s.centered = false

@@ -79,7 +79,7 @@ func _build() -> void:
 		return
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(DIR)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false
@@ -131,7 +131,7 @@ func _pop() -> void:   # state 3: part 0 hidden, part 1 (the flame) shown, then 
 	vel = Vector2.ZERO
 	spr.visible = false
 	harmful = false
-	fx = AnimatedSprite2D.new()
+	fx = StepSprite.new()
 	var fsf := OpdLoader.load_object(COMMON_DIR)
 	fsf.set_animation_loop(POP_ANIM, false)
 	fx.sprite_frames = fsf

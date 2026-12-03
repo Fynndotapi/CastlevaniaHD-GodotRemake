@@ -60,8 +60,8 @@ var head_bump := false             # 0x822403e0 (+0x1a8 = head probe count): cei
 const HEAD := Vector2(1, -10)      # 0x82243b90 from Init's body box 0 (-3, -11, 5, 25): (floor((x0 + x1) / 2), y0 + 1) = +0x130 / +0x134
 var tongue: EnemyCaveTrollTongue = null
 var spawn_shot: Callable = Callable()
-var fx1 := AnimatedSprite2D.new()
-var fx2 := AnimatedSprite2D.new()
+var fx1 := StepSprite.new()
+var fx2 := StepSprite.new()
 var sparks := 0                    # puffs made (+0xf3e4)
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:

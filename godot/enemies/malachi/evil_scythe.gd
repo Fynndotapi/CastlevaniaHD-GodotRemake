@@ -16,7 +16,7 @@ var dead := false
 var face_left := false
 var sf: SpriteFrames
 var mat: Material
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 
 static func make(at: Vector2, left: bool, frames: SpriteFrames, material: Material) -> EvilScythe:
 	var s := EvilScythe.new()

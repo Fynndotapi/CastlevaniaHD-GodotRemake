@@ -59,14 +59,14 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 	_make_parts()
 
 func _make_parts() -> void:
-	flame = AnimatedSprite2D.new()
+	flame = StepSprite.new()
 	flame.sprite_frames = sf
 	flame.material = spr.material
 	flame.centered = false
 	flame.z_index = spr.z_index - 1
 	add_child(flame)
 	flame.frame_changed.connect(_place_parts)
-	glow = AnimatedSprite2D.new()
+	glow = StepSprite.new()
 	glow.sprite_frames = sf
 	glow.material = OpdLoader.make_material(asset_dir, OpdLoader.BLEND_ADD)   # Load: vt+0x2e4(0, 1) = part 0 record +0x34 = 1 -> sprite +0x8c = 1 = additive (0x823d1938; CONFIRMED 2026-11-09 from the DLL setter 0x88790a30)
 	glow.centered = false

@@ -58,7 +58,7 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 func _load_state() -> void:   # Load 0x88611698: part 0 anim 0 looped, part 1 FCcommon anim 3, 6 x (body anim 3 looped, flame FCcommon anim 2); gravity stays off
 	set_gravity(false)
 	for k in 6:
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = sf
 		s.material = spr.material
 		s.centered = false
@@ -361,7 +361,7 @@ func _dying() -> void:   # 0x88612150: part 0 and the bodies hidden, the head fl
 		spr.visible = false
 		for s in segs:
 			s.visible = false
-		fx = AnimatedSprite2D.new()
+		fx = StepSprite.new()
 		var fsf := OpdLoader.load_object(COMMON_DIR)
 		fsf.set_animation_loop("a003", false)
 		fx.sprite_frames = fsf
@@ -373,7 +373,7 @@ func _dying() -> void:   # 0x88612150: part 0 and the bodies hidden, the head fl
 		fx.animation_finished.connect(func() -> void: fx_done = true)
 		fx.play("a003")
 		for k in 6:
-			var e := AnimatedSprite2D.new()
+			var e := StepSprite.new()
 			var esf := OpdLoader.load_object(COMMON_DIR)
 			esf.set_animation_loop("a002", false)
 			e.sprite_frames = esf

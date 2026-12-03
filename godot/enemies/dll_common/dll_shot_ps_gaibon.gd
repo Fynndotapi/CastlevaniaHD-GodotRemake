@@ -81,7 +81,7 @@ func _build() -> void:
 	add_child(piv)
 	_sf = OpdLoader.load_object(DIR)
 	_sf.set_animation_loop(_anim, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(DIR)
 	spr.centered = false

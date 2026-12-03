@@ -452,7 +452,7 @@ func _ghost(at: Vector2) -> void:
 	var par := get_parent()
 	if par == null:
 		return
-	var g := AnimatedSprite2D.new()
+	var g := StepSprite.new()
 	g.sprite_frames = sf
 	g.material = spr.material
 	g.centered = false

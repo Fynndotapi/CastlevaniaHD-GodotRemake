@@ -331,7 +331,7 @@ func _death(dt: float) -> void:
 func _show_rifle() -> void:   # the second sprite list +0xf8: frame 30 (anim 19), hidden since Init, shown at the death entry
 	if _rifle == null:
 		_rifle = Node2D.new()
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = sf
 		s.material = spr.material
 		s.centered = false

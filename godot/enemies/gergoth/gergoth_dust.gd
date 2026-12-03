@@ -2,7 +2,7 @@
 # p_com00 anim 0x21 (ani_smoke02, the ctor default), life = that anim's length (0x822338e0 with -1), mode 0xd (+0x88, set by the ctor): alpha fades 1 -> 0 over
 # the life (bit 1), the scale goes from `base` to `end` (bit 4), the roll grows by `spin` per second (bit 8, +0x78 = +0x7c t; y-up world, so the screen turn is
 # -spin); tint +0x54 = 0xCC660099 (RGBA); layer 5 (vt+0x38(5)); motion FUN_822285a8: pos += v dt, v += (0, 128) dt.
-class_name GergothDust extends AnimatedSprite2D
+class_name GergothDust extends StepSprite
 const GRAVITY := 128.0        # 0x821c0708 -> +0x24
 const TINT := Color8(0xcc, 0x66, 0x00, 0x99)
 
@@ -41,6 +41,7 @@ static func spawn(parent: Node, at: Vector2, v: Vector2, p_base: float, p_end: f
 	return d
 
 func _physics_process(dt: float) -> void:
+	super(dt)
 	dt = minf(dt, Player.DT_MAX)
 	t += dt
 	if t >= life:

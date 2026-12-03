@@ -30,7 +30,7 @@ var spr: AnimatedSprite2D = null
 
 func _ready() -> void:
 	z_index = DrawOrder.FRONT
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = DraculaFx.frames1()
 	spr.material = DraculaFx.mat1()
 	spr.centered = false
@@ -124,7 +124,7 @@ class DraculaFireball extends Node2D:
 
 	func _ready() -> void:
 		z_index = DrawOrder.FRONT
-		spr = AnimatedSprite2D.new()
+		spr = StepSprite.new()
 		spr.sprite_frames = DraculaFx.frames1()
 		spr.material = DraculaFx.mat1()
 		spr.centered = false

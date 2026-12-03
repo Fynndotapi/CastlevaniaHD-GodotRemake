@@ -82,7 +82,7 @@ func _build() -> void:
 	z_index = DrawOrder.SHOT
 	_sf = OpdLoader.load_object(OWN_DIR)
 	_sf.set_animation_loop(ANIM, true)
-	spr = AnimatedSprite2D.new()
+	spr = StepSprite.new()
 	spr.sprite_frames = _sf
 	spr.material = OpdLoader.make_material(OWN_DIR)
 	spr.centered = false
@@ -176,7 +176,7 @@ func _update(dt: float) -> void:   # 0x84391e08
 			_remove()
 
 func _pop() -> void:   # part 1 shown: FCcommon anim 2 once, random flip
-	fx = AnimatedSprite2D.new()
+	fx = StepSprite.new()
 	var fsf := OpdLoader.load_object(COMMON_DIR)
 	fsf.set_animation_loop(POP_ANIM, false)
 	fx.sprite_frames = fsf

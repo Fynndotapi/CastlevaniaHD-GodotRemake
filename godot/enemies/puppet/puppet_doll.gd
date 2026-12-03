@@ -20,7 +20,7 @@ var hp := 1.0
 var life := LIFE
 var target: Node2D = null
 var owner_gone: Callable = Callable()   # true when the boss is removed / finished (+0x1d2)
-var spr := AnimatedSprite2D.new()
+var spr := StepSprite.new()
 var sf: SpriteFrames
 var state := 1            # 1 pop out, 2 home, 4 explode
 var dir := Vector2.UP

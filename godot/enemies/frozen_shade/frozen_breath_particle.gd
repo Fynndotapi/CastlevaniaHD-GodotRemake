@@ -55,7 +55,7 @@ func _ready() -> void:
 		_sf = OpdLoader.load_object(DIR)
 		_mat = OpdLoader.make_material(DIR)
 	if _sf != null:
-		spr = AnimatedSprite2D.new()
+		spr = StepSprite.new()
 		spr.sprite_frames = _sf
 		spr.material = _mat
 		spr.centered = false

@@ -101,7 +101,7 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 func _make_parts() -> void:   # Load: parts 1..4 = vt+0x388(5, 0, 1): fumacom anim 5 once, flag +0x2a, hidden
 	var fsf := OpdLoader.load_object(FUMA_DIR)
 	for i in 4:
-		var s := AnimatedSprite2D.new()
+		var s := StepSprite.new()
 		s.sprite_frames = fsf
 		s.material = OpdLoader.make_material(FUMA_DIR)
 		s.centered = false

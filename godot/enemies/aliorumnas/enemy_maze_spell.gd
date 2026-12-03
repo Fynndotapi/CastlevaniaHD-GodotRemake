@@ -450,7 +450,7 @@ class MazeSpellStreaks extends Node2D:
 		if sf == null:
 			return
 		var a := rng.randf_range(0.0, TAU)
-		var n := AnimatedSprite2D.new()
+		var n := StepSprite.new()
 		n.sprite_frames = sf
 		n.material = mat
 		n.centered = false

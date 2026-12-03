@@ -2,7 +2,7 @@
 # 0x824f5258, update 0x824f5290). Init: sprite visible, p_spec00 anim 1 once (frames 13..20), SE 0xab SE_EN_FIRE_OUT at the point.
 # Removed when the anim has stopped (sprite +0x49) or after 5 s (0x821d8700). Its boxes (+0xc0) are registered only when the owner is a
 # stage object (owner +8 bit 0, the gimmick base 0x823722d8); the Specter is an enemy, so this fire is harmless (no hit box).
-class_name SpecterFire extends AnimatedSprite2D
+class_name SpecterFire extends StepSprite
 
 const LIFE := 5.0
 const SE_FIRE := 0xab
@@ -56,6 +56,7 @@ func hit_rects() -> Array:
 	return out
 
 func _physics_process(dt: float) -> void:
+	super(dt)
 	age += minf(dt, Player.DT_MAX)
 	if age > LIFE:
 		_end()
