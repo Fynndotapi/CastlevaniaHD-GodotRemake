@@ -8,7 +8,7 @@ var ms: Array = []
 var ps: Array = []
 var stage := Node2D.new()
 var pre := "user://treant"
-const FLOOR := 330.0
+const FLOOR := 320.0   # a StageHit floor row: the Treant is on the base terrain (BT-6)
 const XS := [300.0, 820.0]
 var _t_pieces := -1
 var _t_gone := -1
@@ -56,7 +56,8 @@ func _init() -> void:
 		var m := EnemyTreant.new()
 		m.position = Vector2(XS[i], FLOOR - 25.0)
 		m.facing = 1 if i == 0 else -1
-		m.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR or q.x <= -400.0 or q.x >= 1500.0
+		m.hit = TestHarness.flat_floor(int(FLOOR), 100)
+		m.is_solid = m.hit.point
 		m.on_se = func(_id: int, _p: Vector2) -> void: pass
 		stage.add_child(m)
 		m.setup("res://assets/enemies/ent00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ent00/enemy.json")), t)

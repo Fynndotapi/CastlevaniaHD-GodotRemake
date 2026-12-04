@@ -61,6 +61,9 @@ var _cycle := false                          # the loop wrapped this frame (obj+
 var _stepped := false                        # a new anim step began this frame (bit 3)
 var _pieces: Array = []
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-6: the exe point is the position (floor line); the probes are offset from it each Think
+
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
 	spr.visible = false   # the OPD frames are joint parts; the skeleton draws the body
@@ -81,8 +84,8 @@ func _init_state() -> void:
 	jp.play(A_IDLE, true)   # pose for the anchor offset; the exe plays it in the state's sub 0
 	jp.take_root_dx()
 	position = Vector2(spawn_pos.x, spawn_pos.y + SPAWN_DY - jp.anchor_off.y)
-	fall_t = 0.0
-	fall_v = 0.0
+	exe_terrain.clear()
+	exe_terrain.gravity_on = true
 	state = S_INIT
 	sub = 0
 	t = 0.0
@@ -258,7 +261,7 @@ func _think(dt: float) -> void:
 	if state < S_PIECES:
 		_root_move()    # 0x8230cb70: position = the skeleton point after the tick
 	if state < S_GONE:
-		_floor(dt)      # 0x8230d220 registers the probes at the end of Think; the base collision answers after it
+		_register_probes()   # 0x8230d220 at the end of Think; the base collision answers after it
 
 # rand(0, 2) = 0x825c08c8: a + r % (b - a), so 0 or 1.
 func _roll() -> int:
@@ -315,44 +318,28 @@ func _decide_back() -> void:
 	if not _path_ok(-1):
 		_enter(S_FWD)
 
-# Root motion: the object moves by the planted foot's travel (docs/JNT2.md). The base collision answers the 8 wall probes (while |vel.x| > 1e-5)
-# in the unread 0x82243ea8; Godot refuses a step that would put a probe point into solid ground (INFERRED response).
+# Root motion: the object moves by the planted foot's travel (docs/JNT2.md); the base collision answers the 8 wall probes (while |vel.x| > 1e-5)
+# and the 3 floor probes registered at the end of Think (BT-6, EnemyBase._terrain_frame).
 func _root_move() -> void:
-	var rm := jp.take_root_dx()
-	if rm == 0.0:
-		return
-	if absf(vel.x) > 1e-5 and _wall_probe_hit(position.x + rm, signf(vel.x)):
-		return
-	position.x += rm
+	position.x += jp.take_root_dx()
 
-func _wall_probe_hit(px: float, s: float) -> bool:
-	var e := Vector2(px, ep().y)
-	for p in WALL_PROBES:
-		if _solid(e + Vector2((p.x + 1.0) * s, p.y)):
-			return true
-	return false
-
-# Base collision with the 3 floor probes of 0x8230d220: anchor foot x + {0, 16, -16}, one px above the floor line. Stands while a probe has
-# floor under it (a probe sunk into the floor lifts the body up to 16 px), else it falls by the base fall step (0x82244bbc, +0xe8 = 1.0).
-func _floor(dt: float) -> void:
-	if not is_solid.is_valid() or jp.wx.is_empty():
+# 0x8230d220 (end of Think): the counts are cleared and the probes registered again every update. 3 floor probes at the anchor foot x
+# (int joint x) + {0, 16, -16}, one px above the floor line (relative to the position = the floor line); 8 wall probes while |vel.x| > 1e-5,
+# relative to the root point (ep()); the base step mirrors them as (x + 1) * s by the move direction. The base step (exe_terrain.resolve) gives the push-out,
+# the slope follow and the gravity (+0xe8 = 1.0).
+func _register_probes() -> void:
+	exe_terrain.clear()
+	if jp.wx.is_empty():
 		return
 	var a := int(jp.sk.poses[jp.from_pose].anchor)
 	if a < 0:
 		return
 	var ax := float(int(jp.joint_pos(a).x))
 	for dx in FLOOR_DX:
-		var p := Vector2(position.x + ax + dx, position.y - 1.0)
-		if BodyProbe.on_floor(is_solid, p):
-			fall_t = 0.0
-			fall_v = 0.0
-			var up := BodyProbe.lift_out(is_solid, p, 16)
-			if up > 0:
-				position.y -= float(up)
-			return
-	fall_t += dt
-	fall_v = EnemyBase.fall_step(fall_v, fall_t, dt)
-	position.y = BodyProbe.fall_y(is_solid, position, fall_v, dt)
+		exe_terrain.add_foot(Vector2(ax + dx, -1.0))
+	if absf(vel.x) > 1e-5:
+		for p in WALL_PROBES:
+			exe_terrain.add_wall(Vector2(p.x, p.y + jp.anchor_off.y))
 
 # --- effects -------------------------------------------------------------------------------------------------------------
 func _fx_parent() -> Node:

@@ -3,16 +3,29 @@
 # offset is relative to it (EnemyTreant.ep()), the Godot position is the floor line.
 extends SceneTree
 var th := TestHarness.new(self)
-const FLOOR := 330.0   # first solid row in these scenes
+const FLOOR := 320.0   # first solid row in these scenes (a tile row: the base collision reads the StageHit map)
 
-func _solid_for(cx: float) -> Callable:   # floor at FLOOR, walls 2000 px either side of cx (the path probe needs a wall within 4096 px)
-	return func(q: Vector2) -> bool: return q.y >= FLOOR or absf(q.x - cx) >= 2000.0
+# A StageHit map: solid from the floor row down, solid columns left of `left` and from `right` on (the path probe needs a wall within 4096 px).
+func _world(left: float, right: float) -> StageHit:
+	var h := StageHit.new()
+	h.w = 900
+	h.h = (int(FLOOR) >> 4) + 8
+	h.data.resize(h.w * h.h * 2)
+	for tx in h.w:
+		for ty in h.h:
+			if ty >= (int(FLOOR) >> 4) or tx < (int(left) >> 4) or tx >= (int(right) >> 4):
+				h.data[(ty * h.w + tx) * 2 + 1] = 3
+	return h
 
-func _mk(x: float, facing: int, target: Node2D, solid: Callable) -> EnemyTreant:
+func _solid_for(cx: float) -> StageHit:   # walls 2000 px either side of cx
+	return _world(cx - 2000.0, cx + 2000.0)
+
+func _mk(x: float, facing: int, target: Node2D, world: StageHit) -> EnemyTreant:
 	var e := EnemyTreant.new()
 	e.position = Vector2(x, FLOOR - 25.0)   # set.dat y is 24..25 px above the floor in the real stages
 	e.facing = facing
-	e.is_solid = solid
+	e.hit = world
+	e.is_solid = world.point
 	e.on_se = func(_id: int, _p: Vector2) -> void: pass
 	root.add_child(e)
 	e.setup("res://assets/enemies/ent00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ent00/enemy.json")), target)
@@ -36,7 +49,7 @@ func _init() -> void:
 	th.check("Init: root point = set.dat y - 30", absf(e.ep().y - (e.spawn_pos.y - 30.0)) < 0.01, str(e.ep().y - e.spawn_pos.y))
 	await physics_frame
 	for i in 3: await physics_frame
-	th.check("feet on the floor after the probes (position = floor line)", absf(e.position.y - FLOOR) < 1.5, str(e.position.y))
+	th.check("feet on the floor after the probes (position = floor line, the base landing sinks 1..2 px into the row)", e.position.y - FLOOR > -0.5 and e.position.y - FLOOR < 2.5, str(e.position.y))
 	th.check("root point 50..57 px above the floor line (idle pose)", e.position.y - e.ep().y > 50.0 and e.position.y - e.ep().y < 57.0, str(e.position.y - e.ep().y))
 	th.check("HP from the row (35 x 1.25 scale at least 35)", e.max_hp >= 35.0, str(e.max_hp))
 	# 0x8230cb90: far player -> one hurt-only rect x +-40, y -80..+55 about the ROOT point, no contact boxes
@@ -114,7 +127,8 @@ func _init() -> void:
 	var w := EnemyTreant.new()
 	w.position = Vector2(5000, FLOOR - 25.0)
 	w.facing = 1
-	w.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR or q.x >= 5300.0 or q.x <= 3000.0
+	w.hit = _world(3000.0, 5300.0)
+	w.is_solid = w.hit.point
 	w.on_se = e.on_se
 	root.add_child(w)
 	w.setup("res://assets/enemies/ent00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ent00/enemy.json")), target)
@@ -130,7 +144,8 @@ func _init() -> void:
 	var wc := EnemyTreant.new()
 	wc.position = Vector2(8000, FLOOR - 25.0)
 	wc.facing = 1
-	wc.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR or q.x >= 8100.0 or q.x <= 6000.0
+	wc.hit = _world(6000.0, 8100.0)
+	wc.is_solid = wc.hit.point
 	wc.on_se = e.on_se
 	root.add_child(wc)
 	wc.setup("res://assets/enemies/ent00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ent00/enemy.json")), target)
@@ -140,7 +155,8 @@ func _init() -> void:
 	var nw := EnemyTreant.new()
 	nw.position = Vector2(9000, FLOOR - 25.0)
 	nw.facing = 1
-	nw.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR
+	nw.hit = _world(0.0, 20000.0)
+	nw.is_solid = nw.hit.point
 	nw.on_se = e.on_se
 	root.add_child(nw)
 	nw.setup("res://assets/enemies/ent00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ent00/enemy.json")), target)
@@ -166,12 +182,18 @@ func _init() -> void:
 	th.check("idle, player behind: stays idle (no turn, no walk)", not left_idle and absf(b.position.x - bx) < 0.5, str(b.state))
 	b._enter(EnemyTreant.S_FWD)
 	var backed := false
+	var back_x0 := 0.0
+	var back_ok := false
 	for i in 600:
 		await physics_frame
 		target.position = Vector2(bx - 200.0, b.ep().y)
-		if b.state == EnemyTreant.S_BACK: backed = true
-		if backed and b.position.x < bx: break
-	th.check("forward walk, player behind within 300: walks back toward it", backed and b.position.x < bx, str(b.position.x - bx))
+		if b.state == EnemyTreant.S_BACK and not backed:
+			backed = true
+			back_x0 = b.position.x
+		if backed and b.position.x < back_x0 - 5.0:
+			back_ok = true
+			break
+	th.check("forward walk, player behind within 300: walks back toward it", back_ok, str(b.position.x - back_x0))
 	target.position = b.ep() + Vector2(400, 0)
 	var fwd := false
 	for i in 600:
