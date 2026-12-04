@@ -7,12 +7,16 @@ const WAIT := 0.5
 var copy: Player = null
 var anim: StringName = &""
 var swing := false   # a swing's region (Yoko): a CUT of the swing ends it too
+var whole_body := false   # the region is the copy's body rect (Sonic Strike's second box), not the animation box
+var life := 0.0      # > 0: also ends after this many seconds
 var _seen := false
 var _age := 0.0
 
 func rects() -> Array:   # the hit regions of this frame (the Callable of the victim walk)
 	if not is_instance_valid(copy) or not _seen:
 		return []
+	if whole_body:
+		return [copy.body_rect()]
 	var r: Variant = copy.attack_rect()
 	return [] if r == null else [r]
 
@@ -22,6 +26,9 @@ func _init() -> void:
 func _physics_process(dt: float) -> void:
 	_age += minf(dt, Player.DT_MAX)
 	if not is_instance_valid(copy) or copy.spr == null:
+		queue_free()
+		return
+	if life > 0.0 and _age > life:
 		queue_free()
 		return
 	var shown := copy.spr.animation == anim

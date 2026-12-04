@@ -34,6 +34,7 @@ var is_solid: Callable = Callable()
 var spawner: Callable = Callable()    # (Node2D) -> void: registers a burst with the attack node
 var trail_t := 0.0
 var bursts: Array = []
+var silent := false              # a replayed copy (AttackReplay Cast.ROCKET): its explosion is the owner's BURST records, so it makes none
 
 static func start_pos(cast: Vector2, p_dir: int, low: bool) -> Vector2:
 	return cast + Vector2(SPAWN_DX * float(p_dir), SPAWN_DY_LOW if low else SPAWN_DY)
@@ -100,9 +101,9 @@ func struck(_guard := false) -> void:
 
 func _explode() -> void:
 	var w: Node = get_parent()
-	if w == null:
+	if w == null or silent:
 		return
-	for i in 1 + WeaponRocketBurst.EXTRA:   # the main burst (delay 0) builds 4 more around the same point
+	for i in 1 +WeaponRocketBurst.EXTRA:   # the main burst (delay 0) builds 4 more around the same point
 		var b := WeaponRocketBurst.new()
 		if i == 0:
 			b.setup(dir, position, 0.0)
@@ -130,8 +131,12 @@ static func fire(atk: Node) -> WeaponRocket:
 	r.setup(d, atk._cast_point(), low)
 	if atk.stage != null and atk.stage.hit != null:
 		r.is_solid = atk.stage.hit.point
-	r.spawner = func(o: Node2D) -> void: WeaponFirearm.add(atk, o)
+	r.spawner = func(o: Node2D) -> void:
+		WeaponFirearm.add(atk, o)
+		if r.has_meta(AttackReplay.OWNED):   # Survival online: the explosion bursts are records of their own (the copies' rockets make none)
+			AttackReplay.record_cast(atk, ReplayKinds.Cast.BURST, o, [o.dir, o.position, o.delay])
 	WeaponFirearm.add(atk, r)
+	AttackReplay.record_cast(atk, ReplayKinds.Cast.ROCKET, r, [d, atk._cast_point(), low])
 	var w: Node = pl.get_parent() if pl.get_parent() != null else atk
 	w.add_child(r)
 	return r

@@ -372,13 +372,15 @@ func _push(p4: int, p5: int) -> void:
 	register(o)
 	if p5 >= 1 and p5 <= 4:
 		attach_slot(p5, o, float(spec.get("slot_time", 0.0)))
-	if o.has_meta("rehit_fast"):
-		(o.get_meta("snap") as Dictionary)["rehit_time"] = float(o.get_meta("rehit_fast"))
 
 ## Registers an art object with the weapon walk (WeaponCasts.hits) under the art snapshot and adds it to the world.
 func register(o: Node2D) -> void:
 	var atk := player.attack
-	o.set_meta("snap", art_snap())
+	var snap := art_snap()
+	if o.has_meta("rehit_fast"):
+		snap["rehit_time"] = float(o.get_meta("rehit_fast"))   # the blades set re-hit +0x114 = 0.01 s at their launch (state 5)
+	o.set_meta("snap", snap)
+	AttackReplay.record_object(atk, o)   # Survival online: the other consoles replay the art object (before it enters the tree)
 	var arr := WeaponCasts.live(atk)
 	arr.append(o)
 	atk.set_meta("casts", arr)
@@ -403,6 +405,7 @@ func _tick_slots(dt: float) -> void:
 func _host_remove(o, blocked := false) -> void:
 	if not is_instance_valid(o):
 		return
+	AttackReplay.record_release(player, o, blocked)   # the copies end their art object the same way
 	if blocked:
 		if o.has_method("host_blocked"):
 			o.host_blocked()

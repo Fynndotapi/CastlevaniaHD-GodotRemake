@@ -360,7 +360,11 @@ func link_power() -> float:
 ## Rope link flags (0x82465f20): side part 0x80000001 | the weapon row's element bits; not the lash's 0x20000 knock bit (AT-P3-4).
 func _hits() -> void:
 	last_boxes = link_boxes()
-	attack._apply_boxes(last_boxes, done, {"kind": CharacterAttack.CHAIN_KIND, "power": link_power(), "flags": 0x80000001 | (attack.flags & ~0x20000), "rehit_time": REHIT})
+	var flags := 0x80000001 | (attack.flags & ~0x20000)
+	var snap := {"kind": CharacterAttack.CHAIN_KIND, "power": link_power(), "flags": flags, "rehit_time": REHIT}
+	if AttackReplay.record_region(player, AttackReplay.Region.ROPE, last_boxes, link_power(), flags, REHIT):   # Survival online: the other consoles replay the links and judge them
+		snap["replayed"] = true
+	attack._apply_boxes(last_boxes, done, snap)
 	attack.free_partner_stone(last_boxes, link_power())   # AIL-6: the rope links are weapon regions too
 
 # --- draw ---

@@ -458,6 +458,8 @@ func _physics_process(dt: float) -> void:
 func _spawn_cast(o: AlucardCastObject) -> void:
 	o.set_meta("snap", {"kind": kind, "power": power(), "flags": flags, "rehit_time": rehit_time})
 	casts.append(o)
+	if not (o is AlucardStream):   # the stream itself has no box: the owner records every flame child
+		AttackReplay.record_object(self, o)   # Survival online: the other consoles replay it and judge it on the victim's console (before the object enters the tree)
 	var w: Node = player.get_parent() if player.get_parent() != null else self
 	w.add_child(o)
 

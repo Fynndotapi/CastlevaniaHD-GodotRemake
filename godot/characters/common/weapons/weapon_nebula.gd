@@ -71,6 +71,20 @@ func setup(a: Node) -> void:
 		frames = data.frames
 		steps = data.anims[0].steps
 
+## The replayed copy (AttackReplay Cast.NEBULA, recorded when the owner's chain is built): the copy of the owner as anchor, the owner's aim angle, the chain already extending.
+func setup_copy(p: Node2D, p_dir: int, p_crouch: bool, angle: float) -> void:
+	owner_node = p
+	dir = -1 if p_dir < 0 else 1
+	crouch = p_crouch
+	offset = Vector2(OFF_X * dir, OFF_Y_CROUCH if crouch else OFF_Y_STAND)
+	position = _body() + offset
+	if FileAccess.file_exists(SPR_DIR + "/object.json"):
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SPR_DIR + "/object.json"))
+		frames = data.frames
+		steps = data.anims[0].steps
+	angle_deg = angle
+	_build(angle)
+
 func _body() -> Vector2:
 	if owner_node == null or not is_instance_valid(owner_node):
 		return position
@@ -196,6 +210,8 @@ func step(dt: float) -> void:
 				else:
 					angle_deg = DEFAULT_ANGLE
 				_build(angle_deg)
+				if atk is CharacterAttack:   # Survival online: the other consoles replay the chain from here (the hit boxes start now)
+					AttackReplay.record_cast(atk, ReplayKinds.Cast.NEBULA, self, [dir, crouch, angle_deg])
 		1:
 			_t += dt
 			tip = mini(LINKS - 1, int(clampf(_t * 10.0, 0.0, 1.0) * float(LINKS)))

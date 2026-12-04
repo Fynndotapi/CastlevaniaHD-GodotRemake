@@ -3,9 +3,18 @@
 # Effects of enemies stay untagged (they are the host's own business). Offline the tag is one meta entry.
 class_name AttackFx extends RefCounted
 const META := "net_fx"
+## muted() > 0 while a recorded attack object (owner side) or a replayed copy runs (net/replay_scope.gd): the effects it makes are not tagged for the VIS stream, because every console's
+## own copy of the object makes them (docs/SURVIVAL.md: the double-spark fix).
+const MUTE := "attack_fx_muted"   # Engine meta (one count for every console of the process)
+
+static func muted() -> int:
+	return int(Engine.get_meta(MUTE, 0))
+
+static func mute(delta: int) -> void:
+	Engine.set_meta(MUTE, maxi(muted() + delta, 0))
 
 static func tag(n: Node) -> Node:
-	if n != null:
+	if n != null and muted() <= 0:
 		n.set_meta(META, true)
 	return n
 

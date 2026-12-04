@@ -97,7 +97,9 @@ func _physics_process(dt: float) -> void:
 	var r := guard_rect()
 	if r.size != Vector2.ZERO and bash_power() > 0.0:
 		var snap := {"kind": hand, "power": bash_power(), "flags": atk.flags, "rehit_time": bash_rehit()}
+		atk.skip_pvp = AttackReplay.record_region(player, AttackReplay.Region.SHIELD, [r], snap.power, snap.flags, snap.rehit_time)   # Survival online: replayed and judged on the victim's console
 		atk.hit_targets([r], {}, snap.power, snap.flags, atk.rehit_of(hand), snap.rehit_time, true)   # re-hit 0x8246c910(row, 0), CONFIRMED 2026-11-27
+		atk.skip_pvp = false
 
 ## SH-D1: advances the Dark Shield face timer; the offset is 0 for any other shield.
 func _face(dt: float) -> void:

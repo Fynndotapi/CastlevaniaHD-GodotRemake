@@ -10,6 +10,7 @@ var done: Dictionary = {}
 var owner_point: Callable = Callable()   # () -> Vector2 body centre of the owner
 var anchor := Vector2.ZERO               # position - owner body centre at the spawn
 var life := 0.0                          # seconds, 0 = until the subclass ends it
+var power := 0.0                         # the weapon power of the snapshot (AttackReplay.record_object: the replay's hit power; the walk itself reads the "snap" meta)
 ## The weapon art objects of the second pass free themselves when their owner is removed (the Callable of the owner dies with it); the older cast objects live on.
 var free_with_owner := false
 var _had_owner := false

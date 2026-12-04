@@ -60,8 +60,8 @@ func setup(p_level: Node2D, p_players: Array, p_local: int) -> void:
 		t.node_added.connect(_on_node_added)
 
 func _on_node_added(n: Node) -> void:
-	if not (n is CanvasItem) or n is Player or level == null or not is_instance_valid(level) or not level.is_ancestor_of(n) or n.has_meta(REPLICA):
-		return
+	if not (n is CanvasItem) or n is Player or level == null or not is_instance_valid(level) or not level.is_ancestor_of(n) or n.has_meta(REPLICA) or AttackFx.muted() > 0:
+		return   # muted: made by a recorded attack object or its replayed copy (AttackFx.muted)
 	var s: Script = n.get_script()
 	if s == null:
 		return

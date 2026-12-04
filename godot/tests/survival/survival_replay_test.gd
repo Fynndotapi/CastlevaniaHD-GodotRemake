@@ -77,14 +77,14 @@ func _in_world(l: StageLoader, cls: Script, copies: bool) -> Array:   # objects 
 
 func _free_all(l: StageLoader) -> void:
 	for n in l.objs.get_parent().get_children():
-		if n is WeaponThrown or n is WeaponTomahawk or n is WeaponNunchaku or n is WeaponSlash or n is WeaponGunShot:
+		if n is WeaponThrown or n is WeaponTomahawk or n is WeaponNunchaku or n is WeaponSlash or n is WeaponGunShot or n.has_meta(AttackReplay.OWNED) or n.has_meta(AttackReplay.COPY):
 			n.queue_free()
 
 func _on(p: Player, target: Rect2) -> void:   # steps the player's body onto a box
 	p.position += target.get_center() - p.body_rect().get_center()
 
 ## One weapon cast class: A fires it, B spawns the same class from the record and is hurt on its own console only; A's attacker-side PvP walk skips the recorded object.
-func _cast_case(label: String, cls: Script, fire: Callable, ld: Array, ends: bool) -> void:
+func _cast_case(label: String, cls: Script, fire: Callable, ld: Array, ends: bool, hold := -1.0) -> void:
 	var a: StageLoader = ld[0]
 	var b: StageLoader = ld[1]
 	var ap: Player = a.players[0]
@@ -111,6 +111,9 @@ func _cast_case(label: String, cls: Script, fire: Callable, ld: Array, ends: boo
 	th.check("%s: the copy is the visible one" % label, c.visible and c.has_meta(NetVisuals.REPLICA))
 	if label == "slash":
 		c.t = 0.0   # the slash only hits for 0.09 s: keep its window open while the test walks B onto it
+	if hold >= 0.0:   # a short-lived object: freeze its copy at this age while B walks onto it
+		c.age = hold
+		c.set_physics_process(false)
 	th.check("%s: the copy has a hit region" % label, await th.wait_for(func(): return not c.hit_rects().is_empty(), 60))
 	if not c.hit_rects().is_empty():
 		_on(bp, c.hit_rects()[0])
@@ -363,6 +366,153 @@ func _shot_side(ld: Array, t: Array) -> void:
 	print("soul sweep: %d souls, %d records, %d spawned; unrecorded: %s" % sw)
 	th.check("the soul sweep records shots and every record spawned on B", sw[1] > 0 and sw[2] >= sw[1], str(sw))
 
+## Records the cast / art object `o` of A's weapon like AlucardAttack._spawn_cast / WeaponArts.register do, and adds it to A's world.
+func _alu_cast(atk: CharacterAttack, o: Node2D) -> void:
+	o.set_meta("snap", {"kind": atk.kind, "power": 30.0, "flags": atk.flags, "rehit_time": 0.4})
+	AttackReplay.record_object(atk, o)
+	atk.player.get_parent().add_child(o)
+
+func _regions(l: StageLoader) -> Array:
+	return l.players[0].get_children().filter(func(n): return n is ReplayRegion and not n.is_queued_for_deletion())
+
+## A hit region that follows the body (held whip rope, shield bash): one record per two frames, the newest replaces the old one, B is hurt on its own console, it lapses on its own.
+func _region_case(label: String, tag: int, ld: Array) -> void:
+	var b: StageLoader = ld[1]
+	var ap: Player = ld[0].players[0]
+	var bp: Player = b.players[1]
+	var rect := Rect2(ap.position + Vector2(20, -30), Vector2(16, 16))
+	while Engine.get_physics_frames() % 2 != 0:
+		await physics_frame
+	th.check("%s: the owner records and skips its attacker-side walk" % label, AttackReplay.record_region(ap, tag, [rect], 30.0, 0x80000001, 0.3))
+	th.check("%s: B spawns the region on A's copy" % label, await th.wait_for(func(): return not _regions(b).is_empty(), 120))
+	if _regions(b).is_empty():
+		return
+	var g: ReplayRegion = _regions(b)[0]
+	th.check("%s: the copy keeps the box relative to A's copy" % label, g.boxes().size() == 1 and (g.boxes()[0] as Rect2).position.is_equal_approx(b.players[0].position + Vector2(20, -30)))
+	_heal(bp)
+	var hp0 := bp.hp
+	_on(bp, g.boxes()[0])
+	th.check("%s: B loses HP on its own console" % label, await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+	th.check("%s: A untouched" % label, ap.hp == ap.max_hp)
+	while Engine.get_physics_frames() % 2 != 0:
+		await physics_frame
+	AttackReplay.record_region(ap, tag, [rect, rect], 30.0, 0x80000001, 0.3)
+	th.check("%s: a newer record replaces the region (one object, two boxes)" % label, await th.wait_for(func(): return _regions(b).size() == 1 and _regions(b)[0].boxes().size() == 2, 60))
+	th.check("%s: the region lapses when the owner stops sending" % label, await th.wait_for(func(): return _regions(b).is_empty(), 120))
+
+## The weapon-side leftovers (docs/SURVIVAL.md "Build status", batch C): katana wave, Laevatain flame, rocket + bursts, Nebula, rope / shield regions, Sonic Strike body box, art slots, the effect mute.
+func _leftovers(ld: Array) -> void:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var bp: Player = b.players[1]
+	var atk: CharacterAttack = ap.attack
+	atk.cooldowns = [0.0, 0.0]
+	await _cast_case("katana wave", AlucardKatanaWave, func():
+		var o := AlucardKatanaWave.new()
+		o.setup_wave(7, 1, Callable(ap, "target_point"), ap.target_point())
+		_alu_cast(atk, o), ld, false, 0.1)
+	await _cast_case("Laevatain flame", AlucardStreamChild, func():
+		var o := AlucardStreamChild.new()
+		o.setup_child(0x19, 1, ap.target_point() + Vector2(30, 0))
+		_alu_cast(atk, o), ld, false, 0.1)
+	await _cast_case("rocket", WeaponRocket, func(): atk.weapon_row = 0x44; WeaponRocket.fire(atk), ld, true)
+	# the rocket's explosion = the owner's 5 burst records; the copy rocket makes none
+	_free_all(a)
+	_free_all(b)
+	_heal(bp)
+	atk.weapon_row = 0x44
+	var rk := WeaponRocket.fire(atk)
+	th.check("B has the copy rocket (silent: no bursts of its own)", await th.wait_for(func(): return not _in_world(b, WeaponRocket, true).is_empty(), 120) and _in_world(b, WeaponRocket, true)[0].silent)
+	rk.struck()
+	th.check("B gets the 5 recorded bursts of A's rocket", await th.wait_for(func(): return _in_world(b, WeaponRocketBurst, true).size() >= 5, 120))
+	th.check("... and only those", _in_world(b, WeaponRocketBurst, true).size() == 5, str(_in_world(b, WeaponRocketBurst, true).size()))
+	th.check("A's own bursts are marked recorded (no attacker-side PvP walk)", _in_world(a, WeaponRocketBurst, false).all(func(x): return x.get_meta("snap", {}).has("replayed")))
+	var main_burst: Array = _in_world(b, WeaponRocketBurst, true).filter(func(x): return x.delay <= 0.0 or x.state == 1)
+	if not main_burst.is_empty():
+		var bu: WeaponRocketBurst = main_burst[0]
+		th.check("the copy burst has its box", await th.wait_for(func(): return not bu.hit_rects().is_empty(), 60))
+		bu.set_physics_process(false)
+		var hp0 := bp.hp
+		if not bu.hit_rects().is_empty():
+			_on(bp, bu.hit_rects()[0])
+		th.check("B loses HP to the burst on its own console", await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+	_free_all(a)
+	_free_all(b)
+	# Nebula: recorded when the chain is built, replayed with the owner's aim
+	_heal(bp)
+	atk.set_physics_process(false)
+	atk.attacking = true
+	var nb := WeaponNebula.start(atk)
+	th.check("A's chain is built and recorded", await th.wait_for(func(): return nb.links.size() == WeaponNebula.LINKS and nb.has_meta(AttackReplay.OWNED), 120))
+	th.check("B spawns the chain on A's copy", await th.wait_for(func(): return not _in_world(b, WeaponNebula, true).is_empty(), 120))
+	var nc := _in_world(b, WeaponNebula, true)
+	if not nc.is_empty():
+		var n: WeaponNebula = nc[0]
+		n.set_physics_process(false)
+		th.check("the copy has the owner's aim angle and links", is_equal_approx(n.angle_deg, nb.angle_deg) and n.links.size() == WeaponNebula.LINKS and n.owner_node == b.players[0])
+		var hp0 := bp.hp
+		th.check("the copy has hit boxes", not n.hit_rects().is_empty())
+		if not n.hit_rects().is_empty():
+			_on(bp, n.hit_rects()[0])
+		th.check("B loses HP to the chain on its own console", await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+		th.check("A untouched", ap.hp == ap.max_hp)
+	atk.attacking = false
+	atk.set_physics_process(true)
+	_free_all(a)
+	_free_all(b)
+	# held whip links and the Alucard shield bash: body-relative regions
+	await _region_case("held whip rope", AttackReplay.Region.ROPE, ld)
+	await _region_case("shield bash", AttackReplay.Region.SHIELD, ld)
+	# Sonic Strike's second box: the copy's body rect for 0.2669 s
+	_heal(bp)
+	while Engine.get_physics_frames() % 2 != 0:
+		await physics_frame
+	AttackReplay.record_body(ap, 30.0, 4, 0.3, 2, BelmontArts.STRIKE_BOX_TIME)
+	th.check("B spawns the Sonic Strike body box on A's copy", await th.wait_for(func(): return not _bodies(b).is_empty(), 120))
+	if not _bodies(b).is_empty():
+		var body: ReplayBody = _bodies(b)[0]
+		th.check("the box is the copy's whole body", body.whole_body and await th.wait_for(func(): return not body.rects().is_empty(), 60))
+		var hp0 := bp.hp
+		if not body.rects().is_empty():
+			_on(bp, body.rects()[0])
+		th.check("B loses HP to the strike box on its own console", await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+		th.check("the box ends by its own time", await th.wait_for(func(): return _bodies(b).is_empty(), 120))
+	# weapon-art slot objects: the host's removal of a slot object ends the copy the same way
+	for blocked in [false, true]:
+		_free_all(a)
+		_free_all(b)
+		var fo := FistFlurryArt.new()
+		fo.setup_art(1, Callable(ap, "target_point"), ap.target_point(), false)
+		_alu_cast(atk, fo)
+		th.check("B spawns the art object (blocked %s)" % blocked, await th.wait_for(func(): return not _in_world(b, FistFlurryArt, true).is_empty(), 120))
+		var fc := _in_world(b, FistFlurryArt, true)
+		if not fc.is_empty():
+			var fref: WeakRef = weakref(fc[0])
+			AttackReplay.record_release(ap, fo, blocked)
+			th.check("the host's removal reaches the copy (blocked %s)" % blocked, await th.wait_for(func(): return fref.get_ref() == null or fref.get_ref().is_queued_for_deletion() or fref.get_ref().dead, 120))
+	_free_all(a)
+	_free_all(b)
+	# the effect mute: effects of recorded / replayed objects are not tagged for the VIS stream
+	var probe := Node2D.new()
+	AttackFx.mute(1)
+	AttackFx.tag(probe)
+	var muted_tag := probe.has_meta(AttackFx.META)
+	AttackFx.mute(-1)
+	AttackFx.tag(probe)
+	th.check("a muted effect is not tagged, an unmuted one is", not muted_tag and probe.has_meta(AttackFx.META))
+	probe.free()
+	var src := GDScript.new()
+	src.source_code = "extends Node\nvar seen := -1\nfunc _physics_process(_d):\n\tseen = AttackFx.muted()\n"
+	src.reload()
+	var spy: Node = src.new()
+	spy.process_physics_priority = AttackReplay.SCOPE_PRIO
+	a.objs.get_parent().add_child(spy)
+	th.check("the scope brackets the recorded objects' step", await th.wait_for(func(): return int(spy.seen) > 0, 60) and a.objs.get_parent().has_meta(AttackReplay.SCOPE))
+	spy.free()
+	await physics_frame
+	th.check("the mute is lifted again outside the bracket", AttackFx.muted() == 0, str(AttackFx.muted()))
+
 func _init() -> void:
 	await th.setup()
 	SaveData.set_current(SaveData.new())
@@ -525,6 +675,7 @@ func _init() -> void:
 	bd.free()
 	await _weapon_side(ld, t[0])
 	await _shot_side(ld, t)
+	await _leftovers(ld)
 	for n in t:
 		n.shutdown()
 	StageSession.play_mode = StageSession.MODE_SOLO

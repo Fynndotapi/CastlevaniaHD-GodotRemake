@@ -53,12 +53,12 @@ func record(player: Player, s: Node2D, key: int, rt: float, stepped := false) ->
 		int(s.get_meta("hit_flags", 0)), float(s.get_meta("knock_speed", 0.0))]
 	var id := AttackReplay.record_id(player, AttackReplay.SHOT, 1 if stepped and not (s is CharlotteSpellObj) else 0, args)
 	if id >= 0:
-		s.set_meta(AttackReplay.OWNED, true)
+		AttackReplay.own(s, player)
 		s.set_meta(ID, id)
 
-func record_release(player: Player, s: Node) -> void:
+func record_release(player: Player, s: Node, blocked := false) -> void:
 	if s.has_meta(ID):
-		AttackReplay.record(player, AttackReplay.RELEASE, 0, [int(s.get_meta(ID))])
+		AttackReplay.record(player, AttackReplay.RELEASE, 0, [int(s.get_meta(ID)), blocked])
 
 # ---- receiver side
 func spawn(r: AttackReplay, copy: Player, rec: Array) -> void:
@@ -96,15 +96,25 @@ func spawn(r: AttackReplay, copy: Player, rec: Array) -> void:
 	r.world().add_child(o)
 
 ## The owner's cast ended: a held shot (Merman holder, Wrecking Ball, familiars) is let go on the copy too.
-func release(slot: int, id: int) -> void:
+func release(slot: int, id: int, blocked := false) -> void:
 	var w: WeakRef = _made.get("%d:%d" % [slot, id])
 	var o: Node = w.get_ref() if w != null else null
-	if o != null and o.has_method("release"):
+	if o == null:
+		return
+	if blocked and o.has_method("host_blocked"):   # a weapon-art object the owner's host removed: the same end on the copy (WeaponArts._host_remove)
+		o.host_blocked()
+	elif blocked and o.has_method("finish"):
+		o.finish()
+	elif o.has_method("host_remove"):
+		o.host_remove()
+	elif o.has_method("release"):
 		o.release()
 
 ## The hooks the owner's console filled with its own player / stage, pointed at the copy and this console's stage.
 func _wire(r: AttackReplay, o: Node2D, copy: Player) -> void:
 	CharacterSpells.wire_stage(o, r.net.objs.hit)
+	if "terrain" in o:   # the weapon-art objects' tile probes
+		o.terrain = r.net.objs.hit
 	for n in OWNER_VARS:
 		if n in o:
 			o.set(n, copy)
