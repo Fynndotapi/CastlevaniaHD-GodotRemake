@@ -57,10 +57,10 @@ func _death_step() -> void:
 		own.sub = 1
 		own._dust3(dust_at)
 		own._sound(EnemyGergoth.SE_CHAKUTI)
-		own._shake(EnemyGergoth.DEATH_SHAKE.x, EnemyGergoth.DEATH_SHAKE.y)
+		own._rumble(EnemyGergoth.DEATH_SHAKE, EnemyGergoth.Rumble.RIGHT)
 	if own.sub == 1 and own.anim_finished():   # once (+0xf449): the body stays in the last pose (no removal in the exe)
 		own.sub = 2
 		own._dust3(dust_at)
 		own._sound(EnemyGergoth.SE_OUT_TAORERU)
-		own._shake(EnemyGergoth.DEATH_END_SHAKE.x, EnemyGergoth.DEATH_END_SHAKE.y)
+		own._rumble(EnemyGergoth.DEATH_END_SHAKE, EnemyGergoth.Rumble.RIGHT)
 		own.finished = true

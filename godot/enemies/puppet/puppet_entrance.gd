@@ -2,6 +2,7 @@ class_name PuppetEntrance extends RefCounted
 # Split out of EnemyPuppet (M10 P4, pure move): the code below is the enemy's own, with member access through `own`.
 
 var own: EnemyPuppet
+const Rumble := preload("res://input/rumble.gd")
 
 func _init(p_g: EnemyPuppet) -> void:
 	own = p_g
@@ -37,6 +38,7 @@ func _enter_step(dt: float) -> void:
 			if own.t >= 0.4:
 				own._se("SE_BS_PUPPET_TOUJOU1")
 				own._shake(0.3, Vector2(12, 6), 6, 10)   # listing 0x822b03f0: 0x82598c40(0.3, (12, 6), 6, 10)
+				Rumble.push(1.0, 0.5, Rumble.RIGHT, Rumble.FADE_OUT)   # 0x822b040c
 				var h := own._view().size.y
 				own.ent_vy = -0.2 * h
 				own.fall_a = h
@@ -66,6 +68,7 @@ func _enter_step(dt: float) -> void:
 				own.bounces = 1
 				own._se("SE_BS_PUPPET_TOUJOU2")
 				own._shake(0.6, Vector2(24, 10), 8, 12)   # listing 0x822b0a78: 0x82598c40(0.6, (24, 10), 8, 12)
+				Rumble.push(1.0, 1.0, Rumble.LEFT, Rumble.FADE_OUT)   # 0x822b0a8c
 				own.body_ang = 0.0
 				own.ang_v = 0.0
 				own.ang_a = 0.0

@@ -42,7 +42,6 @@ func _init() -> void:
 	s.block[SaveData.O_VIBRATION] = 0
 	Controls.set_vibration(s, true)
 	Controls.reset_pad(s)
-	th.check_eq("test rumble = right motor 1.0, strong 0, 0.25 s (MN-controller-settings-9)", [Controls.RUMBLE_WEAK, Controls.RUMBLE_STRONG, Controls.RUMBLE_SECONDS], [1.0, 0.0, 0.25])
 	th.check_eq("Defaults resets the 9 bytes, keeps vibration", [Controls.pad_map(s), Controls.vibration(s)], [[2, 3, 5, 1, 0, 6, 4, 7, 8], true])
 	s.block[SaveData.O_VIBRATION] = 0
 	# ---- Controller Settings page

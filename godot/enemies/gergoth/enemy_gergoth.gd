@@ -4,7 +4,7 @@
 # Boxes: the 7 jnt2 attachment records (pts8) of j_fafni.jnt2, each one a body + contact attack box with ATK x 1.0 (boxes()).
 # Every state, the AI and the death are read from the exe (checklist 12/12, "Closing pass 4" 2026-11-13); the values still MEASURED or INFERRED are
 # tagged at their constants. Open (docs "Still unread"): the state 6 companion's end at the death, the walk-start push (anchor re-pin), states 7 / 9.
-# Hooks for stage wiring: spawn_shot (beams, tongues), on_shake (rumble), fafni_floors, room_at, beam_row; signals boss_fight_started,
+# Hooks for stage wiring: spawn_shot (beams, tongues), fafni_floors, room_at, beam_row; signals boss_fight_started,
 # boss_music_stop, player_voice, legs_broken.
 class_name EnemyGergoth extends EnemyBase
 signal boss_fight_started
@@ -149,7 +149,14 @@ const DEATH_BLOOD_EVERY := 10       # sub 0 until the thud: a blood emitter at t
 # Effects (task M7/04). Foot events 1/2/4/5/6 come from animation data that is not in skeleton.json (GAP): the contact steps are INFERRED as
 # the two half-cycle points of the walk (anim 0: steps 1 and 5 of 8, matching the documented events 1 and 5) and of the step back (anim 0x1a: steps 1 and 4 of 6).
 const FOOT_STEPS := {A_WALK: [1, 5], A_BACK: [1, 4]}
-const FOOT_SHAKE := Vector2(0.4, 0.2)   # (duration, amplitude), docs: shake (0.4, 0.2) on foot events
+# Controller rumble (0x8229c2b0(amplitude, duration, this, motor), shape fade out; controller-settings.md "Gameplay callers"). Vectors = (amplitude, duration).
+const Rumble := preload("res://input/rumble.gd")
+const FOOT_SHAKE := Vector2(0.4, 0.2)       # walk, step back, turn: left motor
+const RUN_SHAKE := Vector2(0.6, 0.2)        # floor-break run, steps 2 and 5: left motor
+const LAND_SHAKE := Vector2(0.75, 0.5)      # jump and floor-break leap landings: right motor
+const STOMP_SHAKE := Vector2(1.0, 0.5)      # stomp, floor crack, fall landing: right motor
+const SLIDE_SHAKE := Vector2(0.75, 0.2)     # slide start: right motor
+const RUN_STEPS := [2, 5]
 const DUST_PERIOD := 10.0 / 60.0   # charge and slide: a dust effect every 10 frames (docs)
 const DUST_TINT := Color8(0xcc, 0x66, 0x00, 0x99)   # +0x54 = 0xCC660099 written by 0x8229a038 after the ctor (RGBA, as the Minotaur's 0xffffff80 / 0x0000ff80): brown dust
 const DUST_X := 16.0               # 0x8229a038 makes three puffs per call: at the point, +16 and -16 px (CONFIRMED 2026-11-03; each call also has its own random life / scale, state-dependent)
@@ -175,7 +182,6 @@ const CHOICE := [S_CHARGE, S_LASER, S_JUMP, S_VACUUM, S_LASH, S_SLIDE]   # choos
 var jp: JntPlayer
 var fafni_floors: Array = []       # GimmickFafniFloor nodes (stage_objects)
 var room_at: Callable = Callable()  # stage hook: room id of a point
-var on_shake: Callable = Callable() # stage hook: camera shake (duration, amp) (GAP: not wired)
 var on_pull: Callable = Callable()  # stage hook: vacuum pull on a player (target, vector) (GAP: not wired)
 var spawn_shot: Callable = Callable()  # stage hook: laser beam joins the bones list
 var beam_row: Callable = Callable()    # stage hook: StageHit.beam_row (the state 6 beam's tracer)
@@ -306,7 +312,7 @@ func _turn_step(dt: float) -> void:
 func _turn_foot() -> void:
 	_turn_cue = maxi(_turn_cue, 1)
 	_sound(SE_FOOT)
-	_shake(FOOT_SHAKE.x, FOOT_SHAKE.y)
+	_rumble(FOOT_SHAKE, Rumble.LEFT)
 
 func _place_turn() -> void:
 	if spr.sprite_frames == null or not sf.get_meta("offsets").has(spr.animation):
@@ -336,9 +342,8 @@ func _sound(id: int) -> void:
 	sounds.append(id)
 	SePlayer.play(id, position)
 
-func _shake(duration: float, amp: float) -> void:
-	if on_shake.is_valid():
-		on_shake.call(duration, amp)
+func _rumble(v: Vector2, motor: int) -> void:   # 0x8229c2b0 from the object point
+	Rumble.push_near(self, position - Vector2(0.0, OBJ_LIFT), v.x, v.y, motor)
 
 var _fx := GergothFx.new(self)   # M10 P4: gergoth_fx.gd
 func _dust3(at: Vector2) -> void:
@@ -363,7 +368,7 @@ func _foot_events() -> void:
 		var fj := 13 if jp.step == 1 else 5   # step 1 = joint 13 (+0x34), step 5 / 4 = joint 5 (+0x14)
 		_dust3(position + jp.joint_pos(fj) + Vector2(0.0, 32.0))
 		_sound(SE_FOOT)
-		_shake(FOOT_SHAKE.x, FOOT_SHAKE.y)
+		_rumble(FOOT_SHAKE, Rumble.LEFT)
 
 
 func _centre() -> bool:

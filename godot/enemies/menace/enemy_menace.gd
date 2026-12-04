@@ -96,6 +96,7 @@ const DOWN_TIME := 20.0        # 0x820f8cdc
 const SHAKE_T := 1.02            # camera shake duration (docs/CAMERA.md callers table: 0x822a3680 .. 0x822a6320 (10, 3), wake 0x822a2ab0 (3, 10); N 4..9)
 const SHAKE_AMP := Vector2(10, 3)
 const SHAKE_AMP_WAKE := Vector2(3, 10)
+const Rumble := preload("res://input/rumble.gd")
 const DEBRIS_N := 15
 const BAND_K := 0.0030303029   # UNK_821dfeec
 const FAR_DX := 1875.0         # UNK_821dc7d8
@@ -246,6 +247,7 @@ func _sound(id: int, at := Vector2.INF) -> void:
 	SePlayer.play(id, position if at == Vector2.INF else at)
 
 func _shake(amp: Vector2) -> void:   # PlayerCamera.shake = 0x82598c40 (duration, amp, nMin 4, nMax 9)
+	Rumble.push(1.0, 1.0, Rumble.LEFT, Rumble.FADE_OUT)   # 0x82444f20 after each of the six camera shakes
 	if on_shake.is_valid():
 		on_shake.call(SHAKE_T, amp, 4, 9)
 		return

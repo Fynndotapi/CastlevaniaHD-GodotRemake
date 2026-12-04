@@ -62,16 +62,12 @@ static func vibration(s: SaveData) -> bool:
 static func set_vibration(s: SaveData, on: bool) -> void:
 	s.block[SaveData.O_VIBRATION] = 1 if on else 0
 	if on:
-		test_rumble()
+		test_rumble(s)
 
-# switching Vibration on queues one rumble entry (0x82444f20 -> 0x825c4490; reader 0x825c4a98, CONFIRMED 2026-12-04, controller-settings.md MN-controller-settings-9):
-# exe motor 1 = the right (high-frequency) motor at amplitude 1.0 for 0.25 s = Godot weak 1.0, strong 0.0
-const RUMBLE_WEAK := 1.0
-const RUMBLE_STRONG := 0.0
-const RUMBLE_SECONDS := 0.25
-static func test_rumble() -> void:
-	for d in Input.get_connected_joypads():
-		Input.start_joy_vibration(d, RUMBLE_WEAK, RUMBLE_STRONG, RUMBLE_SECONDS)
+# switching Vibration on queues one rumble entry: 0x82444f20(1.0, 0.25, 1, 0) = the right motor at 1.0, constant, 0.25 s (controller-settings.md MN-controller-settings-9)
+const Rumble := preload("res://input/rumble.gd")
+static func test_rumble(s: SaveData) -> void:
+	Rumble.push(1.0, 0.25, Rumble.RIGHT, Rumble.CONSTANT, s)
 
 static func _is_pad_bind(e: InputEvent) -> bool:
 	return e is InputEventJoypadButton or (e is InputEventJoypadMotion and (e.axis == JOY_AXIS_TRIGGER_LEFT or e.axis == JOY_AXIS_TRIGGER_RIGHT))

@@ -26,9 +26,15 @@ var spike_cd := 0.0       # rumble-list entry 0x80000000 timer (0x8224aea0): blo
 var post_inv := 0.0       # contact post-hit invincibility (INFERRED, see POST_INV)
 var rehit_list := {}      # victim re-hit list (filter 0x8224e4e8, COMBAT.md): attacker key -> seconds; only shots with player_rehit > 0 use it; counts down only while not invincible
 
+const Rumble := preload("res://input/rumble.gd")
+
 func setup(p: Player, st: StageObjects) -> void:
 	player = p
 	stage = st
+
+# this console's own player (host +0x930 = 1): the only one whose pad rumbles
+func _local() -> bool:
+	return stage == null or stage.local_player() == null or stage.local_player() == player
 
 func _physics_process(dt: float) -> void:
 	dt = minf(dt, Player.DT_MAX)   # measured frame time clamped to 2/59.94 (exe 0x82222c08, roadmap M1/08)
@@ -314,6 +320,8 @@ func drain(d: float) -> bool:
 	d = floorf(maxf(d, 1.0))
 	player.hp = maxf(player.hp - d, 0.0)
 	DamageNumber.spawn_player(player, int(d), DamageNumber.ROW_PLAYER)
+	if _local():
+		Rumble.hit(1)   # 0x82452188
 	if player.hp <= 0.0:
 		player.held_by = null
 		player.die(0)
@@ -348,6 +356,9 @@ func take_hit(d: float, src_x := 0.0, strong := false, flags := 0x40000009, cont
 	d = floorf(maxf(d, 1.0))   # HP -= (int)damage (0x8244bf10)
 	# strong flag S from the flags, room to stand, Hercules Ring, Feather Gear and the 4th-hit counter (0x8244c6f8, COMBAT.md "Hit type resolution")
 	hit_type = resolve_hit_type(src_x, strong, contact, flags)
+	var shake := Rumble.hit_strength(hit_type)
+	if shake >= 0 and _local():
+		Rumble.hit(shake)
 	# 0x8244c88c: count < 3 -> (start window at 0 on the first) count += 1; count >= 3 -> strong, count stays 3 until the window ends.
 	# Exe reading (hit manager 0x823c5098 re-tests every overlap each frame) found no cooldown, but V-OBSERVED in Xenia: after a
 	# contact hit ~1-2 s pass before the next damage. Source not found (bounded search); POST_INV 1.5 s INFERRED.

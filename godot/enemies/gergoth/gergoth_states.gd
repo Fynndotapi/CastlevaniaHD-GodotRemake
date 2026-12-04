@@ -42,7 +42,7 @@ func _jump_step(landed: bool) -> void:
 				own._land()
 				own.play(EnemyGergoth.A_LAND, false)
 				own._sound(EnemyGergoth.SE_CHAKUTI)
-				own._shake(0.75, 0.5)
+				own._rumble(EnemyGergoth.LAND_SHAKE, EnemyGergoth.Rumble.RIGHT)
 				own._dust3(own.position)
 				own.sub = 3
 		3:
@@ -100,6 +100,7 @@ func _slide_step(dt: float, landed: bool) -> void:
 				own.play(EnemyGergoth.A_SLIDE[1], true)
 				own.cmag = EnemyGergoth.SLIDE_V_HARD if own.hard else EnemyGergoth.SLIDE_V
 				own.sub = 2
+				own._rumble(EnemyGergoth.SLIDE_SHAKE, EnemyGergoth.Rumble.RIGHT)   # 0x82297d70
 		2:
 			own._run_dust(dt)
 			own.cmag -= EnemyGergoth.SLIDE_DECEL * dt
@@ -151,6 +152,14 @@ func _run_dust(dt: float) -> void:
 		own._dust_t -= EnemyGergoth.DUST_PERIOD
 		own._dust3(own.position + own.jp.joint_pos(5) + Vector2(0.0, own.rng.randf_range(-32.0, 0.0) + 32.0))   # 0x8229a038 at joint 5 + (0, frand(-32, 0) + 32)
 
+# 0x82295d68 run: rumble on anim steps 2 and 5.
+func _run_rumble() -> void:
+	if own.jp.step == own._foot_step:
+		return
+	own._foot_step = own.jp.step
+	if own.jp.step in EnemyGergoth.RUN_STEPS:
+		own._rumble(EnemyGergoth.RUN_SHAKE, EnemyGergoth.Rumble.LEFT)
+
 # Floor break (state 12, docs/enemies/gergoth.md "28b"): jump back, run to the far side, leap to the middle, stomp.
 func _shatter_step(landed: bool) -> void:
 	match own.sub:
@@ -168,7 +177,7 @@ func _shatter_step(landed: bool) -> void:
 				own._land()
 				own.play(EnemyGergoth.A_LAND, false)   # MEASURED: anim 0x22 (65 ticks) before 0x1b
 				own._sound(EnemyGergoth.SE_CHAKUTI)
-				own._shake(0.75, 0.5)
+				own._rumble(EnemyGergoth.LAND_SHAKE, EnemyGergoth.Rumble.RIGHT)
 				own._dust3(own.position)
 				own.sub = 7
 		7:
@@ -184,6 +193,7 @@ func _shatter_step(landed: bool) -> void:
 				own.timer = 0.0
 				own.sub = 3
 		3:
+			_run_rumble()
 			if own.timer >= EnemyGergoth.RUN_T and not own._centre():   # MEASURED: 3.4 s = 3 s, outside the band, then the next anim step (foot event 3)
 				if own._cut_step < 0:
 					own._cut_step = own.jp.step
@@ -201,7 +211,7 @@ func _shatter_step(landed: bool) -> void:
 				own._land()
 				own.play(EnemyGergoth.A_SHATTER[3], false)
 				own._sound(EnemyGergoth.SE_FUMITSUKE)
-				own._shake(1.0, 0.5)
+				own._rumble(EnemyGergoth.STOMP_SHAKE, EnemyGergoth.Rumble.RIGHT)
 				own._dust3(own.position)
 				own.broken_under = own._stomp_floor()
 				own.sub = 5
@@ -231,6 +241,7 @@ func _crack_below() -> bool:
 	if f == null:
 		return false
 	f.message(0, own.position)
+	own._rumble(EnemyGergoth.STOMP_SHAKE, EnemyGergoth.Rumble.RIGHT)   # 0x82299d10
 	return true
 
 # 0x82299ec8 / 0x82299d10 search downward from his feet: the nearest intact floor whose row lies within depth px below p
@@ -264,7 +275,7 @@ func _fall_step(dt: float) -> void:
 			own.position.y = EnemyGergoth.FALL_Y
 			own.vel.y = 0.0
 			own._sound(EnemyGergoth.SE_CHAKUTI)
-			own._shake(1.0, 0.5)
+			own._rumble(EnemyGergoth.STOMP_SHAKE, EnemyGergoth.Rumble.RIGHT)
 			own._dust3(own.position)
 			own.play(EnemyGergoth.A_FALL_LAND, false)
 			own.sub = 1

@@ -3,12 +3,17 @@
 # start at the bottom; 480 px/s, during the first 2 s scaled by (1 - cos(t*pi/4)) (move 0x823b1de0); riders carried (0x823b3010).
 # Car floor (x-40, y, 80 x 32) + roof (x-40, y-128, 80 x 32): two solid kind-3 boxes (colliders 0x823b1918; the exe registers them in
 # room 0, Godot movers are global). Doors + state timeline below (CONFIRMED, 0x823b1918 / 0x823b2098). Sounds 0x1a0 / 0xee / 0x109 / 0x175 / 0x174,
-# ornament offset +0x100, lever lock 0x20b / 0x20c (signals started / finished), rail sparks (0x823b30c0), rope scroll. NOT built: controller
-# rumble (optional, fix 8). The ornament anim id of states 2 / 3 is anim 1 "ele end" (CONFIRMED 2026-11-16)..
+# ornament offset +0x100, lever lock 0x20b / 0x20c (signals started / finished), rail sparks (0x823b30c0), rope scroll, controller rumble.
+# The ornament anim id of states 2 / 3 is anim 1 "ele end" (CONFIRMED 2026-11-16)..
 class_name GimmickElevator extends StageMover
 const ROWS := [[false, 2616, 224, 1744, 480.0, true], [true, 3256, 1200, 1728, 480.0, false]]   # [start flag, x, top, bottom, speed, arm byte +0x14] (table 0x821d51b8)
 # Rail spark segment lists (rows +0x1c / +0x20): [y0, y1) pairs per type, side 0 = left rail, 1 = right (0x823b30c0)
 const SPARK_SEGS := [[[[224, 1024], [1600, 1760]], [[224, 288], [1600, 1648]]], [[[1200, 1328], [1536, 1632], [1728, 1776]], [[1200, 1328], [1536, 1632], [1728, 1776]]]]
+const Rumble := preload("res://input/rumble.gd")
+# Rumble table 0x821d5218: per event, [motor, shape, amplitude, duration]. 0 = a 0.2 s tick, 1 = a tick with sparks, 2 = arrival.
+const RUMBLE := [[[Rumble.RIGHT, Rumble.CONSTANT, 0.2, 0.2]],
+	[[Rumble.LEFT, Rumble.TRIANGLE, 0.2, 0.2], [Rumble.RIGHT, Rumble.CONSTANT, 0.2, 0.2]],
+	[[Rumble.LEFT, Rumble.TRIANGLE, 1.0, 0.5], [Rumble.RIGHT, Rumble.HALF_SINE, 0.5, 0.5]]]
 const SE_DOOR := 0x1a0
 const SE_SHUT := 0xee
 const SE_LOOP := 0x109
@@ -249,16 +254,14 @@ func step(dt: float) -> void:
 			elif is_instance_valid(loop_h):
 				loop_h.position = Vector2(x, position.y)
 			rope_v = fposmod(rope_v + absf(dy) / speed * sgn, 1.0)
-			tick_t += dt
-			if tick_t >= 0.2:   # +0xf0
-				tick_t -= 0.2
-				if absf(dy) > 200.0 * dt:
-					_sparks()
+			var event := _tick(dy, dt)
 			if position.y == end_y:   # arrived (+0x160)
 				state = 5; t = 0.0
 				SePlayer.stop(loop_h)
 				loop_h = null
 				SePlayer.play(SE_STOP, Vector2(x, position.y))
+				event = 2
+			_rumble(event)
 		5:
 			t += dt
 			var f := 4.0 * t
@@ -291,6 +294,17 @@ func step(dt: float) -> void:
 				sender_set = false
 	_sync()
 
+# The 0.2 s tick of state 4 (+0xf0): sparks above 200 px/s. Returns this frame's rumble event (-1 none, 0 tick, 1 tick with sparks).
+func _tick(dy: float, dt: float) -> int:
+	tick_t += dt
+	if tick_t < 0.2:
+		return -1
+	tick_t -= 0.2
+	if absf(dy) <= 200.0 * dt:
+		return 0
+	_sparks()
+	return 0 if spark_sides.is_empty() else 1
+
 # Rail sparks (0x823b30c0): at each 0.2 s tick of state 4 above 200 px/s, a burst per rail whose segment list holds the leading edge
 # (car y going down, car y - 96 going up): 2 strips (BuerSpark-style emission: 2 strips, one burst) of RibbonSpark at (rail x, edge y + 10 / - 10).
 func rails_for(edge_y: float) -> Array:
@@ -318,6 +332,19 @@ func _sparks() -> void:
 				sparks += 1
 				if going_up:
 					sp.z_index = DrawOrder.layer_depth(3, 5000.0)   # depth 5000 going up (vt+0x20)
+
+# End of Update: only while the local player's body centre is inside (x - 40, y - 96)..(x + 40, y) of the moving car (+0x144, 0x82372980).
+func _rumble(event: int) -> void:
+	if event < 0:
+		return
+	var p: Player = Rumble.local_player_of(self) as Player
+	if p == null:
+		return
+	var c := p.body_rect().get_center()
+	if c.x < x - 40.0 or c.x > x + 40.0 or c.y < position.y - CAR_H or c.y > position.y:
+		return
+	for r in RUMBLE[event]:
+		Rumble.push(r[2], r[3], r[0], r[1])
 
 func _set_doors(end: int, f: float) -> void:
 	for d in doors:
