@@ -312,6 +312,14 @@ var _colour_off := {}         # own OPD names drawn with palette row 0 (Characte
 var _colour_shown := true     # the running anim uses the colour (DLL vt+0x3a0)
 var skill: CharacterSkill = null   # RB personal skill that owns the frame while busy (Alucard's Mist)
 var guard_shield: Node = null   # SH-O1: a raised shield (AlucardShield) the damage entry asks for guard_rect() before the body query
+var replay: AttackReplay = null # Survival online: this console's attack replay (own player only, set by NetSession.attach); null = nothing is recorded
+var remote_guard := Rect2()     # a copy: the sender's shield guard region (PLAYER packet, Survival only); size 0 = none
+
+## The shield guard region of this player (SH-G1): the raised shield's own on the owner's console, the sent one on a copy. Size 0 = none.
+func guard_region() -> Rect2:
+	if guard_shield is AlucardShield:
+		return (guard_shield as AlucardShield).guard_rect()
+	return remote_guard
 
 func _casting() -> bool:
 	return soul != null and soul.casting

@@ -1,4 +1,4 @@
-﻿# Soma takes damage from enemy contact and bone shots (docs/COMBAT.md "Enemy -> player", "Hit reaction on the player").
+# Soma takes damage from enemy contact and bone shots (docs/COMBAT.md "Enemy -> player", "Hit reaction on the player").
 # Child of Player; reads enemies from StageObjects (zone members, set.dat enemies, bones).
 # Damage = CvDamage.enemy_hits_player(enemy ATK, flags 0x40000009, Soma DEF, MND, max HP, resist 0). HP from player_default (Soma 300).
 # Invincibility (exe 0x82447eb4, host byte +0x9a0): no fixed timer; it lasts while the hurt state runs (flinch 0x1a, hop 0x1c
@@ -79,7 +79,7 @@ func _physics_process(dt: float) -> void:
 			break
 	if d <= 0.0:
 		for b in stage.bones:
-			if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(rect, b.position):
+			if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(rect, b.position) and not b.has_meta(AttackReplay.COPY):   # a replayed attack is judged by its ReplayVictim (Pvp.victim_hit)
 				if player.skill != null and b is Node and player.skill.absorbs(b):   # Charlotte's Bound Spells eat a spell shot and learn it
 					continue
 				var r = HitCheck.first(b.hit_rects(), rect)

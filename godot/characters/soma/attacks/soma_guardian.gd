@@ -166,6 +166,8 @@ func _step_bats(dt: float) -> void:
 		for e in _targets():
 			if not is_instance_valid(e) or e.removed or not e.visible or e.hp <= 0.0 or (e.has_method("hittable") and not e.hittable()):
 				continue
+			if e is PvpTarget and b.has_meta(AttackReplay.OWNED):
+				continue   # recorded for the other consoles: judged on the victim's console (RP-2)
 			var lst: Dictionary = rehit.get(e, {})
 			if lst.get(KEY, 0.0) > 0.0:
 				continue
@@ -217,9 +219,14 @@ func _start_death(level: int, facing: int, dmg: float) -> void:
 	h.owner_node = player
 	h.world = world
 	h.player_targets = _other_players
-	h.on_scythe = func(s): bats.append(s)
+	h.on_scythe = _on_scythe
 	h.attach()
 	bats.append(h)
+
+func _on_scythe(s: Node2D) -> void:
+	bats.append(s)
+	if s is CharlotteDeathscythe:   # Survival online: the other consoles replay this scythe (RP-1) and break their own copy (RP-3)
+		AttackReplay.record_scythe(player, s, SomaSouls.rehit_clamp(SomaSouls.rehit_time(started_id)))
 
 # Persephone (SO-E6): one vacuum at Soma's feet; its power is Brauner's soul row at type = tier (the compiled soulset index 5), flags 0x80000042, re-hit 30 f.
 func _start_persephone(level: int, facing: int) -> void:

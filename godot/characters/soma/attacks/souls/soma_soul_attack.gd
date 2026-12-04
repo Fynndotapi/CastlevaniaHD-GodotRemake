@@ -223,6 +223,8 @@ func _push() -> Array:
 			shot.pre_hit = stage.hit
 		if shot is SomaSoulShot and stage != null:
 			shot.pre_hit = stage.hit   # SO-P6-2: the bone ctor sets shell +0x15e = 1
+		if shot is SomaSoulGergoth and StageSession.survival():
+			shot.guard_regions = _other_guards   # the player-owned beam stops at another player's guard box only in Survival (0x824b6270)
 		if "owner_gone" in shot:
 			if shot is SomaSoulGergoth:   # owner block 0x82451df8 (SO-P6-4): dead, untouchable or in a victim re-hit list (a hit on Soma)
 				shot.owner_gone = func():
@@ -253,6 +255,8 @@ func _push() -> Array:
 		if "on_shot" in m:
 			m.on_shot = func(c2): _add_shot(c2, 2 if dll else key, rt)
 		_add_shot(m, key if (i == 0 or not dll) else 2, rt)
+		if m is SomaSoulShot:
+			AttackReplay.record_bone(player, m, rt, key)   # Survival online: the other consoles replay this bone and judge it on the victim's console (RP-1 / RP-2)
 	return made
 
 # SO-S0: the Charlotte / Alucard spell objects of a soul cast. Later shots of a spawner (needles, bubbles) are tagged and handed to the host here.
@@ -288,6 +292,16 @@ func _make_legion(facing: int, dmg: float) -> Node2D:
 	l.set_meta("hit_flags", LEGION_FLAGS)
 	l.set_meta("knock_speed", 300.0)
 	return l
+
+## RP-4: the shield guard regions of every other living player (copies carry the sender's region).
+func _other_guards() -> Array:
+	var out: Array = []
+	if stage == null or stage.session == null:
+		return out
+	for p in stage.session.players:
+		if p != player and is_instance_valid(p) and not p.dead and p.guard_region().size != Vector2.ZERO:
+			out.append(p.guard_region())
+	return out
 
 ## SO-G4: the stage's tracked enemy shots with the enemy that made them (the shell search counts breakable ones and hands back their owner).
 func _shot_owners() -> Array:

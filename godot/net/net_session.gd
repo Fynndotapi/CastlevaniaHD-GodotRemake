@@ -18,7 +18,7 @@ const SEND_HZ := 30.0             # player and enemy state streams
 const SNAP_DIST := 96.0           # a jump this far is a respawn / teleport: no interpolation
 enum { HELLO = 1, START, PLAYER, ENEMIES, HIT, HIT_DONE, CHEST_REQ, CHEST, VIS,
 	WELCOME, REFUSE, ROSTER, SETTINGS, CHAR, READY, REQUEST, LEAVE, DISBAND, KICKED, NOTICE,   # the second row = lobby messages (events, reliable)
-	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND, SOUND_LOOP, GLYPH }   # SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
+	CLOCK, END, WORLD_REQ, WORLD, GIM, GIM_REQ, GIM_VARS, SHOT_NEW, SHOTS, SHOT_DEL, SCORE, PVP_HIT, PVP_REPORT, GONE, WATER, SOUND, SOUND_LOOP, GLYPH, ATK }   # ATK = [slot, [attack record, ...]] reliable, Survival attack replay (attack_replay.gd); SCORE = [slot, total] from every console at the stage end (relayed by the host) [fan]   # GIM = host digest of the gimmick states (every 2 s), GIM_REQ / GIM_VARS = a client asks for / gets the vars of the nodes that differ; host -> clients: stage clock (2 Hz unreliable, reliable on events), the result (M5/25)
 const CLOCK_HZ := 2.0
 enum State { WAITING, FINALIZED, STARTED }     # WAITING: joins allowed; FINALIZED: closed (host may reopen); STARTED: in the stage
 # roster entry = [peer id, character id, name, colour, ready, requested chapter, requested hard, ping ms, unlocked-chapter mask]
@@ -64,6 +64,7 @@ var _ping_t := 0.0
 var _closed := false
 var own_loot := {}                # chest -> item id this console's player rolled when someone else opened it (tests, debug)
 var vis := NetVisuals.new()       # the players' attack visuals (VIS stream, visual only)
+var replay := AttackReplay.new()  # Survival: the attack records (ATK message), see attack_replay.gd
 var rv: NetRendezvous = null      # internet play (settings.online): registration with the rendezvous server
 var invite_code := ""             # host: 6-character code of the registered lobby, "" until the server answered
 var rv_error := ""                # host: the server could not be reached (the lobby still works by direct IP)
@@ -165,7 +166,10 @@ func attach(p_players: Array, p_objs: StageObjects, p_session: StageSession, p_c
 			c.chest_opened.connect(_on_chest_opened)
 	objs.net_act = _world_act
 	objs.net_learn = _glyph_send
+	replay.setup(self)
 	if StageSession.survival():   # PvP: every other player's copy is a target of this console's attacks (stage/pvp_target.gd)
+		if local_slot >= 0 and local_slot < players.size():
+			players[local_slot].replay = replay   # the own player's attacks are recorded for the other consoles (RP-1)
 		objs.set_pvp_targets(_pvp_targets())
 		session.members_fn = func() -> int: return roster.size() - _gone.size()   # the session's members (fewer than 2 while the timer runs = Failed)
 		session.in_session_fn = func(id: int) -> bool:   # table id = slot + 1: still in the session
@@ -300,10 +304,29 @@ func _pvp_hit_msg(m: Array) -> void:
 		return
 	if players.is_empty() or victim >= players.size():
 		return
-	var r := Pvp.victim_hit(players[victim], true, float(m[3]), int(m[4]), float(m[5]))
-	if int(r.result) == 0:
-		var pt: Vector2 = Vector2(float(m[6]), float(m[7])) if m.size() > 8 and bool(m[8]) else players[victim].body_rect().get_center()   # the reported hit point: the contact point of the attacker's region, else the body
-		_pvp_route([PVP_REPORT, int(m[1]), victim, int(r.damage), bool(r.dead), pt.x, pt.y, int(m[4]), PVP_MODE_NORMAL], int(m[1]))
+	var pt: Vector2 = Vector2(float(m[6]), float(m[7])) if m.size() > 8 and bool(m[8]) else Vector2.INF   # the reported hit point: the contact point of the attacker's region, else the body
+	replay_judge(int(m[1]), float(m[3]), int(m[4]), float(m[5]), pt)
+
+func _atk_msg(from: int, m: Array) -> void:   # ATK [slot, records]: the host relays above 2 consoles, every console replays the records of the others
+	if players.is_empty():
+		return
+	if is_host() and roster.size() > 2:
+		_relay(from, m)
+	replay.apply(int(m[1]), m[2])
+
+## The victim's console judges a hit from `attacker` (Pvp.victim_hit) and answers with the PVP_REPORT. Used by PVP_HIT (attacker-side path) and by the replayed attacks'
+## ReplayVictim (RP-2). `pt` = the reported contact point, Vector2.INF = the victim's body centre. true = the hit landed.
+func replay_judge(attacker: int, power: float, flags: int, src_x: float, pt: Vector2) -> bool:
+	if local_slot < 0 or local_slot >= players.size():
+		return false
+	var victim: Player = players[local_slot]
+	var r := Pvp.victim_hit(victim, true, power, flags, src_x)
+	if int(r.result) != 0:
+		return false
+	if pt == Vector2.INF:
+		pt = victim.body_rect().get_center()
+	_pvp_route([PVP_REPORT, attacker, local_slot, int(r.damage), bool(r.dead), pt.x, pt.y, flags, PVP_MODE_NORMAL], attacker)
+	return true
 
 func _pvp_report_msg(m: Array) -> void:
 	var attacker := int(m[1])
@@ -583,6 +606,10 @@ func _physics_process(dt: float) -> void:
 	if StageSession.survival() and session != null:   # Survival: every player-state packet carries the sender's Results Total (packet bytes 0x1a..0x1d, 0x8243f738)
 		session.publish_total()
 		ps.append(session.total())
+		ps.append(me.guard_region())   # [16] the shield guard region (SH-G1): the other consoles' Gergoth beam stops at it (RP-4)
+	var recs := replay.take()
+	if not recs.is_empty():   # RP-1: at most 32 attack records per PLAYER tick, reliable and ordered
+		net.send(0 if is_host() else 1, [ATK, local_slot, recs])
 	var vm := [VIS, local_slot, vis.collect()]
 	net.send(0 if is_host() else 1, ps, false)
 	_send_vis(0 if is_host() else 1, vm)
@@ -695,6 +722,8 @@ func _on_packet(from: int, m: Array) -> void:
 				_apply_player(m)
 			else:
 				vis.apply(int(m[1]), m[2])
+		ATK:
+			_atk_msg(from, m)
 		ENEMIES:
 			if is_host() or objs == null:
 				return
@@ -887,6 +916,8 @@ func _apply_player(m: Array) -> void:
 		p.set_meta("water_of_life", (int(m[12]) & STATUS_WATER) != 0 and not SkeletonForm.is_skeleton(p))
 	if m.size() > 15 and session != null:   # Survival: the sender's Total into the local table (0x82440108)
 		session.scores.set_score(StageSession.net_id(slot), int(m[15]))
+	if m.size() > 16:   # Survival: the sender's shield guard region (a copy has no shield object)
+		p.remote_guard = m[16]
 	var was_dead := p.dead
 	p.dead = bool(m[9])
 	var was_down := p.down
@@ -1515,5 +1546,7 @@ func _relay(from: int, m: Array) -> void:   # host: a PLAYER / VIS message on to
 		if int(r[0]) != 1 and int(r[0]) != from:
 			if int(m[0]) == VIS:
 				_send_vis(int(r[0]), m)
+			elif int(m[0]) == ATK:
+				net.send(int(r[0]), m)   # attack records are reliable
 			else:
 				net.send(int(r[0]), m, false)

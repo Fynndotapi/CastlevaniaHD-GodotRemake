@@ -71,6 +71,9 @@ func _body_step() -> int:
 			return i
 	return -1
 
+func replayable() -> bool:   # own box set (boxes() below): not the plain weapon-frame swing ReplaySwing rebuilds
+	return false
+
 ## World attack boxes: OPD box 1 of the current swing frame (mirrored by facing).
 func boxes() -> Array:
 	var out := []

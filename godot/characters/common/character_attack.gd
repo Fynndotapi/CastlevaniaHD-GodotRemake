@@ -22,6 +22,7 @@ var air := false                      # swing started airborne (overlay 0x19)
 var crouch := false                   # swing is state 0x18
 var from_dash := false                # swing came out of a back-dash (previous state 6)
 var attacking := false
+var replayed := false                 # this swing was recorded for the other consoles (AttackReplay): no attacker-side PvP hits
 var item_type := -1                   # weaponset item type (rec+4); only the shared layer and the per-character tables read it
 var char_id := 0                      # character id for the PlayerOverrides record; 0 = taken from `def` when the subclass has one, else Soma
 var locks_movement := false           # a swing that lands keeps the player rooted to its end: rec+8 bit 0x4000 clear (PlayerSystems.locks_movement); with it the swing is cut at landing
@@ -361,6 +362,11 @@ func _start() -> void:
 	spr.visible = true
 	_show()
 	_on_swing_start()
+	replayed = AttackReplay.record_swing(self)   # Survival online: the other consoles replay and judge this swing (RP-1 / RP-2)
+
+## Virtual: the swing's boxes are the plain weapon-frame boxes of boxes() (a subclass with its own box set is not replayed, ReplaySwing).
+func replayable() -> bool:
+	return true
 
 ## Attack voice (0x830a19f8 -> 0x830ac3d8 random 1..4; the swing Enters roll 6 for the default / knuckle class and 5 for two-handers).
 ## Each roll clears the pending variant first, then sets its own with 30 %, so the last roll wins. Override for another voice rule.
@@ -390,6 +396,7 @@ func _measure_body() -> float:
 
 func _end(ran_out := false) -> void:
 	attacking = false
+	replayed = false
 	spr.visible = false
 	recovery = ""
 	if ran_out and "on_ground" in player and player.on_ground:
@@ -565,6 +572,8 @@ func _targets() -> Array:
 	var out := enemies.duplicate()
 	if stage != null:
 		out.append_array(stage.all_enemies())
+	if replayed:   # a recorded swing is judged on the victim's console (RP-2): the attacker-side PvpTarget path is off for it
+		out = out.filter(func(e): return not (e is PvpTarget))
 	return out
 
 func _physics_process(dt: float) -> void:

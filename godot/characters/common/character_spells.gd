@@ -244,8 +244,11 @@ func _physics_process(_dt: float) -> void:
 		if stage != null:
 			break_candles(s, rects, stage.candles)
 		var key: int = s.get_meta("rehit_key", 2)
+		var replayed: bool = s.has_meta(AttackReplay.OWNED)   # recorded for the other consoles: judged on the victim's console, no attacker-side PvP hit (RP-2)
 		for e in _targets():
 			if not is_instance_valid(e) or e.removed or not e.visible or e.hp <= 0.0 or (e.has_method("hittable") and not e.hittable()):
+				continue
+			if replayed and e is PvpTarget:
 				continue
 			var lst: Dictionary = rehit.get(e, {})
 			if lst.get(key, 0.0) > 0.0:

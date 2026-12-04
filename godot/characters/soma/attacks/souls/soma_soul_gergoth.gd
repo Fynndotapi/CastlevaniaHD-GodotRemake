@@ -56,6 +56,7 @@ var face_floor: Callable = Callable()   # (x, y) -> push offset (StageHit.floor_
 var band_floor: Callable = Callable()   # (x, y) -> floor push offset with one-way cells skipped (StageHit.floor_ofs(x, y, true)): the band-bottom clip
 var rims: Array = []                    # step rims of the last trace
 var beam_row: Callable = Callable()     # (x0, y, dir) -> row length (StageHit.beam_row); set by CharacterSpells._add_shot
+var guard_regions: Callable = Callable()   # Survival only (RP-4): -> Array of Rect2, the shield guard regions of the other players; set by SomaSoulAttack._push
 var fired_at := -1.0                    # age when state 3 began (tests)
 var age := 0.0
 # Boss mode (+0x1b4 = 1, set by Gergoth's state 6 through 0x8228f3b8): power ATK x 1.5, width cap 1.0 (+0x180), the charge ends on the owner's
@@ -135,6 +136,17 @@ func _solid(p: Vector2) -> bool:
 
 # Row length without a stage grid (tests): 16 px steps like the line probe, then the cell face is taken as the first solid pixel.
 func _row_len(y: float) -> float:
+	var l := _terrain_len(y)
+	if guard_regions.is_valid():   # Survival, RP-4 (0x824b6270: the guard-box stop): a row meeting another player's shield guard region ends at its near edge (INFERRED: the exe's hit point on the region is not read)
+		for g in guard_regions.call():
+			var r: Rect2 = g
+			if y >= r.position.y and y < r.end.y:
+				var near := (r.position.x - position.x) if facing > 0 else (position.x - r.end.x)
+				if near >= 0.0 and near < l:
+					l = near
+	return l
+
+func _terrain_len(y: float) -> float:
 	if beam_row.is_valid():
 		return beam_row.call(position.x, y, facing)
 	var x0 := int(position.x)
