@@ -57,13 +57,18 @@ var _rifle: Node2D = null      # the second sprite list +0xf8 (frame 30)
 var _cells: Node2D = null      # the 240 ash cells
 var _ash: Array = []           # +0xf3ec records
 var _ash_made := 0             # +0xf3f8
-var _out_x := 0.0              # px from the cling point out of the wall cell (the death fall reads the floor there)
 var staged := false            # placed by StageObjects (first-frame exe drop there); tests drop it in Init
+
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-3: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (frame pivot (0, 0) = the feet)
 
 # Init 0x822e3d60: plays anim +0xf3d0 (0), hides the rifle part, adds the head probe (0, box 0 top + 1) and the floor probe (0, box 0 bottom - 1)
 # of frame 0 (box (-3, -52, 6, 52)), then the base first-frame drop 0x82240cb0 (100 px ray; StageObjects EXE_DROP "snip0" 0). The ctor state is
 # state 0 with NO state entry run (request +0xf3a8 = -1): +0xf3cd = 0 (front-only awareness), clocks 1.0 / 1.5 from the ctor.
 func _init_state() -> void:
+	exe_terrain.clear()
+	exe_terrain.add_head(Vector2(0.0, -HEAD_PROBE))   # inline head (0, box 0 top + 1)
+	exe_terrain.add_foot(Vector2(0.0, -1.0))   # 0x82243ac0 (0, box 0 bottom - 1)
 	if not staged:
 		_snap_floor()
 	state = S_IDLE
@@ -90,7 +95,8 @@ func _enter(s: int) -> void:   # 0x822e40b0 (bdz switch)
 	state = s
 	sub = 0
 	vel = Vector2.ZERO
-	fall_t = 0.0
+	exe_terrain.air_t = 0.0
+	exe_terrain.gravity_on = s != S_WALL and s != S_WALL_SHOOT   # state entry 0x822e40b0: +0x11d = 1; the wall cling entries clear it
 	match s:
 		S_IDLE:
 			tick_t = TICK
@@ -210,28 +216,17 @@ func _wall_tick() -> void:   # 0x822e4c78
 # on the ground after 0.04 s in the air -> SE_PL_LAND_1, idle.
 func _air(dt: float) -> void:
 	_air_t += dt
-	fall_t += dt
-	vel.y = fall_step(vel.y, fall_t, dt)
-	if vel.y < 0.0 and _solid(position + Vector2(0, -HEAD_PROBE)):
-		vel.y = 0.0   # head bump (0x822403e0): probe (0, frame 0 box top + 1)
 	if _wall_hit():   # 0x822e4f48 runs before the anim switch; the flip write faces away from the wall (CONFIRMED)
 		facing = 1 if vel.x <= 0.0 else -1
 		position.y -= WALL_SNAP
-		_out_x = 4.0 * float(facing)
-		if hit != null:
-			_out_x = float(hit.edge_l(int(position.x), int(position.y)) if vel.x <= 0.0 else hit.edge_r(int(position.x), int(position.y)))
 		_enter(S_WALL)
 		count = 0.0
 		return
 	if anim == 14 and vel.y >= 0.0:
 		_play(15)
-	if vel.y > 0.0 and _solid(position + Vector2(0, vel.y * dt + 1.0)):
-		position.y = BodyProbe.drop_to_floor(_solid, position + Vector2(0, -4.0), 16, 16)
-		if _air_t > LAND_DELAY:
-			_cue("SE_PL_LAND_1")
-			_enter(S_IDLE)
-		else:
-			vel.y = 0.0
+	if not exe_terrain.in_air and _air_t > LAND_DELAY:   # +0x126 clear (0x82240348): on the ground after 0.04 s in the air
+		_cue("SE_PL_LAND_1")
+		_enter(S_IDLE)
 
 # 0x822e4f48: two point probes on the part 0 point itself and 24 px above it (0x821cba90): the left-edge helper 0x823c2468 for vx <= 0, the
 # right-edge helper 0x823c2720 otherwise (StageHit.edge_l / edge_r: cells with bit 2, not slopes); both must be non-zero. Without a StageHit
@@ -293,12 +288,8 @@ func _death(dt: float) -> void:
 					shot.stop()
 				shot = null
 			if sub == 4:   # on the ground: timer reset, anim 17, velocity 0 (the sub stays 4 until the tail below)
-				fall_t += dt
-				vel.y = fall_step(vel.y, fall_t, dt)
-				var col := position + Vector2(_out_x, 0)   # the cling point sits inside the wall cell: the floor is read beside it
-				if vel.y > 0.0 and _solid(col + Vector2(0, vel.y * dt + 1.0)):
-					position.y = BodyProbe.drop_to_floor(_solid, col + Vector2(0, -4.0), 16, 16)
-					fall_t = 0.0
+				if not exe_terrain.in_air:   # 0x82240348: on the ground -> gravity off (+0x11d = 0), velocity 0, anim 17
+					exe_terrain.gravity_on = false
 					vel = Vector2.ZERO
 					_play(17)
 			_rifle_life -= dt

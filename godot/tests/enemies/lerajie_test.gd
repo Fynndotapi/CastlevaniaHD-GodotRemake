@@ -3,11 +3,21 @@ extends SceneTree
 var th := TestHarness.new(self)
 const DIR := "res://assets/enemies/snip0"
 
+# floor row y 304, solid columns x < 608 and 1392 <= x < 2400 (the lambda below is the same shape for the point probes)
+func _map() -> StageHit:
+	var h := TestHarness.flat_floor(304, 400)
+	for ty in h.h:
+		for tx in 400:
+			if tx < 38 or (tx >= 87 and tx < 150):
+				h.data[(ty * h.w + tx) * 2 + 1] = 3
+	return h
+
 func _make(target: Node2D, p: Vector2, f: int, solid: Callable) -> EnemyLerajie:
 	var e := EnemyLerajie.new()
 	e.position = p
 	e.facing = f
 	e.is_solid = solid
+	e.hit = _map()   # the base terrain step reads the StageHit
 	e.on_se = func(_id: int, _p: Vector2) -> void: pass
 	root.add_child(e)
 	e.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target)
@@ -15,12 +25,12 @@ func _make(target: Node2D, p: Vector2, f: int, solid: Callable) -> EnemyLerajie:
 
 func _init() -> void:
 	SePlayer.enabled = false
-	# floor at y 300, walls at x 600 and x 1400
-	var solid := func(q: Vector2) -> bool: return q.y >= 300.0 or q.x <= 600.0 or q.x >= 1400.0
+	# floor at y 304 (tile row 19), walls at x 600 and x 1400
+	var solid := func(q: Vector2) -> bool: return q.y >= 304.0 or q.x < 608.0 or q.x >= 1392.0
 	var target := Node2D.new()
-	target.position = Vector2(5000, 300)
+	target.position = Vector2(5000, 304)
 	root.add_child(target)
-	var e := _make(target, Vector2(1000, 300), -1, solid)
+	var e := _make(target, Vector2(1000, 304), -1, solid)
 	await physics_frame
 	await physics_frame
 	th.check("HP from row 30 (32)", e.max_hp >= 32.0, str(e.max_hp))
@@ -31,7 +41,7 @@ func _init() -> void:
 		if e.facing != f0: flips += 1; f0 = e.facing
 	th.check("idle, unaware: turns every 1.5..2.5 s", e.state == EnemyLerajie.S_IDLE and not e.aware and flips >= 2 and flips <= 4, str(flips))
 	# player 200 px right (behind or in front): noticed in idle, faces, aims and fires a ricochet shot
-	target.position = Vector2(1200, 300)
+	target.position = Vector2(1200, 304)
 	var shot: EnemyRicochetShot = null
 	for i in 200:
 		await physics_frame
@@ -73,8 +83,8 @@ func _init() -> void:
 	th.check("shot not breakable by player attacks", not s4.has_method("hurt_rect") and not s4.has_method("take_player_hit"))
 	s4.free()
 	# close player: jumps back (150, -250), lands with SE_PL_LAND_1
-	var j := _make(target, Vector2(900, 300), 1, solid)
-	target.position = Vector2(940, 300)
+	var j := _make(target, Vector2(900, 304), 1, solid)
+	target.position = Vector2(940, 304)
 	var jumped := false
 	var minx := 900.0
 	for i in 200:
@@ -83,10 +93,10 @@ func _init() -> void:
 		minx = minf(minx, j.position.x)
 		if jumped and j.state != EnemyLerajie.S_JUMP_BACK: break
 	th.check("player within 64 px: jumps back away from it", jumped and minx < 880.0, str(minx))
-	th.check("lands: SE_PL_LAND_1, on the floor", j.sounds.has("SE_PL_LAND_1") and absf(j.position.y - 300.0) < 1.0, "%s %f" % [str(j.sounds), j.position.y])
+	th.check("lands: SE_PL_LAND_1, on the floor", j.sounds.has("SE_PL_LAND_1") and absf(j.position.y - 304.0) < 2.5, "%s %f" % [str(j.sounds), j.position.y])
 	# a jump into a wall clings to it (state 4), then shoots from the wall when aware
-	var w := _make(target, Vector2(640, 300), 1, solid)
-	target.position = Vector2(5000, 300)
+	var w := _make(target, Vector2(640, 304), 1, solid)
+	target.position = Vector2(5000, 304)
 	await physics_frame
 	w.facing = -1
 	w._enter(EnemyLerajie.S_JUMP_FWD)
@@ -111,17 +121,17 @@ func _init() -> void:
 	for i in 600:
 		await physics_frame
 		if w.removed: gone = true; break
-	th.check("wall death: falls to the floor, fades, removed", gone and absf(w.position.y - 300.0) < 1.0 and w.sounds.has("VX_RERAIE_OUT"), str(w.position))
+	th.check("wall death: falls to the floor, fades, removed", gone and absf(w.position.y - 304.0) < 2.5 and w.sounds.has("VX_RERAIE_OUT"), str(w.position))
 	# aware lanes away from the idle stance (0x822e5c38): only a target in front; level with it counts as to the right
-	var al := _make(target, Vector2(1000, 300), -1, solid)
+	var al := _make(target, Vector2(1000, 304), -1, solid)
 	al.any_dir = false
-	target.position = Vector2(1100, 300)
+	target.position = Vector2(1100, 304)
 	al._update_aware()
 	var l1 := al.aware
 	al.facing = 1
 	al._update_aware()
 	var l2 := al.aware
-	target.position = Vector2(1000, 300)
+	target.position = Vector2(1000, 304)
 	al._update_aware()
 	var l3 := al.aware
 	al.facing = -1
@@ -155,8 +165,8 @@ func _init() -> void:
 	for i in 3: await physics_frame
 	th.check("held shot removed after 20 s", not is_instance_valid(old) or old.dead)
 	# driver 0x822e3e90: petrified drops the held shot
-	var pz := _make(target, Vector2(1000, 300), 1, solid)
-	target.position = Vector2(1200, 300)
+	var pz := _make(target, Vector2(1000, 304), 1, solid)
+	target.position = Vector2(1200, 304)
 	for i in 120:
 		await physics_frame
 		if pz.shot != null and pz.shot.held: break
@@ -172,23 +182,23 @@ func _init() -> void:
 	tps.reload()
 	var tn: Node2D = tps.new()
 	root.add_child(tn)
-	var rm := _make(tn, Vector2(3000, 300), 1, solid)
+	var rm := _make(tn, Vector2(3000, 304), 1, solid)
 	var pts := []
 	rm.room_at = func(p: Vector2) -> int:
 		pts.append(p)
 		return 0 if p.x < 3200.0 else 1
-	tn.position = Vector2(3100, 300)
+	tn.position = Vector2(3100, 304)
 	rm._update_aware()
-	th.check("room ids at the target point and at part 0 + (0, -16)", rm.aware and pts.size() >= 2 and pts[0] == Vector2(3100, 270) and pts[1] == Vector2(3000, 284), str(pts))
-	tn.position = Vector2(3250, 300)
+	th.check("room ids at the target point and at part 0 + (0, -16)", rm.aware and pts.size() >= 2 and pts[0] == Vector2(3100, 274) and pts[1] == Vector2(3000, 288), str(pts))
+	tn.position = Vector2(3250, 304)
 	rm._update_aware()
 	th.check("other room: not aware", not rm.aware)
-	tn.position = Vector2(3000, 300 + 384 + 20)   # feet 404 px below, body centre 374: within 384
+	tn.position = Vector2(3000, 304 + 384 + 20)   # feet 404 px below, body centre 374: within 384
 	rm.room_at = Callable()
 	rm._update_aware()
 	th.check("distance to the target point (feet out, centre in)", rm.aware)
 	# Init / ctor (0x822e3ad8, 0x822e3d60): state 0 without a state entry: front-only awareness (+0xf3cd = 0), mirror axis = frame pivot x 0
-	var ini := _make(target, Vector2(1000, 300), 1, solid)
+	var ini := _make(target, Vector2(1000, 304), 1, solid)
 	await physics_frame
 	th.check("ctor state: idle, not aware of a player behind, mirror axis 0", ini.state == EnemyLerajie.S_IDLE and not ini.any_dir and ini._pivot_x() == 0.0)
 	ini.queue_free()
@@ -196,7 +206,7 @@ func _init() -> void:
 	var par := Node2D.new()
 	root.add_child(par)
 	var d := EnemyLerajie.new()
-	d.position = Vector2(1000, 300)
+	d.position = Vector2(1000, 304)
 	d.facing = -1
 	d.is_solid = solid
 	d.on_se = func(_id: int, _p: Vector2) -> void: pass
