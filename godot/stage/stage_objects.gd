@@ -738,7 +738,7 @@ func _add_zone(z: Dictionary) -> void:
 # ya_skl: Load sets +0x11d, Init 0x8236ce48 -> 0x82243b08(this, 0) = probe at body box 0 bottom - 1 = 1 px above the feet -> 0; the ray starts at the exe point (the pivot, 19 px above the feet), EXE_RAY_DY.
 # axe_am: Init 0x822f28d8 adds floor probes (0, 24) (-8, 24) (10, 24) with 0x82243ac0 (no +0x11d write): probe 24 below part 0 = 1 px above Godot's
 # feet (part 0 + 25) -> 0, like minoHD; the ray starts at the exe point (part 0), EXE_RAY_DY.
-const EXE_DROP := {"YA_SK7": 0.0, "mimi00": 0.0, "syoku": 0.0, "succ": 0.0, "sakyu": 0.0, "sf_une": 2.0, "eye": 7.0, "minoHD": 0.0, "axe_am": 0.0, "ya_skl": 0.0, "matan0": 0.0, "grasha": 0.0, "cyupa": 0.0, "snip0": 0.0, "fu_sg": 0.0, "halfh": 37.0, "buer": 22.0, "disk00": 0.0, "mum": 0.0}
+const EXE_DROP := {"YA_SK7": 0.0, "mimi00": 0.0, "syoku": 0.0, "succ": 0.0, "sakyu": 0.0, "sf_une": 2.0, "eye": 7.0, "minoHD": 0.0, "axe_am": 0.0, "ya_skl": 0.0, "matan0": 0.0, "grasha": 0.0, "cyupa": 0.0, "snip0": 0.0, "fu_sg": 0.0, "halfh": 37.0, "buer": 22.0, "disk00": 0.0, "mum": 0.0, "evil": 39.0, "pros": 0.0}
 # Classes whose exe point sits above the Godot position: the 100 px ray starts there (Godot y + value).
 const EXE_RAY_DY := {"axe_am": -25.0, "ya_skl": -19.0, "cyupa": -25.0, "fu_sg": -16.0}
 

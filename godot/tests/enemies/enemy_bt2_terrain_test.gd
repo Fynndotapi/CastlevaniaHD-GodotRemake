@@ -5,7 +5,7 @@ extends SceneTree
 var th := TestHarness.new(self)
 const FLOOR := 320
 
-# class key -> [class, asset dir]
+# class key -> [class, asset dir, (optional) feet below the exe point, (optional) feet probes registered]
 static func _kinds() -> Dictionary:
 	return {
 		"ya_skl": [EnemySkeleton, "ya_skl"],
@@ -16,6 +16,7 @@ static func _kinds() -> Dictionary:
 		"minoHD": [EnemyMinotaur, "mino_hd"],
 		"pros": [EnemyPersephone, "pros"],
 		"succ": [EnemyYorick, "succ"],
+		"evil": [EnemyMalachi, "evil", 39.0, 1],
 	}
 
 func _map() -> StageHit:
@@ -30,7 +31,8 @@ func _map() -> StageHit:
 func _drop(key: String, hit: StageHit, target: Node2D) -> void:
 	var kind: Array = _kinds()[key]
 	var e: EnemyBase = kind[0].new()
-	e.position = Vector2(400, FLOOR - 70)
+	var feet: float = kind[2] if kind.size() > 2 else 0.0
+	e.position = Vector2(400, FLOOR - 70 - feet)
 	e.hit = hit
 	e.is_solid = hit.point
 	if "spawn_bone" in e:
@@ -46,8 +48,8 @@ func _drop(key: String, hit: StageHit, target: Node2D) -> void:
 		elif air > 5:
 			break
 	var t: EnemyTerrain = e.exe_terrain
-	th.check("%s: probe set registered (3 feet, head, walls)" % key, t.registered and t.n_feet >= 3 and t.n_heads >= 1 and t.n_walls >= 1, "%d %d %d" % [t.n_feet, t.n_heads, t.n_walls])
-	th.check("%s: fell under the base gravity and landed on the floor row" % key, air > 5 and not t.in_air and absf(e.position.y - float(FLOOR)) < 2.5 and e.vel.y == 0.0, "air %d y %.2f vy %.2f" % [air, e.position.y, e.vel.y])
+	th.check("%s: probe set registered (3 feet, head, walls)" % key, t.registered and t.n_feet >= (kind[3] if kind.size() > 3 else 3) and t.n_heads >= 1 and (t.n_walls >= 1 or kind.size() > 3), "%d %d %d" % [t.n_feet, t.n_heads, t.n_walls])
+	th.check("%s: fell under the base gravity and landed on the floor row" % key, air > 5 and not t.in_air and absf(e.position.y + feet - float(FLOOR)) < 2.5 and e.vel.y == 0.0, "air %d y %.2f vy %.2f" % [air, e.position.y, e.vel.y])
 	e.queue_free()
 
 func _init() -> void:

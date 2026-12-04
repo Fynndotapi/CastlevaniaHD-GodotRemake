@@ -7,7 +7,7 @@ const FLOOR := 320
 const LOW := 480
 const LEDGE := 640
 const WALL := 160
-# key -> [class, asset dir, target lead in px]
+# key -> [class, asset dir, target lead in px, (optional) feet below the exe point]
 static func _kinds() -> Dictionary:
 	return {
 		"skeleton": [EnemySkeleton, "ya_skl", 110.0],
@@ -18,6 +18,7 @@ static func _kinds() -> Dictionary:
 		"minotaur": [EnemyMinotaur, "mino_hd", 150.0],
 		"persephone": [EnemyPersephone, "pros", 150.0],
 		"yorick": [EnemyYorick, "succ", 150.0],
+		"malachi": [EnemyMalachi, "evil", 150.0, 39.0],
 	}
 var out := "user://render"
 var key := ""
@@ -45,8 +46,12 @@ func _init() -> void:
 	root.add_child(stage)
 	var hit := _map()
 	_draw_map()
-	lane_a = _spawn(key, hit, Vector2(240, FLOOR), -1)
-	lane_b = _spawn(key, hit, Vector2(480, FLOOR), 1)
+	lane_a = _spawn(key, hit, Vector2(240, FLOOR - _feet()), -1)
+	lane_b = _spawn(key, hit, Vector2(480, FLOOR - _feet()), 1)
+
+func _feet() -> float:
+	var k: Array = _kinds()[key]
+	return k[3] if k.size() > 3 else 0.0
 
 func _map() -> StageHit:
 	var h := StageHit.new()

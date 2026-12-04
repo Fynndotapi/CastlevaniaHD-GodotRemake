@@ -31,9 +31,18 @@ var ty_pos := Vector2.ZERO               # +0xf3b8 target point
 var scythe: EvilScythe = null
 var spawn_shot: Callable = Callable()
 var on_se: Callable = Callable()
+var leap_sign := -1.0                    # +0xf3c8.x: ctor -1 (the art faces left); negated by every pick turn and wall bounce, normalised again by the state 1 entry
+
+const LEAP_SPEED := 90.0                 # +0xf3d8 (0x821dab1c)
+const LEAP_UP := -3.0                    # 0x821bd5b0
+const HEAD_PROBE := Vector2(0, -36)      # Init 0x822dcee8: (0, box top + 1); body box 39 x 77 at (58, 34), pivot (78, 71) -> top -37
+const FOOT_PROBE := Vector2(0, 39)       # (0, box bottom - 1), bottom 40
+const BOUNCE_ADD := 0.75                 # 0x82103380
+const WALL_INSET := 6.0                  # 0x821bd5bc
 
 func _init() -> void:
 	art_dir = -1
+	exe_terrain = EnemyTerrain.new()   # BT-4: the base terrain step (EnemyBase._terrain_frame); the exe point is the body centre = the position
 
 func _se(id: int) -> void:
 	if on_se.is_valid():
@@ -41,8 +50,12 @@ func _se(id: int) -> void:
 	else:
 		SePlayer.play(id, position)
 
-# Init 0x822dcee8: start the anim, face the player, register the floor probe (drop to the floor).
+# Init 0x822dcee8: start the anim, face the player, register the head (inline) and floor (0x82243ac0) probes; +0x11d stays 1.
 func _init_state() -> void:
+	exe_terrain.clear()
+	exe_terrain.gravity_on = true
+	exe_terrain.add_head(HEAD_PROBE)
+	exe_terrain.add_foot(FOOT_PROBE)
 	state = S_IDLE
 	next = -1
 	sub = -1
@@ -88,9 +101,14 @@ func _enter(s: int) -> void:
 	match s:
 		S_IDLE:
 			timer = 1.0
-		S_HOVER:
+		S_HOVER:   # entry 0x822dd280: anim 5 (no loop), v = unit(sign, -3) x 90, hover timer frand(0, 0.7) + 1.5, puff timer 0.2, gravity on
 			sub = 0
-			vel = Vector2.ZERO
+			play(5, false)
+			vel = Vector2(leap_sign, LEAP_UP).normalized() * LEAP_SPEED
+			leap_sign = 1.0 if vel.x >= 0.0 else -1.0
+			timer = rng.randf_range(0.0, 0.7) + 1.5
+			puff_t = 0.2
+			exe_terrain.gravity_on = true
 		S_AIM:
 			aim_se = 0.0
 		S_CAST:
@@ -146,7 +164,10 @@ func _idle(dt: float) -> void:
 	timer = 1.0
 	ty_pos = _tp()
 	seen = position.distance_to(ty_pos) < 336.0   # 0x822de6d0 sets seen by the target existence
+	var was := facing
 	_face_target()
+	if facing != was:
+		leap_sign = -leap_sign   # each turn of the pick negates +0xf3c8
 	var d := position.distance_to(ty_pos)
 	if next != -1:
 		return
@@ -154,15 +175,31 @@ func _idle(dt: float) -> void:
 		next = S_HOVER
 	elif d < AIM_DIST:
 		next = S_AIM
-	else:
-		next = S_CAST if rng.randf() < 0.5 else S_HOVER
+	else:   # r = rand(lo, hi - 1): leap when r > 0 (20 / 26.7 / 45 %)
+		var lo := -15 if int(d) < 144 else -10
+		var hi := 5 if int(d) < 336 else 10
+		next = S_HOVER if rng.randi_range(lo, hi - 1) > 0 else S_CAST
 
-# ---- 1 hover-descend 0x822dd730: hover (anim 4) with a puff sound, then descend (anim 6), then back to idle.
+# ---- 1 leap / hover 0x822dd730 (EV-1 / EV-1b): the wall probe every update, rise (sub 0) to the apex, hover with gravity off (sub 1), fall (sub 2), land (sub 3).
+func _wall_bounce() -> void:   # 0x822dea40: frame box edge on the leap side at top + 6 / bottom - 6
+	var bs := boxes()
+	if hit == null or bs.is_empty():
+		return
+	var r: Rect2 = bs[0]
+	var x := int(r.end.x if leap_sign >= 0.0 else r.position.x)
+	if hit.solid(x, int(r.position.y + WALL_INSET)) or hit.solid(x, int(r.end.y - WALL_INSET)):
+		leap_sign = -leap_sign
+		vel.x = -vel.x
+		timer += BOUNCE_ADD
+
 func _hover(dt: float) -> void:
+	_wall_bounce()
 	match sub:
 		0:
-			play(4, true)
-			sub = 1
+			if vel.y >= 0.0:   # apex: anim 4 loop, gravity off
+				play(4, true)
+				exe_terrain.gravity_on = false
+				sub = 1
 		1:
 			puff_t -= dt
 			if puff_t < 0.0:
@@ -170,10 +207,13 @@ func _hover(dt: float) -> void:
 				puff_t = 0.2
 			timer -= dt
 			if timer < 0.0:
+				exe_terrain.gravity_on = true
 				sub = 2
 		2:
-			play(6, false)
-			sub = 3
+			if not exe_terrain.in_air:   # 0x82240348(this, 1, 0) false: on the ground
+				play(6, false)
+				vel = Vector2.ZERO
+				sub = 3
 		3:
 			if anim_finished() and next == -1:
 				next = S_IDLE

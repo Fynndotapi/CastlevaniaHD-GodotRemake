@@ -22,6 +22,52 @@ func _until(cond: Callable, n: int) -> bool:
 		if cond.call(): return true
 	return false
 
+# EV-1 / EV-1b / EV-2 (docs/enemies/evil.md): leap velocity from the sign, sign toggles on a turn and on a wall, hover timer + 0.75, gravity off at the apex, pick odds.
+func _leap_checks(p: Node2D) -> void:
+	p.position = Vector2(200, 200)
+	var q := _make(p, 100)
+	th.check("leap sign starts at -1 (art faces left) whatever the facing", q.leap_sign == -1.0 and q.facing == 1, str(q.leap_sign))
+	q._enter(EnemyMalachi.S_HOVER)
+	th.check("leap v = unit(-1, -3) x 90 = (-28.46, -85.38), anim 5", absf(q.vel.x + 28.46) < 0.01 and absf(q.vel.y + 85.38) < 0.01 and q.spr.animation == &"a005", str(q.vel))
+	th.check("hover timer 1.5..2.2, puff timer 0.2, gravity on", q.timer >= 1.5 and q.timer <= 2.2 and q.puff_t == 0.2 and q.exe_terrain.gravity_on, str(q.timer))
+	q.vel = Vector2(-28.46, 5.0)
+	q._hover(DT)
+	th.check("apex (vy >= 0): anim 4, gravity off, sub 1", q.sub == 1 and not q.exe_terrain.gravity_on and q.spr.animation == &"a004")
+	q.timer = 0.0
+	q._hover(DT)
+	th.check("hover timer out: gravity on, sub 2", q.exe_terrain.gravity_on and q.sub == 2)
+	q.state = EnemyMalachi.S_IDLE
+	q.timer = 0.0
+	p.position = Vector2(0, 200)
+	q._idle(DT)
+	th.check("a pick turn (facing 1 -> -1) negates the leap sign", q.facing == -1 and q.leap_sign == 1.0, str(q.leap_sign))
+	q._enter(EnemyMalachi.S_HOVER)
+	th.check("sign +1: v = (+28.46, -85.38)", absf(q.vel.x - 28.46) < 0.01 and q.leap_sign == 1.0, str(q.vel))
+	var h := TestHarness.flat_floor(400)
+	q.hit = h
+	var edge := int(q.boxes()[0].end.x)
+	for ty in range(8, 16):
+		h.set_type((edge + 2) >> 4, ty, 3)
+	q.position.y = 200.0 + (edge - int(q.boxes()[0].end.x))
+	var t0: float = q.timer
+	q._hover(DT)
+	th.check("wall on the leap side: sign -1, vx reversed, timer + 0.75, sprite not turned", q.leap_sign == -1.0 and q.vel.x < 0.0 and absf(q.timer - (t0 + 0.75)) < 0.001 and q.facing == -1, "%s %s %s" % [q.leap_sign, q.vel, q.timer - t0])
+	var odds := {100.0: 0.2, 200.0: 4.0 / 15.0, 400.0: 0.45}
+	for d in odds:
+		var r := _make(p, 100)
+		r.rng.seed = 7
+		p.position = Vector2(100.0 + d, 200)
+		var n := 0
+		for i in 3000:
+			r.next = -1
+			r.state = EnemyMalachi.S_IDLE
+			r.timer = 0.0
+			r._idle(DT)
+			if r.next == EnemyMalachi.S_HOVER: n += 1
+		th.check("pick odds at %d px: leap %.3f" % [int(d), float(n) / 3000.0], absf(float(n) / 3000.0 - odds[d]) < 0.03)
+		r.queue_free()
+	q.queue_free()
+
 func _init() -> void:
 	SePlayer.enabled = false
 	var p := Node2D.new()
@@ -104,5 +150,5 @@ func _init() -> void:
 		if c is FxSprite: sparks += 1
 	th.check("the scythe freed itself with the owner", left == 0, str(left))
 	th.check("the sparks freed themselves (nothing left 3 s after)", sparks == 0, str(sparks))
-
+	await _leap_checks(p)
 	th.finish()
