@@ -45,11 +45,14 @@ var air := false
 var breath: EnemyBubble = null
 var death: GlasyaDeath = null   # death part +0xf8[0] and the 67 pieces
 var dust_n := 0                # +0xf3e4 frame counter of sub 3
-var on_ground: Callable = Callable()
 var spawn_shot: Callable = Callable()
 var room_at: Callable = Callable()
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame); the exe point is the feet (pivot (0, 0))
+
 func _init_state() -> void:
+	register_frame_box(27)   # Init 0x823205a0 -> 0x82243b08(this, 27); +0x11d = 1 (Init)
 	play(10, true)
 	state = S_IDLE
 	sub = 0
@@ -92,7 +95,7 @@ func path_clear(side: int) -> bool:   # 0x82322e38(this, side): 1 forward, 0 bac
 	return true
 
 func _grounded() -> bool:
-	return on_ground.call() if on_ground.is_valid() else true
+	return not exe_terrain.in_air   # +0x126 of the base collision
 
 func _loop_end() -> bool:   # OPD loop byte +0x4a: the anim passed its end (INFERRED from the frame wrap)
 	var ended := spr.frame == 0 and _last_frame != 0
@@ -218,13 +221,6 @@ func _think(dt: float) -> void:
 	if death != null and death.started:   # piece update after the switch (+0xf3ed)
 		death.step(dt, position)
 	_last_frame = spr.frame
-	if state != S_DEAD and state != S_GONE and on_ground.is_valid():   # base fall (+0x125 -> 0x82243ea8)
-		if _grounded() and vel.y >= 0.0:
-			vel.y = 0.0
-			fall_t = 0.0
-		else:
-			fall_t += dt
-			vel.y = EnemyBase.fall_step(vel.y, fall_t, dt)
 
 func _move(dt: float, dir: int, hop: bool) -> void:   # states 4 / 5
 	match sub:

@@ -3,7 +3,7 @@
 # idle, turn, hop (crouch loops, jump, landing, dust), slide back, breath (wind-up, bubbles), death (whole death part, pieces, burn puffs)
 # and 5 s after the kill: nothing may be left. Writes <prefix>_<phase>_<facing>.png (one strip per phase and facing).
 extends SceneTree
-const FLOOR := 250.0
+const FLOOR := 256.0   # a floor row top (the base terrain step lands on tile rows)
 const SC := 2.0
 const CROP := Vector2(150, 120)   # world px around the object point (x centred, y from 100 above to 20 below the feet)
 const STEP := 6
@@ -37,7 +37,7 @@ func _init() -> void:
 		var g := EnemyGlasyaLabolas.new()
 		g.position = Vector2(150 + 280 * i, FLOOR)
 		g.facing = 1 if i == 0 else -1
-		g.on_ground = func() -> bool: return g.position.y >= FLOOR
+		g.hit = TestHarness.flat_floor(int(FLOOR))
 		g.spawn_shot = func(s) -> void: stage.add_child(s)
 		stage.add_child(g)
 		g.setup("res://assets/enemies/grasha", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/grasha/enemy.json")), pl)

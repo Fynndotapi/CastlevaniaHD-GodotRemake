@@ -8,9 +8,9 @@ func _init() -> void:
 	root.add_child(target)
 	var shots := []
 	var g := EnemyGlasyaLabolas.new()
-	g.position = Vector2(400, 200)
+	g.position = Vector2(400, 192)
 	g.facing = 1
-	g.on_ground = func() -> bool: return g.position.y >= 200.0
+	g.hit = TestHarness.flat_floor(192)   # feet on the floor row (the base terrain step lands the hop)
 	g.spawn_shot = func(s) -> void:
 		root.add_child(s)
 		shots.append(s)
@@ -36,7 +36,6 @@ func _init() -> void:
 	for i in 6000:   # player in front (facing left): hop or breath, never the slide
 		target.position = g.position + Vector2(-120, 0)
 		await physics_frame
-		if g.position.y > 200.0: g.position.y = 200.0
 		if g.state == EnemyGlasyaLabolas.S_HOP and g.sub == 2:
 			hop = true; max_up = minf(max_up, g.vel.y); if absf(g.vel.x) > absf(hop_vx): hop_vx = g.vel.x
 		if g.state == EnemyGlasyaLabolas.S_SLIDE: slide_in_front = true
@@ -50,7 +49,6 @@ func _init() -> void:
 	for i in 6000:   # player behind beyond the check box (x + 180): slide back only, no turn / hop / breath
 		target.position = g.position + Vector2(300, 0)
 		await physics_frame
-		if g.position.y > 200.0: g.position.y = 200.0
 		if g.state == EnemyGlasyaLabolas.S_SLIDE and g.sub == 2:
 			slide = true; slide_vx = g.vel.x
 		if g.state in [EnemyGlasyaLabolas.S_HOP, EnemyGlasyaLabolas.S_BREATH, EnemyGlasyaLabolas.S_TURN]: front_act = true
@@ -80,8 +78,8 @@ func _init() -> void:
 	far.position = Vector2(90000, 200)
 	root.add_child(far)
 	var h := EnemyGlasyaLabolas.new()
-	h.position = Vector2(3000, 200)
-	h.on_ground = func() -> bool: return h.position.y >= 200.0
+	h.position = Vector2(3000, 192)
+	h.hit = TestHarness.flat_floor(192)
 	h.spawn_shot = func(s) -> void: root.add_child(s)
 	root.add_child(h)
 	h.setup("res://assets/enemies/grasha", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/grasha/enemy.json")), far)

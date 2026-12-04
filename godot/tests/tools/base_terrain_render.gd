@@ -13,6 +13,7 @@ static func _kinds() -> Dictionary:
 		"skeleton": [EnemySkeleton, "ya_skl", 110.0],
 		"axe_knight": [EnemyAxeKnight, "axe_am", 600.0],
 		"moldy_corpse": [EnemyMoldyCorpse, "matan0", 150.0],
+		"glasya_labolas": [EnemyGlasyaLabolas, "grasha", 200.0],
 	}
 var out := "user://render"
 var key := ""

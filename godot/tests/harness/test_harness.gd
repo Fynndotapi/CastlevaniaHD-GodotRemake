@@ -96,6 +96,17 @@ func wait_seconds(seconds: float) -> void:
 		await tree.physics_frame
 		frames += 1
 
+# ---- stage maps
+# A hit map with one solid floor row (type 3) whose top is at floor_y (a multiple of 16), `tiles` tiles wide: the ground of the base terrain tests.
+static func flat_floor(floor_y: int, tiles := 100) -> StageHit:
+	var h := StageHit.new()
+	h.w = tiles
+	h.h = (floor_y >> 4) + 8
+	h.data.resize(h.w * h.h * 2)
+	for tx in h.w:
+		h.data[((floor_y >> 4) * h.w + tx) * 2 + 1] = 3
+	return h
+
 # ---- common setup
 func setup() -> void:   # the 4-line preamble of most tests
 	SePlayer.enabled = false

@@ -8,9 +8,9 @@ const FLOOR := 260.0
 
 func _make(target: Node2D) -> EnemyGlasyaLabolas:
 	var g := EnemyGlasyaLabolas.new()
-	g.position = Vector2(400, 200)
+	g.position = Vector2(400, 192)
 	g.facing = 1
-	g.on_ground = func() -> bool: return g.position.y >= 200.0
+	g.hit = TestHarness.flat_floor(192)
 	g.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR   # floor 60 px below the feet: pieces drop onto it
 	root.add_child(g)
 	g.setup("res://assets/enemies/grasha", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/grasha/enemy.json")), target)
@@ -123,7 +123,6 @@ func _init() -> void:
 		while fr < 600 and not done:
 			await physics_frame
 			fr += 1
-			if g3.position.y > 200.0: g3.position.y = 200.0
 			for f in _fx():
 				if not seen.has(f):
 					seen[f] = true
