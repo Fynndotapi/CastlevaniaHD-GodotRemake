@@ -55,6 +55,17 @@ func _init() -> void:
 	idle._foot_events()
 	th.check("no foot event outside walk / step back", idle.sounds.is_empty())
 
+	# Floor-break run (0x82295d68): footfall on steps 2 and 5 = 3 dust puffs + SE 0x147.
+	var r := _make(target, 650.0)
+	r._enter(EnemyGergoth.S_SHATTER)
+	r.sounds.clear()
+	r.dust_n = 0
+	r._foot_step = -1
+	for st in [0, 2, 2, 3, 5, 6]:
+		r.jp.step = st
+		r._states_h._run_footfall()
+	th.check("floor-break run: two footfalls, sound and dust each", r.sounds == [0x147, 0x147] and r.dust_n == 6, "%s %d" % [str(r.sounds), r.dust_n])
+
 	# Charge / slide dust: every 10 frames (1/6 s).
 	var c := _make(target, 700.0)
 	for i in 60:

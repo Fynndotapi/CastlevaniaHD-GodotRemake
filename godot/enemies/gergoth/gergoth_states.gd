@@ -152,12 +152,15 @@ func _run_dust(dt: float) -> void:
 		own._dust_t -= EnemyGergoth.DUST_PERIOD
 		own._dust3(own.position + own.jp.joint_pos(5) + Vector2(0.0, own.rng.randf_range(-32.0, 0.0) + 32.0))   # 0x8229a038 at joint 5 + (0, frand(-32, 0) + 32)
 
-# 0x82295d68 run: rumble on anim steps 2 and 5.
-func _run_rumble() -> void:
+# 0x82295d68 run, foot events 2 and 5: dust at the foot (2 = joint 5 +0x14, 5 = joint 13 +0x34; + 32 down), SE 0x147, rumble.
+func _run_footfall() -> void:
 	if own.jp.step == own._foot_step:
 		return
 	own._foot_step = own.jp.step
 	if own.jp.step in EnemyGergoth.RUN_STEPS:
+		var fj := 13 if own.jp.step == 5 else 5
+		own._dust3(own.position + own.jp.joint_pos(fj) + Vector2(0.0, 32.0))
+		own._sound(EnemyGergoth.SE_FOOT)
 		own._rumble(EnemyGergoth.RUN_SHAKE, EnemyGergoth.Rumble.LEFT)
 
 # Floor break (state 12, docs/enemies/gergoth.md "28b"): jump back, run to the far side, leap to the middle, stomp.
@@ -193,7 +196,7 @@ func _shatter_step(landed: bool) -> void:
 				own.timer = 0.0
 				own.sub = 3
 		3:
-			_run_rumble()
+			_run_footfall()
 			if own.timer >= EnemyGergoth.RUN_T and not own._centre():   # MEASURED: 3.4 s = 3 s, outside the band, then the next anim step (foot event 3)
 				if own._cut_step < 0:
 					own._cut_step = own.jp.step
