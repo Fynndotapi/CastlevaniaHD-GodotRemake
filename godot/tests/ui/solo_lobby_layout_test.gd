@@ -17,7 +17,8 @@ func _init() -> void:
 	var want := [297.33, 344.67, 392.0, 439.33, 534.0]
 	for k in 5:
 		th.check_near("row %d bottom" % k, l.position.y + l.row_y(k) + l.row_h * 0.5 + SoloLobby.BASE_TO_CENTER, want[k], 0.05)
-	th.check_eq("glyph scale", l.text_scale, Vector2(0.9, 1.0))
+	th.check_near("glyph scale x", l.text_scale.x, 0.9, 0.001)
+	th.check_near("glyph scale y", l.text_scale.y, 1.0, 0.001)
 	th.check_near("tracking", l.tracking, -2.4, 0.05)
 	th.check_eq("red copy", l.red_offset, Vector2(-0.67, -0.67))
 	th.check_near("pen nib x", l.position.x + l.pen_x, 829.33, 0.05)
@@ -31,7 +32,7 @@ func _init() -> void:
 	th.check_near("chapter label bottom", it[2].y, 361.33, 0.05)
 	th.check_near("title bottom", it[3].y, 430.0 if it.size() == 4 else 443.33, 0.05)
 	th.check_near("title px y", it[3].scale.y * 38.0, 35.47, 0.05)
-	th.check_near("left centre", SoloLobby.CX, 550.67, 0.05)
+	th.check_near("left centre", SoloLobby.cx(), 550.67, 0.05)
 	th.check_near("legend OK text x", lob.legend[0][2].x + 24.0, 902.67, 0.05)
 	th.check_near("legend Back text x", lob.legend[1][2].x + 24.0, 1062.67, 0.05)
 	th.check_near("legend bottom", lob.legend[0][2].y + 10.0, 656.67, 0.05)

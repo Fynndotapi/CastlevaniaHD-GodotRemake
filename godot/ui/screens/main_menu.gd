@@ -3,8 +3,8 @@
 # and there is no Continue / New Game entry (exe never references those texts). Multiplayer opens Online Play (M5/20; the exe's
 # offline popup 16/397 "You must sign in to Xbox LIVE..." is not used). B = "Return to the title screen?" Yes / No (exe 0x8243dee8),
 # the legend still reads "Exit Game" (text 0x1001cb); Exit Game asks "Any unsaved data will be lost. Are you sure?" first.
-# Layout (720p, exe tables 0x828fdd58 x 2/3): rows x 842.67, text bottoms 155.33 + 47.33 k (the four rows close up), glyph scale
-# 0.9 x 1.0, tracking -2.88, red cursor copy (-0.67, -0.67), pen nib (829.33, bottom - 13.33), hint centre x 640 bottom 58, legend x 885.33.
+# Layout (720p) read from the exe widget table `main_menu` (MenuWidgetTable, tables 0x828fdd58 x 2/3): rows x 842.67, text bottoms 155.33 + 47.33 k (the four
+# rows close up), glyph scale 0.9 x 1.0, tracking -2.88, red cursor copy (-0.67, -0.67), pen nib (row x - 13.33, bottom - 13.33), hint centre x 640 bottom 58, legend x 885.33.
 class_name MainMenu extends MenuFrame
 signal single_player
 signal online_play
@@ -14,9 +14,9 @@ signal to_title
 const SIGN_IN_TEXT := "You must sign in to Xbox LIVE to choose this mode."
 const RETURN_TEXT := "Return to the title screen?"
 const EXIT_TEXT := "Any unsaved data will be lost.\nAre you sure?"
-const ROW_X := 842.67
-const ROW_BOTTOM0 := 155.33
-const ROW_PITCH := 47.33
+const PAGE := "main_menu"
+const PEN_DX := 13.33   # pen nib = row x - 20 x 2/3 (`0x820f8cdc` = 20)
+const LEGEND_CELL := Vector2(24.0, 10.0)   # label origin of MenuFrame.set_buttons = legend text x - 24, bottom - 10 (25 px legend text)
 const BASE_TO_CENTER := 13.3    # MenuList: text baseline = row centre + 0.35 x 38 px
 const ROWS := [
 	{"text": "Single Player", "hint": "Play solo.", "id": "single"},
@@ -46,7 +46,8 @@ func _ready() -> void:
 		root.add_child(fade)
 	else:
 		fade.free()   # never shown: a cover outside the tree would leak when the menu is freed
-	set_buttons([["A", "OK", Vector2(861.33, 614.67)], ["B", "Exit Game", Vector2(861.33, 646.67)]], "stack")
+	var tb := MenuWidgetTable.load_page(PAGE)
+	set_buttons([["A", "OK", tb.pos(19) - LEGEND_CELL], ["B", "Exit Game", tb.pos(20) - LEGEND_CELL]], "stack")   # widgets 19 / 20
 	legend_size = 25
 	legend_glyphs = true   # real A / B cells (ButtonPrompts) at the text position - (36, 24.67), the Results rule
 	ButtonPrompts.bind_redraw(buttons)
@@ -58,12 +59,13 @@ func _ready() -> void:
 		t.scale = Vector2(PAGE_SCALE, PAGE_SCALE)
 		root.add_child(t)
 	# row layout (MN-main-menu-1)
-	list.row_h = ROW_PITCH
-	list.position = Vector2(ROW_X - list.text_x, ROW_BOTTOM0 - BASE_TO_CENTER - ROW_PITCH * 0.5)
-	list.pen_x = 829.33 - list.position.x
-	list.text_scale = Vector2(0.9, 1.0)
-	list.tracking = -2.88
-	list.red_offset = Vector2(-0.67, -0.67)
+	var row_pitch := tb.pos(2).y - tb.pos(1).y   # widgets 1..9 (rows), 10..18 (red copies)
+	list.row_h = row_pitch
+	list.position = Vector2(tb.pos(1).x - list.text_x, tb.pos(1).y - BASE_TO_CENTER - row_pitch * 0.5)
+	list.pen_x = tb.pos(1).x - PEN_DX - list.position.x
+	list.text_scale = tb.scale_of(1)
+	list.tracking = tb.tracking(1)
+	list.red_offset = tb.pos(10) - tb.pos(1)
 	set_rows(ROWS.duplicate(true))
 	list.index = start_row(from)   # MN-main-menu-3
 	list._place_pen()

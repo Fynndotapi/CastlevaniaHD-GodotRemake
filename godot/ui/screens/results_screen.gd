@@ -1,6 +1,6 @@
 # Results page 0x26 (docs/menus/results.md): a MenuFrame page after the stage. Left page "Results" with the six scores, right page "Clear Time", online also
 # "Team Ranking"; legend = the A glyph + "Next". Exe: page class 0x823d9de8 / vtable 0x821e8e8c, widgets + values 0x8241ef18, input 0x8241e600.
-# All widget values are the exe's (720p = 1080p x 2/3): text bottom = baseline, px = 38 x scale x 2/3, tracking = v x 0.001 x (36 style 0 mlscv / 24 style 2 garricob) x 2/3.
+# All widget values are the exe's widget table `results` (MenuWidgetTable, 0x8241ef18; 720p = 1080p x 2/3): text bottom = baseline, px = 38 x scale x 2/3, tracking = v x 0.001 x (36 style 0 mlscv / 24 style 2 garricob) x 2/3.
 # A (or, online only, 30.0 s without A) = SE kind 8, then leave with SE kind 6: solo -> `next` (lobby), or `ending` when chapter 6 (00_08) was cleared and someone listens
 # (the ending page 0x3e is not built: without a listener `next` goes to the lobby); online -> `next` (team lobby). B and X do nothing (X = Save Film is cut with Replays, DECISIONS).
 # Gaps: the "Create save data now?" box (save-popups-notices.md), the shared frame's page picture ids and
@@ -12,13 +12,9 @@ const ROWS := ["Kill Score", "Gold Score", "Item Score", "Time Bonus", "No Damag
 const K := 2.0 / 3.0
 const PAGE_PIC_L := Vector2(309.33, 96.0)    # 1080p (464, 144) / (1168, 144)
 const PAGE_PIC_R := Vector2(778.67, 96.0)
-const LABEL_X := 368.0
-const LABEL_Y := [284.0, 345.33, 409.33, 473.33, 537.33, 614.67]
-const NUM_RIGHT := 713.33
-const NUM_Y := [317.33, 381.33, 445.33, 509.33, 584.0, 643.33]
-const NEXT_AT_Y := 632.67
-const NEXT_X := 1008.0
-const GLYPH_AT := Vector2(972.0, 608.0)
+const PAGE := "results"
+const NEXT_W := 25   # "Next" without a film (widget 24 = with a film; Replays are cut)
+const GLYPH_AT := Vector2(972.0, 608.0)   # the A cell = the Next label - (54, 37) at 1080p
 const GLYPH_PX := 32.0   # the exe draws the 48 px cell at its own size = 32 px at 720p (MN-results-7)
 const ART_AT := Vector2(774.0, 222.67)    # solo character art top-left (MN-results-7)
 const ART_PATH := "res://assets/ui/menu/chara_SEL%02d.png"   # NN = character id - 1
@@ -123,26 +119,31 @@ func _ready() -> void:
 		MenuList.sfx(MenuList.SE_PAGE))
 	advance(0.0)
 
-func _t(key: String, text: String, style: int, x: float, y: float, sx: float, sy: float, align := 0) -> void:
-	var trk := (-100.0 * 0.001 * 36.0 if style == 0 else -50.0 * 0.001 * 24.0) * K
-	texts.append({"key": key, "text": text, "style": style, "x": x, "y": y, "sx": sx * K, "sy": sy * K, "align": align, "track": trk})
+# widget `i` of the exe table with the page's text (x / y / scale / tracking / align / style from MenuWidgetTable)
+func _t(key: String, text: String, i: int) -> void:
+	var tb := MenuWidgetTable.load_page(PAGE)
+	var p := tb.pos(i)
+	var sc := tb.scale_of(i)
+	texts.append({"key": key, "text": text, "style": int(tb.at(i).style), "x": p.x, "y": p.y, "sx": sc.x, "sy": sc.y, "align": int(tb.at(i).align), "track": tb.tracking(i)})
 
 func _build_texts() -> void:
 	texts.clear()
-	_t("Results", "Results", 0, 544.0, 182.0, 1.8, 1.8, 1)
+	_t("Results", "Results", 1)
 	for i in 6:
-		_t(ROWS[i] + "_label", ROWS[i], 0, LABEL_X, LABEL_Y[i], 1.0, 1.2)
-		_t(ROWS[i], str(clamp_score(int(values[i]))), 2, NUM_RIGHT, NUM_Y[i], 2.7, 2.5, 2)
-	_t("Clear Time_label", "Clear Time", 0, 903.33, 198.67, 1.2, 1.2)
-	_t("Clear Time", format_time(clear_time), 2, 1000.0, 238.0, 2.0, 2.1)
+		_t(ROWS[i] + "_label", ROWS[i], 2 + 2 * i)
+		_t(ROWS[i], str(clamp_score(int(values[i]))), 3 + 2 * i)
+	_t("Clear Time_label", "Clear Time", 14)
+	_t("Clear Time", format_time(clear_time), 15)
 	if online:
-		_t("Team Ranking", "Team Ranking", 0, 840.0, 325.33, 1.2, 1.2)
+		_t("Team Ranking", "Team Ranking", 16)
 		var ent := team_entries()
 		var rk := ranks(ent.map(func(e): return int(e.total)))
 		for k in mini(ent.size(), 6):
-			_t("rank%d" % k, str(rk[k]), 2, 840.0, 366.67 + 42.67 * k, 1.7, 1.7)
-			_t("name%d" % k, str(ent[k].name), 0, 896.0, 344.67 + 42.67 * k, 0.9, 0.9)
-	_t("Next", "Next", 0, NEXT_X, NEXT_AT_Y, 1.0, 1.0)
+			_t("rank%d" % k, str(rk[k]), 17 + k)
+			var n := {"key": "name%d" % k, "text": str(ent[k].name), "style": 0, "x": 896.0, "y": 344.67 + 42.67 * k, "sx": 0.9 * K, "sy": 0.9 * K, "align": 0}   # names: book font, code-placed (x 1344, baseline 517 + 64 i)
+			n["track"] = -100.0 * 0.001 * 36.0 * K
+			texts.append(n)
+	_t("Next", "Next", NEXT_W)
 
 # text of a widget (tests / other screens)
 func text_of(key: String) -> String:

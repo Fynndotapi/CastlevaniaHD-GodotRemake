@@ -1,4 +1,4 @@
-# Grimoire "Martial Arts" page 0x14 (docs/menus/martial-arts.md; widget table 0x823ecd20, commands 0x823ed2e0 / 0x823ec348, step table 0x821d3700, all CONFIRMED 2026-11-27).
+# Grimoire "Martial Arts" page 0x14 (docs/menus/martial-arts.md; widget table 0x823ecd20 = `martial_arts` of MenuWidgetTable, commands 0x823ed2e0 / 0x823ec348, step table 0x821d3700, all CONFIRMED 2026-11-27).
 # Left page: "Martial Arts", the character's owned arts (Grimoire.martial_arts, at most 5), the command of each art under its name drawn in the `convsym` button font
 # (codes of the exe step table; codes 4..7 follow the save's button map), the description of the cursor art and its "MP n" (always shown). Right page: "Your Equipment" =
 # the 15 equipped names with the slot icons (Enchant only for Soma) over the `ui_charaNN` art. All positions are the exe's 1080p values x 2/3 (y = text bottom = baseline).
@@ -14,8 +14,11 @@ const ARROWS := ["7", "3", "1", "5"]   # step codes 0..3: up, down, left, right
 const BUTTON_BYTE := {4: 1, 5: 2, 6: 6, 7: 4}   # step codes 4..7 -> save button-map byte index
 # 0x821d3700: 5 step codes per art (martialartsset local index = item id - 2221); 8 = '!' (dot), 9 = blank
 const STEPS := [[1, 0, 4, 9, 9], [0, 2, 1, 3, 4], [5, 9, 9, 9, 9], [0, 2, 1, 3, 4], [2, 1, 3, 4, 9], [0, 2, 1, 3, 4], [7, 8, 6, 9, 9], [3, 2, 1, 3, 4], [3, 1, 2, 3, 4], [1, 7, 8, 7, 9], [5, 9, 9, 9, 9]]
+const PAGE := "martial_arts"
 const HINT := "View a list of Martial Arts you can use."   # 0x100217
 const ARRAB := "res://assets/ui/fonts/arrab.fnt"
+const PEN_DX := 13.33   # pen nib = name - (20, 13) at 1080p (`0x820f8cdc`, `0x821df7ac`)
+const PEN_DY := 8.67
 const GLYPH_PX := 32.0
 const GLYPH_B_AT := Vector2(466.67, 648.67)
 const ART_AT := Vector2(778.67, 96.0)
@@ -102,16 +105,17 @@ func _ready() -> void:
 	list.check_on_confirm = false   # A does nothing (no pen check, no sound)
 	list.font = font
 	list.font_size = 38
-	list.text_scale = Vector2(S, S)   # names mlscv x 1.0 = 25.33 px
-	list.tracking = -2.4              # -100 x 36 / 1000 x 2/3
-	list.red_offset = Vector2(-0.67, -0.67)
-	list.text_x = 52.0                # name x 352
-	list.pen_x = 38.67                # pen (338.67, bottom - 8.67)
-	list.pen_dy = 38 * 0.35 - 8.67
-	list.row_h = 64.0
+	var tb := MenuWidgetTable.load_page(PAGE)   # widgets 2..6 names (red copies 7..11)
+	list.text_scale = tb.scale_of(2)   # names mlscv x 1.0 = 25.33 px
+	list.tracking = tb.tracking(2)
+	list.red_offset = tb.pos(7) - tb.pos(2)
+	list.text_x = 52.0
+	list.pen_x = tb.pos(2).x - PEN_DX - (tb.pos(2).x - list.text_x)   # pen (name x - 13.33, bottom - 8.67)
+	list.pen_dy = 38 * 0.35 - PEN_DY
+	list.row_h = tb.pos(3).y - tb.pos(2).y
 	list.visible_rows = ROWS_MAX
-	list.position = Vector2(300.0, 213.33 - 32.0 - 38 * 0.35)   # first name bottom 213.33, pitch 64
-	list.size = Vector2(440, 64.0 * ROWS_MAX)
+	list.position = Vector2(tb.pos(2).x - list.text_x, tb.pos(2).y - list.row_h * 0.5 - 38 * 0.35)   # first name bottom 213.33, pitch 64
+	list.size = Vector2(440, list.row_h * ROWS_MAX)
 	list.wrap = true
 	set_buttons([])   # the single B cell + "Back" are drawn with the widgets
 	var rows := []
@@ -147,22 +151,27 @@ func mp_text() -> String:
 	var d := ItemDef.of(current_id()) if current_id() != 0 else null
 	return "" if d == null else "MP %d" % d.mp_cost()
 
-# the draw list: {text, font (0 mlscv, 1 arrab, 6 convsym), x, y (720p baseline), px, scale, track, col}
+# widget `i` of the exe table as a draw entry: {text, font (0 mlscv, 1 arrab, 6 convsym), x, y (720p baseline), px, scale, track, col}
+func _w(key: String, text: String, i: int, px: int, extra := {}) -> Dictionary:
+	var tb := MenuWidgetTable.load_page(PAGE)
+	var p := tb.pos(i)
+	var d := {"key": key, "text": text, "font": int(tb.at(i).style), "x": p.x, "y": p.y, "px": px, "scale": tb.scale_of(i).x, "track": tb.tracking(i), "col": INK}
+	d.merge(extra, true)
+	return d
+
 func widgets() -> Array:
 	var w: Array = []
-	w.append({"key": "title", "text": "Martial Arts", "font": 0, "x": 530.0 * S, "y": 254.0 * S, "px": 38, "scale": 1.5 * S, "track": -2.4, "col": INK})
-	w.append({"key": "equipment", "text": "Your Equipment", "font": 0, "x": 1237.0 * S, "y": 244.0 * S, "px": 38, "scale": 1.2 * S, "track": -2.4, "col": INK})
+	w.append(_w("title", "Martial Arts", 1, 38))
+	w.append(_w("equipment", "Your Equipment", 24, 38))
 	var d := ItemDef.of(current_id()) if current_id() != 0 else null
 	if d != null:
-		w.append({"key": "desc", "text": d.desc, "font": 1, "x": 528.0 * S, "y": (832.0 - 1.5) * S, "px": 32, "scale": 1.5 * S, "track": -1.6, "col": INK})
-		w.append({"key": "mp", "text": mp_text(), "font": 1, "x": 806.0 * S, "y": 930.0 * S, "px": 32, "scale": 1.5 * S, "track": -1.6, "col": INK})
+		w.append(_w("desc", d.desc, 22, 32, {"y": (832.0 - 1.5) * S}))   # y = 832 - lines x 1.5 (one line shown here)
+		w.append(_w("mp", mp_text(), 23, 32))
 	for r in ids.size():
-		var cmd := command_string(art_index(ids[r]), save)
-		var y := (360.0 + 96.0 * r) * S
-		w.append({"key": "cmd%d" % r, "text": cmd, "font": 6, "x": 688.0 * S, "y": y, "px": 28, "scale": 1.8 * S, "track": 100.0 * 0.001 * 24.0 * S, "col": INK, "red": r == list.index})
+		w.append(_w("cmd%d" % r, command_string(art_index(ids[r]), save), 12 + r, 28, {"red": r == list.index}))
 	for k in Grimoire.RIGHT_ORDER.size():
-		w.append({"key": "eq%d" % k, "text": equipped_name(k), "font": 1, "x": 1328.0 * S, "y": (323.0 + 48.0 * k) * S, "px": 32, "scale": 1.5 * S, "track": -1.6, "col": INK})
-	w.append({"key": "back", "text": "Back", "font": 0, "x": 754.0 * S, "y": 1010.0 * S, "px": 38, "scale": 1.0 * S, "track": -2.4, "col": INK})
+		w.append(_w("eq%d" % k, equipped_name(k), 25 + k, 32))
+	w.append(_w("back", "Back", 40, 38))
 	return w
 
 func widget(key: String) -> Dictionary:

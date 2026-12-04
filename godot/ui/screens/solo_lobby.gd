@@ -47,13 +47,16 @@ const SELECT_UI := "res://assets/ui/opd_menu/p_ui_select0"   # anims 0 / 1 = A /
 const ARRAB := "res://assets/ui/fonts/arrab.fnt"
 const SE_COLOUR_MOVE := 2    # SE_SYS_CURSOL
 const SE_COLOUR_OK := 8      # SE_SYS_OK2
-const CHARS_ROW0_BOTTOM := 260.67
-const CHARS_PITCH := 120.0
-const CHARS_NAME_X := 362.67
-const CH_ROW0_BOTTOM := 334.67   # Select a Chapter (exe 0x824153b0, 720p): name bottoms 334.67 / 505.33, x 373.33, mlscv 35.47 px
-const CH_PITCH := 170.67
-const CH_X := 373.33
-const CH_ARRAB_TRACK := -1.6     # arrab tracking -100 (x 0.001 x 24 x 2/3)
+# Widget layout = the exe widget tables (MenuWidgetTable, 720p): Select Character 0x82412c48 (`select_character`), Select a Chapter 0x824153b0 (`select_chapter`),
+# the lobby 0x8243d358 (`solo_lobby`). Code-set values stay constants: red copy (-1, -1) at 1080p, pen nib offsets (stack values, per page), legend label origin.
+const T_LOBBY := "solo_lobby"
+const T_CHARS := "select_character"
+const T_CHAPTER := "select_chapter"
+const RED_COPY := Vector2(-0.67, -0.67)
+const PEN_CHARS := Vector2(6.0, 10.0)      # nib = name - (9, 15) at 1080p
+const PEN_CHAPTER := Vector2(13.33, 12.67)  # name - (20, 19)
+const PEN_LOBBY := Vector2(13.33, 11.33)    # row - (20, 17)
+const LEGEND_CELL := Vector2(24.0, 10.0)    # label origin of set_buttons = legend text x - 24, bottom - 10 (25 px legend text)
 const CH_MAP_POS := Vector2(842.67, 266.67)
 const BIO_PITCH := 30.0      # 720p line pitch of the biography (1080p 45 at scale 1.5)
 const POPUP_RECT := Rect2(423.33, 275.33, 744, 276)   # col_card banner (1120 x 416 incl. shadow) at 0.664 = parchment 717 px wide, V's Xenia capture 2026-10-25 (x1.28 from a 1000 px shot)
@@ -87,11 +90,7 @@ var arrows: Array = [null, null]
 var glyphs: Array = [null, null]
 var bio_char := 1
 var _prev_mode := Mode.LOBBY   # mode we came from: the lobby start row follows it (exe 0x8243ce40; MN-solo-lobby-3)
-const ROW_X := 842.67
-const ROW_BOTTOMS := [297.33, 344.67, 392.0, 439.33, 534.0]   # text bottoms (exe y x 2/3); Start the Game after the separator
-const ROW_PITCH := 47.33
 const BASE_TO_CENTER := 13.3   # MenuList baseline = row centre + 0.35 x 38
-const CX := 550.67             # left page text centre
 var boss_icon: AnimatedSprite2D = null   # boss marker on the chapter map: ui_guid00 anim boss_bat (frames bat0-3)
 var face := TextureRect.new()
 var map := TextureRect.new()
@@ -121,6 +120,21 @@ static func map_texture(chapter: int) -> Texture2D:
 	return _map_tex[chapter]
 var grimoire: Grimoire = null
 var shop: Shop = null
+
+static func tb(page: String) -> MenuWidgetTable:
+	return MenuWidgetTable.load_page(page)
+
+static func cx() -> float:   # left page text centre (lobby widgets 1..4)
+	return tb(T_LOBBY).pos(1).x
+
+static func chars_pitch() -> float:   # Select Character row pitch (widgets 2 / 7)
+	return tb(T_CHARS).pos(7).y - tb(T_CHARS).pos(2).y
+
+static func ch_pitch() -> float:   # Select a Chapter row pitch (widgets 4 / 9)
+	return tb(T_CHAPTER).pos(9).y - tb(T_CHAPTER).pos(4).y
+
+static func ch_track() -> float:   # arrab tracking of the chapter page
+	return tb(T_CHAPTER).tracking(5)
 
 func _ready() -> void:
 	super()
@@ -232,15 +246,17 @@ func _enter(m: Mode) -> void:
 		Mode.CHARS:
 			_set_art(["ui_charaF_L0", "ui_charaF_R0"], [CHARS_PIC_L, CHARS_PIC_R], 2.0 / 3.0)   # +0x210 / +0x214 at (464, 144) / (1168, 244) (MN-shared-9 / -10)
 			# exe widgets 2..17 (MN-select-character-1): names x 362.67 bottoms 260.67 + 120 k, mlscv 0.8 (30.4 px), tracking -2.4, red copy, nib (356.67, bottom - 10)
-			list.row_h = CHARS_PITCH
-			list.position = Vector2(CHARS_NAME_X - list.text_x, CHARS_ROW0_BOTTOM - BASE_TO_CENTER - CHARS_PITCH * 0.5)
-			list.size = Vector2(417.33, 3 * CHARS_PITCH)
+			var ct := tb(T_CHARS)
+			var pitch := chars_pitch()
+			list.row_h = pitch
+			list.position = Vector2(ct.pos(2).x - list.text_x, ct.pos(2).y - BASE_TO_CENTER - pitch * 0.5)
+			list.size = Vector2(417.33, 3 * pitch)
 			list.visible_rows = 3
-			list.text_scale = Vector2(0.8, 0.8)
-			list.tracking = -2.4
-			list.red_offset = Vector2(-0.67, -0.67)
-			list.pen_x = 356.67 - list.position.x
-			list.pen_dy = BASE_TO_CENTER - 10.0
+			list.text_scale = ct.scale_of(2)
+			list.tracking = ct.tracking(2)
+			list.red_offset = RED_COPY
+			list.pen_x = ct.pos(2).x - PEN_CHARS.x - list.position.x
+			list.pen_dy = BASE_TO_CENTER - PEN_CHARS.y
 			list.bone_y = 213.33 - list.position.y   # skull scrollbar at (718, 213.33), 384 long
 			list.bone_len = 384.0
 			list.middle_scroll = true
@@ -263,16 +279,18 @@ func _enter(m: Mode) -> void:
 		Mode.CHAPTERS:
 			_set_art(["map1_l", "map1_r"])
 			# exe widgets 4..17 (MN-select-chapter-1): names x 373.33 bottoms 334.67 + 170.67 k, mlscv 35.47 px, tracking -2.4, red copy, nib (360, bottom - 12.67)
-			list.row_h = CH_PITCH
-			list.position = Vector2(CH_X - list.text_x, 272.0)
-			list.text_dy = CH_ROW0_BOTTOM - 272.0 - CH_PITCH * 0.5 - BASE_TO_CENTER
-			list.size = Vector2(384.0, 2 * CH_PITCH)
+			var pt := tb(T_CHAPTER)
+			var pitch := ch_pitch()
+			list.row_h = pitch
+			list.position = Vector2(pt.pos(4).x - list.text_x, 272.0)
+			list.text_dy = pt.pos(4).y - 272.0 - pitch * 0.5 - BASE_TO_CENTER
+			list.size = Vector2(384.0, 2 * pitch)
 			list.visible_rows = 2
-			list.text_scale = Vector2(0.9333, 0.9333)
-			list.tracking = -2.4
-			list.red_offset = Vector2(-0.67, -0.67)
-			list.pen_x = 360.0 - list.position.x
-			list.pen_dy = (CH_ROW0_BOTTOM - 12.67) - (272.0 + CH_PITCH * 0.5 + list.text_dy)
+			list.text_scale = pt.scale_of(4)
+			list.tracking = pt.tracking(4)
+			list.red_offset = RED_COPY
+			list.pen_x = pt.pos(4).x - PEN_CHAPTER.x - list.position.x
+			list.pen_dy = (pt.pos(4).y - PEN_CHAPTER.y) - (272.0 + pitch * 0.5 + list.text_dy)
 			list.bone_y = 288.0 - list.position.y   # skull scrollbar at (695.33, 288), 320 long
 			list.bone_len = 320.0
 			list.middle_scroll = true
@@ -281,7 +299,7 @@ func _enter(m: Mode) -> void:
 			list.tab_se = -1   # LB / RB: kind 2 only, played by _on_tab
 			_exe_hint_box()
 			legend_size = 25
-			set_buttons([["A", "OK", Vector2(412, 665.33)], ["B", "Back", Vector2(572, 665.33)]], "row_left")   # no "Difficulty" legend text in the exe
+			set_buttons([["A", "OK", pt.pos(15) - LEGEND_CELL], ["B", "Back", pt.pos(16) - LEGEND_CELL]], "row_left")   # no "Difficulty" legend text in the exe
 			map.position = CH_MAP_POS
 			map.size = Vector2(512.0, 400.0) * (2.0 / 3.0)
 			_chapter_rows(SaveData.sel_chapter)
@@ -294,24 +312,26 @@ func _exe_hint_box() -> void:
 # The LOBBY mode screen (art, rows, legend). Hook: the online lobby (LobbyScreen) overrides it and the hooks below.
 func _enter_lobby() -> void:
 	_set_art(["single_L0", "single_R0"])
-	# exe widgets 5..14: rows x 842.67, bottoms ROW_BOTTOMS, glyph scale 0.9 x 1.0, tracking -2.4, red copy (-0.67, -0.67), pen nib bottom - 11.33
-	list.row_h = ROW_PITCH
-	list.position = Vector2(ROW_X - list.text_x, ROW_BOTTOMS[0] - BASE_TO_CENTER - ROW_PITCH * 0.5)
+	# exe widgets 5..14: rows x 842.67, bottoms 297.33 + 47.33 k (Start the Game 534), glyph scale 0.9 x 1.0, tracking -2.4, red copy (-0.67, -0.67), pen nib bottom - 11.33
+	var lt := tb(T_LOBBY)
+	var pitch := lt.pos(6).y - lt.pos(5).y
+	list.row_h = pitch
+	list.position = Vector2(lt.pos(5).x - list.text_x, lt.pos(5).y - BASE_TO_CENTER - pitch * 0.5)
 	list.size = Vector2(420, 520)
-	list.text_scale = Vector2(0.9, 1.0)
-	list.tracking = -2.4
-	list.red_offset = Vector2(-0.67, -0.67)
-	list.pen_x = 829.33 - list.position.x
-	list.pen_dy = BASE_TO_CENTER - 11.33
+	list.text_scale = lt.scale_of(5)
+	list.tracking = lt.tracking(5)
+	list.red_offset = RED_COPY
+	list.pen_x = lt.pos(5).x - PEN_LOBBY.x - list.position.x
+	list.pen_dy = BASE_TO_CENTER - PEN_LOBBY.y
 	legend_size = 25
-	set_buttons([["A", "OK", Vector2(878.67, 646.67)], ["B", "Back", Vector2(1038.67, 646.67)]], "row_right")
+	set_buttons([["A", "OK", lt.pos(15) - LEGEND_CELL], ["B", "Back", lt.pos(16) - LEGEND_CELL]], "row_right")
 	_exe_hint_box()
 	set_rows([
 		{"text": "Change Characters", "hint": "Select a character to play as.", "id": "chars"},
 		{"text": "Select a Chapter", "hint": "Select a chapter to play.", "id": "chapters"},
 		{"text": "Main Menu", "hint": "Change equipment and game options.", "id": "grimoire"},
 		{"text": "Shop", "hint": "Purchase weapons, armor, and items.", "id": "shop"},
-		{"text": "Start the Game", "hint": "Begin playing the selected chapter.", "id": "start", "gap": ROW_BOTTOMS[4] - ROW_BOTTOMS[3] - ROW_PITCH, "confirm_se": MenuList.SE_START},
+		{"text": "Start the Game", "hint": "Begin playing the selected chapter.", "id": "start", "gap": lt.pos(9).y - lt.pos(8).y - pitch, "confirm_se": MenuList.SE_START},
 	])
 	list.index = 1 if _prev_mode == Mode.CHAPTERS else 0   # MN-solo-lobby-3: back from Select a Chapter -> row 1, else row 0
 	list._place_pen()
@@ -340,19 +360,20 @@ func lobby_left_items() -> Array:
 	var title := LevelRegistry.title_of(SaveData.sel_chapter)
 	var lines := title.split("
 ")
-	var ty := 430.0 + (13.33 if lines.size() > 1 else 0.0)   # exe: y + 20 (1080p) with more than one line
+	var lt := tb(T_LOBBY)
+	var ty := lt.pos(4).y + (13.33 if lines.size() > 1 else 0.0)   # exe: y + 20 (1080p) with more than one line
 	var items := [
-		{"text": "Single Player", "y": 162.67, "scale": Vector2(1.3333, 1.3333), "tracking": -2.4},
-		{"text": GameText.difficulty(SaveData.sel_hard), "y": 328.0, "scale": Vector2(0.8, 0.8), "tracking": -1.2},
-		{"text": "Chapter %d" % SaveData.sel_chapter, "y": 361.33, "scale": Vector2(0.8, 0.8), "tracking": -2.4},
+		{"text": "Single Player", "y": lt.pos(1).y, "scale": lt.scale_of(1), "tracking": lt.tracking(1)},
+		{"text": GameText.difficulty(SaveData.sel_hard), "y": lt.pos(2).y, "scale": lt.scale_of(2), "tracking": lt.tracking(2)},
+		{"text": "Chapter %d" % SaveData.sel_chapter, "y": lt.pos(3).y, "scale": lt.scale_of(3), "tracking": lt.tracking(3)},
 	]
 	for k in lines.size():
-		items.append({"text": lines[k], "y": ty + 35.47 * k, "scale": Vector2(0.8, 0.9333), "tracking": -2.4})   # line step 35.47 = text height, INFERRED
+		items.append({"text": lines[k], "y": ty + 35.47 * k, "scale": lt.scale_of(4), "tracking": lt.tracking(4)})   # line step 35.47 = text height, INFERRED
 	return items
 
 func _draw_lobby_left(c: Control, f: Font) -> void:   # "Single Player" banner, difficulty, chapter label and title centred on the page scroll
 	for it in lobby_left_items():
-		MenuList.draw_text(c, f, Vector2(CX, it.y), it.text, 38, INK, it.scale, it.tracking, true)
+		MenuList.draw_text(c, f, Vector2(cx(), it.y), it.text, 38, INK, it.scale, it.tracking, true)
 
 func _chapter_rows(select: int) -> void:
 	var rows := chapter_rows(SaveData.current(), SaveData.sel_hard)
@@ -374,7 +395,8 @@ func _on_moved(i: int) -> void:
 
 func _chars_buttons() -> void:   # A OK (436) and B Back (596) on the left page, Y Next on the right page; text bottom 658.67
 	legend_size = 25
-	set_buttons([["A", "OK", Vector2(412, 648.67)], ["B", "Back", Vector2(572, 648.67)], ["Y", "Next", Vector2(950, 648.67)]])
+	var ct := tb(T_CHARS)
+	set_buttons([["A", "OK", ct.pos(18) - LEGEND_CELL], ["B", "Back", ct.pos(19) - LEGEND_CELL], ["Y", "Next", Vector2(950, ct.pos(20).y - LEGEND_CELL.y)]])   # Next x set at run time (not read)
 
 func _sel_art(char_id: int) -> void:   # right-page artwork of the cursor character (third overlay of the CHARS mode)
 	var path: String = ART_DIR + SEL_ART % (char_id - 1) + ".png"
@@ -731,11 +753,11 @@ func _draw_left() -> void:
 		Mode.BIO:
 			_draw_bio(left, f)
 		Mode.CHAPTERS:   # banner + framed list on the left page, title banner + map on the right page
-			var af: Font = arrab if arrab else f
-			MenuList.draw_text(left, f, Vector2(524, 169.33), "Select a Chapter", 38, INK, Vector2(0.9333, 0.9333), -2.4, true)
+			var ct := tb(T_CHAPTER)
+			ct.draw(left, 1, "Select a Chapter", INK)
 			if save.hard_unlocked():   # exe: "Difficulty" + the value only when Hard is unlocked
-				MenuList.draw_text(left, af, Vector2(522.67, 215.33), "Difficulty", 32, INK, Vector2.ONE, CH_ARRAB_TRACK, true)
-				MenuList.draw_text(left, af, Vector2(522.67, 251.33), dn, 32, INK, Vector2.ONE, CH_ARRAB_TRACK, true)
+				ct.draw(left, 2, "Difficulty", INK)
+				ct.draw(left, 3, dn, INK)
 			for k in list.visible_rows:
 				var r := list.top + k
 				if r >= list.rows.size():
@@ -744,11 +766,10 @@ func _draw_left() -> void:
 				if not LevelRegistry.has_records(ch):
 					continue   # debug levels (999) keep no High Score / Best Time
 				var i := SaveData.rec_index(ch, hard)
-				var b := CH_PITCH * k
-				MenuList.draw_text(left, af, Vector2(CH_X, 381.33 + b), "High Score", 32, INK, Vector2.ONE, CH_ARRAB_TRACK)
-				_right_at(left, af, 672.0, 381.33 + b, format_score(save.high_score(i)))
-				MenuList.draw_text(left, af, Vector2(CH_X, 413.33 + b), "Best Time", 32, INK, Vector2.ONE, CH_ARRAB_TRACK)
-				_right_at(left, af, 672.0, 413.33 + b, format_best_chapter(save.best_time(i)))
+				ct.draw(left, 5 + 5 * k, "High Score", INK)   # row k: widgets 4 + 5 k name, then label / value pairs
+				ct.draw(left, 6 + 5 * k, format_score(save.high_score(i)), INK)
+				ct.draw(left, 7 + 5 * k, "Best Time", INK)
+				ct.draw(left, 8 + 5 * k, format_best_chapter(save.best_time(i)), INK)
 			cmk_up.enabled = list.top > 0   # MenuMarker pair (0x823db980)
 			cmk_down.enabled = list.top + list.visible_rows < list.rows.size()
 			if not list.rows.is_empty():
@@ -786,29 +807,22 @@ func _draw_stats() -> void:
 	smk_down.enabled = false
 	if mode != Mode.CHARS or list.rows.is_empty():
 		return
-	var f: Font = font if font else ThemeDB.fallback_font
-	var af: Font = arrab if arrab else f
 	var save := SaveData.current()
-	MenuList.draw_text(stats, f, Vector2(550, 162), "Select Character", 38, INK, Vector2.ONE, 0.0, true)   # bottom 162 at 38 px (centre x unread: 550 kept)
+	var ct := tb(T_CHARS)
+	ct.draw(stats, 1, "Select Character", INK, 550.0)   # widget 1: tracking -100 (the old draw used 0); centre x set at run time (not read): 550 kept
 	for k in list.visible_rows:
 		var r := list.top + k
 		if r >= list.rows.size():
 			break
 		var id := int(list.rows[r].value)
 		var col := INK if list.is_enabled(r) else Color(0.5, 0.45, 0.4)
-		var b := CHARS_PITCH * k
-		MenuList.draw_text(stats, af, Vector2(384, 293.33 + b), "Kills", 32, col, Vector2.ONE, -0.8)
-		_right_text(af, 704.0, 293.33 + b, str(save.kills(id)), col)
-		MenuList.draw_text(stats, af, Vector2(384, 325.33 + b), "Play Time", 32, col, Vector2.ONE, -0.8)
-		_right_text(af, 704.0, 325.33 + b, format_play_time(save.play_time(id)), col)
+		var w := 2 + 5 * k   # row k: name, "Kills", kills, "Play Time", time
+		ct.draw(stats, w + 1, "Kills", col)
+		ct.draw(stats, w + 2, str(save.kills(id)), col)
+		ct.draw(stats, w + 3, "Play Time", col)
+		ct.draw(stats, w + 4, format_play_time(save.play_time(id)), col)
 	smk_up.enabled = list.top > 0   # MenuMarker pair (0x823db980)
 	smk_down.enabled = list.top + list.visible_rows < list.rows.size()
-
-func _right_at(c: Control, f: Font, right: float, y: float, txt: String) -> void:
-	MenuList.draw_text(c, f, Vector2(right - MenuList.text_width(f, txt, 32, 1.0, CH_ARRAB_TRACK) + CH_ARRAB_TRACK, y), txt, 32, INK, Vector2.ONE, CH_ARRAB_TRACK)
-
-func _right_text(f: Font, right: float, y: float, txt: String, col: Color) -> void:
-	MenuList.draw_text(stats, f, Vector2(right - MenuList.text_width(f, txt, 32, 1.0, -0.8) + 0.8, y), txt, 32, col, Vector2.ONE, -0.8)
 
 static func _swatch_x(k: int) -> float:
 	return 502.0 + 80.0 * k

@@ -21,7 +21,8 @@ func _init() -> void:
 	for k in 3:
 		th.check_near("name %d bottom" % k, l.position.y + l.row_y(k) + l.row_h * 0.5 + SoloLobby.BASE_TO_CENTER, 260.67 + 120.0 * k, 0.05)
 	th.check_near("pitch", l.row_h, 120.0, 0.05)
-	th.check_eq("glyph scale 30.4 px", l.text_scale, Vector2(0.8, 0.8))
+	th.check_near("glyph scale 30.4 px x", l.text_scale.x, 0.8, 0.001)
+	th.check_near("glyph scale 30.4 px y", l.text_scale.y, 0.8, 0.001)
 	th.check_near("tracking", l.tracking, -2.4, 0.05)
 	th.check_eq("red copy", l.red_offset, Vector2(-0.67, -0.67))
 	th.check_near("nib x", l.position.x + l.pen_x, 356.67, 0.05)

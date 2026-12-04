@@ -364,11 +364,12 @@ func _enter(m: Mode, row := 0) -> void:
 			list.cancel_page_se = not in_stage   # B: kind 0, then kind 6 when the page leaves; closing the book in a stage plays no kind 6
 			list.pen_x = 28.0   # pen at (346.67, row bottom - 8.67)
 			list.pen_dy = 2.53
-			list.position = Vector2(318.67, 339.47)   # widgets 12..21: x 362.67 (text_x 44), bottoms 365.33 + 29.33 k
+			var rows_t := MenuWidgetTable.load_page("grimoire_top")   # widgets 12..21: x 362.67 (text_x 44), bottoms 365.33 + 29.33 k
+			list.row_h = rows_t.pos(13).y - rows_t.pos(12).y
+			list.position = Vector2(rows_t.pos(12).x - list.text_x, rows_t.pos(12).y - 0.35 * BODY - list.row_h * 0.5)
 			list.size = Vector2(380, 300)
-			list.row_h = 29.33
 			list.font_size = BODY
-			list.tracking = -1.6   # -100 x 24 / 1000 x 2/3
+			list.tracking = rows_t.tracking(12)
 			list.red_offset = Vector2(-0.67, -0.67)
 			list.visible_rows = 10
 			var rows := []
@@ -815,10 +816,13 @@ func _draw_pages() -> void:
 				aft = GrimoireStats.compute(save, char_id, _words_for(pick_slot, id))
 			_pick_page(f, id, cur, aft)
 
-# ---- TOP page widgets (0x823ee488; ids / styles / positions CONFIRMED, docs/menus/grimoire-top.md). x / y are the exe 1080p values (y = text bottom = baseline),
-# scale = the exe scale, track = the exe tracking; px = 38 (style 0 mlscv) / 32 (style 1 arrab); everything x 2/3.
-func _w(key: String, text: String, style: int, x: float, y: float, scale: float, align: int, track: float, col := INK) -> Dictionary:
-	return {"key": key, "text": text, "style": style, "x": x * S, "y": y * S, "sx": scale * S, "align": align, "track": track * 0.001 * (36.0 if style == 0 else 24.0) * S, "col": col}
+# ---- TOP page widgets (0x823ee488; table `grimoire_top` = the exe widget table, x of 32..56 from the static init 0x828041c8, docs/menus/grimoire-top.md).
+# Each dictionary is widget `i` of the table with the page's text / colour (720p values: x / y / sx / sy / tracking come from MenuWidgetTable).
+func _w(key: String, text: String, i: int, col := INK) -> Dictionary:
+	var tb := MenuWidgetTable.load_page("grimoire_top")
+	var p := tb.pos(i)
+	var sc := tb.scale_of(i)
+	return {"key": key, "text": text, "style": int(tb.at(i).style), "x": p.x, "y": p.y, "sx": sc.x, "sy": sc.y, "align": int(tb.at(i).align), "track": tb.tracking(i), "col": col}
 
 # the live player in a stage (HP / MP are current / max there), else null
 func _live_player() -> Object:
@@ -838,30 +842,30 @@ func hp_mp(cur: Dictionary) -> Array:
 
 func top_widgets(cur: Dictionary) -> Array:
 	var w: Array = []
-	w.append(_w("name", SoloLobby.char_name(char_id), 0, 512, 240, 1.5, 0, -100))
+	w.append(_w("name", SoloLobby.char_name(char_id), 1))
 	var lines := [["Gold", fmt8(save.gold())], ["Kills", fmt8(save.kills(char_id))], ["Damage Dealt", fmt8(save.damage_dealt(char_id))],
 		["Play Time", fmt_play(save.play_time(char_id))], ["Time Left", time_left_text()]]
 	for k in lines.size():
-		w.append(_w("l%d" % k, lines[k][0], 1, 544, 308 + 44.0 * k, 1.5, 0, -100))
-		w.append(_w("v%d" % k, lines[k][1], 1, 1040, 308 + 44.0 * k, 1.5, 2, -50))
+		w.append(_w("l%d" % k, lines[k][0], 2 + k))
+		w.append(_w("v%d" % k, lines[k][1], 7 + k))
 	for k in GrimoireStats.ORDER.size():
 		var n: String = GrimoireStats.ORDER[k]
-		w.append(_w("s%d" % k, n, 1, 1560, 266 + 40.0 * k, 1.5, 0, -50))
-		w.append(_w("sv%d" % k, "%d" % clampi(int(cur[n]), 0, 999), 1, 1727, 266 + 40.0 * k, 1.5, 2, -50))
+		w.append(_w("s%d" % k, n, 32 + k))
+		w.append(_w("sv%d" % k, "%d" % clampi(int(cur[n]), 0, 999), 39 + k))
 	var rv := _resist_sum()
 	for k in 11:   # widget 46 + 4 r + c: r = k % 3, c = k / 3
-		w.append(_w("g%d" % k, "%+d" % clampi(rv[k], -999, 999), 1, [1372.0, 1516.0, 1660.0, 1804.0][k / 3], [554.0, 602.0, 650.0][k % 3], 1.5, 2, -50))
+		w.append(_w("g%d" % k, "%+d" % clampi(rv[k], -999, 999), 46 + 4 * (k % 3) + k / 3))
 	var ail: PlayerAilments = PlayerAilments.local if is_instance_valid(PlayerAilments.local) else null
 	var st := PlayerAilments.status_text(ail)
-	w.append(_w("status", "Status", 1, 1248, 772, 1.5, 0, -100))
-	w.append(_w("status_text", st, 1, 1790, 772, 1.5, 2, -50, STATUS_BLUE if st == PlayerAilments.GOOD else PURPLE))
+	w.append(_w("status", "Status", 57))
+	w.append(_w("status_text", st, 58, STATUS_BLUE if st == PlayerAilments.GOOD else PURPLE))
 	var hm := hp_mp(cur)
-	w.append(_w("hp", "HP / Max", 1, 1248, 852, 1.5, 0, -50))
-	w.append(_w("mp", "MP / Max", 1, 1248, 896, 1.5, 0, -50))
-	w.append(_w("hp_v", fmt_hpmp(hm[0], hm[1]), 1, 1644, 852, 1.5, 0, -50))
-	w.append(_w("mp_v", fmt_hpmp(hm[2], hm[3]), 1, 1644, 896, 1.5, 0, -50))
-	w.append(_w("ok", "OK", 0, 654, 1014, 1.0, 0, -100))
-	w.append(_w("back", "Back", 0, 894, 1014, 1.0, 0, -100))
+	w.append(_w("hp", "HP / Max", 59))
+	w.append(_w("mp", "MP / Max", 60))
+	w.append(_w("hp_v", fmt_hpmp(hm[0], hm[1]), 61))
+	w.append(_w("mp_v", fmt_hpmp(hm[2], hm[3]), 62))
+	w.append(_w("ok", "OK", 63))
+	w.append(_w("back", "Back", 64))
 	return w
 
 func top_widget(cur: Dictionary, key: String) -> Dictionary:
@@ -880,7 +884,7 @@ func _draw_top(_f: Font, cur: Dictionary) -> void:
 		if f == null:
 			f = ThemeDB.fallback_font
 		var at := Vector2(t.x, t.y)
-		var sc := Vector2(t.sx, t.sx)
+		var sc := Vector2(t.sx, t.sy)
 		var px := 38 if t.style == 0 else 32
 		if t.align == 2:
 			at.x -= MenuList.text_width(f, t.text, px, sc.x, t.track) - t.track

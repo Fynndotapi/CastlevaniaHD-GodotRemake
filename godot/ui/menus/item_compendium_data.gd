@@ -167,8 +167,8 @@ static func stat_block(d: ItemDef) -> Dictionary:
 			out = _bonus(r, ["o1e", "o22", "o20", "o24", "o26"])
 	return out
 
-# soul rows: an effect id 0x24..0x28 (enchant stat-up) fills STR / INT / CON / MND / LCK with the level-1 value; other souls ATK, DEF (+0x26) and the bonus columns (INFERRED trigger: the doc
-# names the sub-type, not the column)
+# soul rows: an effect id 0x24..0x28 (enchant stat-up) fills STR / INT / CON / MND / LCK with the level-1 value; other souls ATK, DEF (+0x26) and the bonus columns (trigger CONFIRMED, item-compendium.md Stat block; level 1 = o22:
+# `0x8246eb20`)
 static func _soul_stats(d: ItemDef) -> Dictionary:
 	var eff := d.soul_enchant_stat()
 	var v := d.soul_atk(1)

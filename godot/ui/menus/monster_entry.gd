@@ -10,7 +10,7 @@ const STAT_SOUL_RING := 0x0a       # GetStat t: Soul Eater Ring count (stat +0xb
 const STAT_THIEF_RING := 0x0e      # Thief Ring count (stat +0xc4)
 const STAT_GAMBLER := 5            # Gambler Glasses (stat +0xa0): the numbers show instead of stars
 const STAR_LIMITS := [100, 300, 1000, 3000]   # 0x823f8d18: value (0.01 %) <= limit k -> 5 - k stars, above all -> 1, below 1 -> 0
-const SOUL_FRAMES := {8: 36, 12: 37, 13: 38}   # slot kind (bullet / guardian / enchant) -> ui_guid00 soul_R / soul_B / soul_Y (0x8246ec70 INFERRED mapping), else 35 grey
+const SOUL_FRAMES := {8: 36, 12: 37, 13: 38}   # slot kind (bullet / guardian / enchant) -> ui_guid00 soul_R / soul_B / soul_Y (0x8246ec70 = soul kind 0 / 1 / 2, SOULS.md; monster-compendium.md), else 35 grey
 const RESIST_COLS := [0x32, 0x30, 0x34, 0x36, 0x38, 0x3a, 0x42, 0x3c, 0x3e, 0x40, 0x44]   # icon order (frames 15 hammer, 16 sword, 17 javelin, 18 fire, 19 ice, 20 thunder, 21 stone, 24 light, 25 dark, 23 curse, 22 poison)
 const RESIST_FRAMES := [15, 16, 17, 18, 19, 20, 21, 24, 25, 23, 22]
 const RESIST_ROWS := {"resist": 6, "weak": 5, "none": 0}   # palette row (+0x54)
