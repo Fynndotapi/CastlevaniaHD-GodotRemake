@@ -164,4 +164,29 @@ func _init() -> void:
 	for i in 10: await physics_frame
 	th.check("death: body 255 - c, aura 102 - 0.4 c (c += 4 per frame)", absf(m.spr.modulate.a * 255.0 - (255.0 - m.death_c)) < 1.0 and absf(m.aura.modulate.a * 255.0 - (102.0 - 0.4 * m.death_c)) < 1.0 and m.death_c > 30.0, "c %.0f body %.0f aura %.0f" % [m.death_c, m.spr.modulate.a * 255.0, m.aura.modulate.a * 255.0])
 	m.free()
+	gate_checks(target)
 	th.finish()
+
+# BT-7 (6): move sub 0 refuses only when the probe point (goal x, goal y - 30) lies inside a floor cell
+func gate_checks(target: Node2D) -> void:
+	var g := EnemyAliorumnas.new()
+	g.position = Vector2(400, 300)
+	root.add_child(g)
+	g.setup("res://assets/enemies/maze", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/maze/enemy.json")), target)
+	g.set_physics_process(false)
+	g.hit = StageHit.new()
+	g.hit.w = 100
+	g.hit.h = 50
+	g.hit.data.resize(100 * 50 * 2)
+	g.goal = Vector2(400, 330)   # probe point (400, 300): open air
+	g.state = EnemyAliorumnas.S_MOVE
+	g.sub = 0
+	g._move(1.0 / 60.0, 1.0)
+	th.check("move gate: open air (no floor below) -> move starts", g.state == EnemyAliorumnas.S_MOVE and g.sub == 1)
+	g.hit.data[((300 >> 4) * 100 + (400 >> 4)) * 2 + 1] = 3
+	g.goal = Vector2(400, 330)
+	g.state = EnemyAliorumnas.S_MOVE
+	g.sub = 0
+	g._move(1.0 / 60.0, 1.0)
+	th.check("move gate: probe point inside a floor cell -> back to hover", g.state == EnemyAliorumnas.S_HOVER)
+	g.free()
