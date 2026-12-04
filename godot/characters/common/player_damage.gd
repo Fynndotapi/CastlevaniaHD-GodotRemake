@@ -85,7 +85,7 @@ func _physics_process(dt: float) -> void:
 			break
 	if d <= 0.0:
 		for b in stage.bones:
-			if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(rect, b.position) and not b.has_meta(AttackReplay.COPY):   # a replayed attack is judged by its ReplayVictim (Pvp.victim_hit)
+			if is_instance_valid(b) and b.harmful and not b.dead and _in_scope(rect, b.position) and not b.has_meta(AttackReplay.COPY) and not ("owner_player" in b and b.owner_player == player):   # a replayed attack is judged by its ReplayVictim (Pvp.victim_hit); a player's own listed object (Soma's Yorick skull) never hurts its owner
 				if player.skill != null and b is Node and player.skill.absorbs(b):   # Charlotte's Bound Spells eat a spell shot and learn it
 					continue
 				var r = HitCheck.first(b.hit_rects(), rect)

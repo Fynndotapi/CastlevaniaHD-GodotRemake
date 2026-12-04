@@ -291,6 +291,8 @@ func _soul_sweep(ld: Array, net_a: NetSession, net_b: NetSession) -> Array:
 			if n2.has_meta(AttackReplay.COPY):
 				n2.queue_free()
 		await process_frame
+		if SomaSouls.local_index(id) == SomaSoulCharlotte.YORICK:   # Yorick: the skull starts on the caster's body and is listed in `stage.bones`; it must not hurt its owner
+			th.check("Yorick sweep: the caster's own skull did not hurt it", a.players[0].hp == a.players[0].max_hp, str(a.players[0].hp))
 	return out
 
 func _shot_side(ld: Array, t: Array) -> void:
@@ -340,7 +342,12 @@ func _shot_side(ld: Array, t: Array) -> void:
 	th.check("a fresh shot can be recorded", r.shots.can_record(again))
 	host._add_shot(again, 2, 0.4)
 	th.check("an already recorded shot is not recorded again", not r.shots.can_record(again))
-	th.check("an enemy-script object used as a player shot stays unrecorded", not r.shots.can_record(EnemyYorickSkull.new()))
+	var legion := DllShotRegionLaser.new()
+	th.check("an enemy-script object outside the soul list (the Legion laser) stays unrecorded", not r.shots.can_record(legion))
+	legion.free()
+	var skull := EnemyYorickSkull.new()
+	th.check("the Yorick skull is on the allow-list", r.shots.can_record(skull))
+	skull.free()
 	_free_shots(a, [BelmontCross, CharlotteFireball, SomaSoulAxe])
 	_free_shots(b, [BelmontCross, CharlotteFireball, SomaSoulAxe])
 	# the guardian driver: its Bat familiars are stepped by the driver here and by a stepper on B, and let go by the toggle
@@ -513,6 +520,144 @@ func _leftovers(ld: Array) -> void:
 	await physics_frame
 	th.check("the mute is lifted again outside the bracket", AttackFx.muted() == 0, str(AttackFx.muted()))
 
+## One enemy-script object of Soma's souls: A casts it through `_add_shot` (marked recorded, no VIS mirror), B spawns the same class as the visible copy, owned by A's copy, and is hurt
+## on its own console only. `live`: frames the copy runs before its region is looked at (a skull has none until its first launch step). Returns the copy.
+func _soul_case(label: String, cls: Script, o: Node2D, flag_row: int, ld: Array) -> Node2D:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var bp: Player = b.players[1]
+	var host: CharacterSpells = ap.soul
+	_free_shots(a, [cls])
+	_free_shots(b, [cls])
+	_heal(bp)
+	var home := bp.position
+	var hp0 := bp.hp
+	SomaSoulCharlotte.tag(o, flag_row)
+	host._add_shot(o, 2, 0.4)
+	th.check("%s: A's object is recorded (no VIS mirror, no attacker-side PvP hit)" % label, o.has_meta(AttackReplay.OWNED) and o.has_meta(AttackReplay.ReplayShots.ID))
+	th.check("%s: B spawns the same class from the record" % label, await th.wait_for(func(): return not _in_world(b, cls, true).is_empty(), 120))
+	var cp := _in_world(b, cls, true)
+	if cp.is_empty():
+		return null
+	var c: Node2D = cp[0]
+	th.check("%s: the copy is the visible one, wired to B's stage" % label, c.visible and c.has_meta(NetVisuals.REPLICA) and c.get_meta("rehit_time", 0.0) == 0.4)
+	th.check("%s: the copy has a hit region" % label, await th.wait_for(func(): return not c.hit_rects().is_empty(), 90))
+	if c.hit_rects().is_empty():
+		return c
+	c.set_physics_process(false)   # hold the region still while B steps onto it
+	_on(bp, c.hit_rects()[0])
+	th.check("%s: B loses HP on its own console" % label, await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+	th.check("%s: A untouched" % label, ap.hp == ap.max_hp)
+	bp.position = home
+	c.set_physics_process(true)
+	return c
+
+func _freed(n: Node) -> bool:
+	return n == null or not is_instance_valid(n) or n.is_queued_for_deletion()
+
+## The four enemy-script objects Soma's souls cast (docs/SURVIVAL.md "Build status", batch C open item): record, copy on the victim console, damage judged there, the copy's end.
+func _soul_objects(ld: Array) -> void:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var host: CharacterSpells = ap.soul
+	var at := ap.target_point() + Vector2(0, -3000)
+	var chk_flag := func(c: Node2D, want: int) -> bool: return c != null and int(c.get_meta("hit_flags", 0)) == want
+	# Yorick skull: bounces on B's stage, the owner's slide / kick stays on the owner's console, 5 s life, an owner that is gone ends it
+	var sk := EnemyYorickSkull.make_soul(1, 30.0, at)
+	sk.owner_player = ap
+	var yc: Node2D = await _soul_case("Yorick skull", EnemyYorickSkull, sk, SomaSoulCharlotte.YORICK, ld)
+	th.check("Yorick: the copy is owned by A's copy and walks B's stage", yc != null and yc.player_owner and yc.owner_player == b.players[0] and yc.hit == b.objs.hit)
+	th.check("Yorick: the flags of the soul row travel", chk_flag.call(yc, 0x80000042))
+	if yc != null:
+		var yref: WeakRef = weakref(yc)
+		var gone := Node2D.new()
+		yc.owner_player = gone
+		gone.free()
+		th.check("Yorick: the copy ends when its owner is gone", await th.wait_for(func(): return _freed(yref.get_ref()), 60))
+	sk.destroy()
+	th.check("Yorick: the owner's object ends the same way (5 s timer on both)", sk.dead)
+	_free_shots(a, [EnemyYorickSkull])
+	_free_shots(b, [EnemyYorickSkull])
+	var sk2 := EnemyYorickSkull.make_soul(1, 30.0, at)
+	sk2.owner_player = ap
+	sk2.hit = a.objs.hit
+	var yc2: Node2D = await _soul_case("Yorick skull (life)", EnemyYorickSkull, sk2, SomaSoulCharlotte.YORICK, ld)
+	if yc2 != null:
+		var y2: WeakRef = weakref(yc2)
+		yc2.life_t = EnemyYorickSkull.PLAYER_LIFE - 0.05
+		th.check("Yorick: the copy ends with its 5 s life", await th.wait_for(func(): return _freed(y2.get_ref()), 60))
+	_free_shots(a, [EnemyYorickSkull])
+	_free_shots(b, [EnemyYorickSkull])
+	# Cave Troll tongue: held by the hold cast, the cast's end releases the copy
+	var tg := EnemyCaveTrollTongue.make_soul(1, 30.0, ap.target_point(), 4)
+	tg.follow = Callable(ap, "target_point")
+	host.casting = true
+	host.cast_held = [tg]
+	var tc: Node2D = await _soul_case("Cave Troll tongue", EnemyCaveTrollTongue, tg, SomaSoulCharlotte.CAVE_TROLL, ld)
+	th.check("Cave Troll: the copy follows A's copy, has max length 4 and the soul flags", tc != null and tc.follow.is_valid() and tc.max_len == 4.0 and chk_flag.call(tc, 0x80000082) and tc.spr.texture != null)
+	if tc != null:
+		var tref: WeakRef = weakref(tc)
+		host.cancel()
+		th.check("Cave Troll: the cast end releases the copy and frees it", await th.wait_for(func(): return _freed(tref.get_ref()), 120))
+	host.casting = false
+	host.cast_held = []
+	_free_shots(a, [EnemyCaveTrollTongue])
+	_free_shots(b, [EnemyCaveTrollTongue])
+	# Mummy ribbon: follows the body, out and back in 0.35 s, then frees itself
+	var mr := MumRibbon.make_soul(1, 0, 30.0, ap.target_point())
+	mr.follow = Callable(ap, "target_point")
+	var mc: Node2D = await _soul_case("Mummy ribbon", MumRibbon, mr, SomaSoulCharlotte.MUMMY, ld)
+	th.check("Mummy: the copy follows A's copy, has the hand texture, material and sound hook", mc != null and mc.follow.is_valid() and mc.tex != null and mc.material != null and mc.on_se.is_valid() and chk_flag.call(mc, 0x80000042))
+	if mc != null:
+		var mref: WeakRef = weakref(mc)
+		th.check("Mummy: the copy frees itself at the end of its throw", await th.wait_for(func(): return _freed(mref.get_ref()), 120))
+	_free_shots(a, [MumRibbon])
+	_free_shots(b, [MumRibbon])
+	# Specter lantern: thrown, breaks on a tile; its fire is the damaging object and a record of its own; the copy's own burst makes no second fire
+	var sl := SpecterLantern.make_soul(1, 30.0, ap.target_point())   # thrown in the open: it falls to the floor and breaks there on both consoles
+	sl.on_fire = func(f: Node2D) -> void:
+		SomaSoulCharlotte.tag(f, SomaSoulCharlotte.SPECTER)
+		host._add_shot(f, 2, 0.4)
+	_free_shots(a, [SpecterLantern, SpecterFire])
+	_free_shots(b, [SpecterLantern, SpecterFire])
+	_heal(b.players[1])
+	SomaSoulCharlotte.tag(sl, SomaSoulCharlotte.SPECTER)
+	host._add_shot(sl, 2, 0.4)
+	var slref: WeakRef = weakref(sl)
+	th.check("Specter: A's lantern and its glow trail are recorded", sl.has_meta(AttackReplay.OWNED) and sl.glow != null and sl.glow.has_meta(AttackReplay.OWNED))
+	th.check("Specter: B spawns the thrown lantern with its sprite and glow trail", await th.wait_for(func(): return not _in_world(b, SpecterLantern, true).is_empty(), 120))
+	var lc := _in_world(b, SpecterLantern, true)
+	if not lc.is_empty():
+		var l: SpecterLantern = lc[0]
+		th.check("Specter: the copy is thrown (not held), owned look built", l.thrown and not l.held and l.spr.texture != null and l.glow != null and l.on_fire.is_valid() and l.is_solid.is_valid())
+		var lref: WeakRef = weakref(l)
+		th.check("Specter: A's lantern breaks on the floor and its fire is recorded", await th.wait_for(func(): return _freed(slref.get_ref()), 240))
+		th.check("Specter: B gets A's fire as the copy", await th.wait_for(func(): return not _in_world(b, SpecterFire, true).is_empty(), 120))
+		var fc := _in_world(b, SpecterFire, true)
+		if not fc.is_empty():
+			fc[0].pause()   # hold its animation frame while B is judged
+		th.check("Specter: the copy lantern ends after its own burst, which made no second fire", await th.wait_for(func(): return _freed(lref.get_ref()), 240) and _in_world(b, SpecterFire, false).is_empty() and _in_world(b, SpecterFire, true).size() == 1)
+		if not fc.is_empty():
+			var bp: Player = b.players[1]
+			var f: SpecterFire = fc[0]
+			var hp0 := bp.hp
+			var home := bp.position
+			th.check("Specter: the fire copy has its frames, material and an armed box", f.sprite_frames != null and f.material != null and f.armed and chk_flag.call(f, 0x80000102))
+			th.check("Specter: the fire has a box on some frame", await th.wait_for(func(): return not f.hit_rects().is_empty(), 60))
+			if not f.hit_rects().is_empty():
+				f.pause()
+				_on(bp, f.hit_rects()[0])
+			th.check("Specter: B loses HP to the fire on its own console", await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+			th.check("Specter: A untouched", ap.hp == ap.max_hp)
+			bp.position = home
+			var fref: WeakRef = weakref(f)
+			f.age = SpecterFire.LIFE
+			th.check("Specter: the fire copy ends with its life", await th.wait_for(func(): return _freed(fref.get_ref()), 60))
+	_free_shots(a, [SpecterLantern, SpecterFire])
+	_free_shots(b, [SpecterLantern, SpecterFire])
+
 func _init() -> void:
 	await th.setup()
 	SaveData.set_current(SaveData.new())
@@ -676,6 +821,7 @@ func _init() -> void:
 	await _weapon_side(ld, t[0])
 	await _shot_side(ld, t)
 	await _leftovers(ld)
+	await _soul_objects(ld)
 	for n in t:
 		n.shutdown()
 	StageSession.play_mode = StageSession.MODE_SOLO

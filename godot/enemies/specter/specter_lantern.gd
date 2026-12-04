@@ -76,18 +76,26 @@ static func make(at: Vector2, left: bool, frames: SpriteFrames, material: Materi
 	s.face_left = left
 	s.position = at
 	s.anchor = at
-	s.sf = frames
-	s.mat = material
 	s.z_index = DrawOrder.FRONT + 1   # layer 5 (0x82485f88(this, 5)), depth +131.07 over the owner's body: drawn on top of it
-	s.spr.material = material
-	s.spr.centered = false
-	s.add_child(s.spr)
-	s._set_frame()
+	s._attach_look(frames, material)
 	# first update 0x824f4680 (enemy owner): held, mode 0, pos.y += 9, no spin; the glow trail
 	s.position.y += DRAW_OFF.y
-	s.glow = SpecterGlow.new()
-	s.glow.z_index = s.z_index
 	return s
+
+func _attach_look(frames: SpriteFrames, mt: Material) -> void:   # the sprite and the glow trail (z_index set before)
+	sf = frames
+	mat = mt
+	spr.material = mt
+	spr.centered = false
+	add_child(spr)
+	_set_frame()
+	glow = SpecterGlow.new()
+	glow.z_index = z_index
+
+## What a replayed copy of the thrown lantern builds (net/replay_shots.gd: frames, material and the glow trail do not cross the net; z_index, draw offset and the
+## flight state do).
+func build_replay_look() -> void:
+	_attach_look(OpdLoader.load_object(SOUL_DIR), OpdLoader.make_material(SOUL_DIR))
 
 func _set_frame() -> void:
 	if sf == null:

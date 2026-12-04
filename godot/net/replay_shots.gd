@@ -3,17 +3,21 @@
 # taken before the object enters the tree: its own _ready / _start build the sprites and the first velocity again on the other consoles), the transform, re-hit key / time and
 # the hit flags. Receiver side (`spawn`): the same class on the owner's copy, its hooks wired to this console (stage tests, the copy as owner, other players as aim points,
 # no child spawning: children are records of their own), a ReplayVictim for the damage. Not a class list: any shot with `power` and `hit_rects()` and a res://characters/ or
-# res://combat/ script that builds without arguments. Not recorded (stay on the VIS + attacker-side PvpTarget path): inner-class shots, shots with another record
-# (bone, Death scythe), enemy-script objects used as player shots (Legion laser, Yorick skull).
+# res://combat/ script that builds without arguments, plus the five enemy-script classes of SOUL_SCRIPTS (Soma's Yorick skull, Specter lantern + fire, Cave Troll tongue,
+# Mummy ribbon; `_rebuild_look`). Not recorded (stay on the VIS + attacker-side PvpTarget path): inner-class shots, shots with another record (bone, Death scythe),
+# the Legion laser (an enemy-script object too).
 # Not a class_name script: AttackReplay preloads it.
 extends RefCounted
 
 const Stepper := preload("res://net/replay_stepper.gd")
 const ID := "replay_id"                    # meta on the owner's shot: its record id (a RELEASE names it)
 const ROOTS := ["res://characters/", "res://combat/"]   # scripts a peer may make us load
+## The enemy-script classes Soma's souls cast as player shots (Yorick skull, Specter lantern + its fire, Cave Troll tongue, Mummy ribbon): named one by one, no enemy folder is open.
+const SOUL_SCRIPTS := ["res://enemies/yorick/enemy_yorick_skull.gd", "res://enemies/specter/specter_lantern.gd", "res://enemies/specter/specter_fire.gd",
+	"res://enemies/cave_troll/enemy_cave_troll_tongue.gd", "res://enemies/mum/mum_ribbon.gd"]
 const OWNER_VARS := ["owner_player", "thrower", "owner_node"]   # the copy of the owner
 const POINT_HOOKS := ["follow", "owner_point", "heal_point", "body_centre"]   # () -> the owner's body centre
-const CHILD_HOOKS := ["on_shot", "add_shot", "spawn_child", "spawner"]          # the shot makes a child: the owner's console records the child, so the copy's is dropped
+const CHILD_HOOKS := ["on_shot", "add_shot", "spawn_child", "spawner", "on_fire"]        # the shot makes a child: the owner's console records the child, so the copy's is dropped
 const AIM_HOOKS := ["targets", "targets_fn"]                                   # () -> aim candidates: the other players
 
 var _made := {}          # "slot:record id" -> WeakRef of the replayed shot
@@ -29,7 +33,7 @@ func can_record(s: Node2D) -> bool:
 	return sc != null and _allowed(sc.resource_path) and _builds(sc)
 
 func _allowed(path: String) -> bool:
-	return path.ends_with(".gd") and ROOTS.any(func(r: String) -> bool: return path.begins_with(r))
+	return path.ends_with(".gd") and (SOUL_SCRIPTS.has(path) or ROOTS.any(func(r: String) -> bool: return path.begins_with(r)))
 
 func _builds(sc: Script) -> bool:   # no _init argument without a default
 	if not _buildable.has(sc):
@@ -54,6 +58,8 @@ func record(player: Player, s: Node2D, key: int, rt: float, stepped := false) ->
 	var id := AttackReplay.record_id(player, AttackReplay.SHOT, 1 if stepped and not (s is CharlotteSpellObj) else 0, args)
 	if id >= 0:
 		AttackReplay.own(s, player)
+		if s is SpecterLantern and s.glow != null:   # its glow trail is drawn by the copy's own (no VIS stream of it)
+			AttackReplay.own(s.glow, player)
 		s.set_meta(ID, id)
 
 func record_release(player: Player, s: Node, blocked := false) -> void:
@@ -74,6 +80,7 @@ func spawn(r: AttackReplay, copy: Player, rec: Array) -> void:
 		o.free()
 		return
 	r.net.vis.replay_load(o, a[1])
+	_rebuild_look(o)
 	o.position = a[2][0]
 	o.rotation = a[2][1]
 	o.scale = a[2][2]
@@ -110,6 +117,13 @@ func release(slot: int, id: int, blocked := false) -> void:
 	elif o.has_method("release"):
 		o.release()
 
+## The enemy-script soul objects build their look in their maker, not in `_ready`: what does not cross the net (frames, material, sprite) is rebuilt here.
+func _rebuild_look(o: Node2D) -> void:
+	if o is SpecterLantern or o is SpecterFire or o is MumRibbon:
+		o.build_replay_look()
+	elif o is EnemyCaveTrollTongue:
+		o.build_soul_look()
+
 ## The hooks the owner's console filled with its own player / stage, pointed at the copy and this console's stage.
 func _wire(r: AttackReplay, o: Node2D, copy: Player) -> void:
 	CharacterSpells.wire_stage(o, r.net.objs.hit)
@@ -135,6 +149,8 @@ func _wire(r: AttackReplay, o: Node2D, copy: Player) -> void:
 		o.owner_gone = Callable(self, "_gone").bind(copy)
 	if "guard_regions" in o:   # RP-4: the beam stops at the guard regions of every player but its owner (the local one included)
 		o.guard_regions = Callable(self, "_guards").bind(r, copy)
+	if o is EnemyYorickSkull:
+		o.hit = r.net.objs.hit   # the walls / floor the skull bounces on (not listed in `stage.bones` here: the owner's slide / dive kick is the owner's console's)
 	if o is BelmontShot:
 		o.host_ref = weakref(self)   # has_host(): a flame / star it makes goes to `add_shot` (dropped), not to the stage as a damage-less copy
 		o.add_shot = Callable(self, "_drop")

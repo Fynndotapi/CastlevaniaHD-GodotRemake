@@ -22,6 +22,12 @@ static func make(at: Vector2, frames: SpriteFrames, mat: Material) -> SpecterFir
 	s.z_index = DrawOrder.FRONT + 1
 	return s
 
+## What a replayed copy of the soul's fire builds (net/replay_shots.gd: the frames and the material do not cross the net).
+func build_replay_look() -> void:
+	sprite_frames = OpdLoader.load_object(SpecterLantern.SOUL_DIR)
+	material = OpdLoader.make_material(SpecterLantern.SOUL_DIR)
+	centered = false
+
 func _ready() -> void:
 	if sprite_frames == null or not sprite_frames.has_animation("a001"):
 		queue_free()

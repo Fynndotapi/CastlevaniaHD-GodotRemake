@@ -63,8 +63,18 @@ static func make_soul(facing: int, type: int, dmg: float, cast_point: Vector2) -
 	r.flags = 0x80000042
 	r.follow_offset = off
 	r.v0 = Vector2(r.v0.normalized().x * (40.0 + 5.0 * type), r.v0.normalized().y * (72.0 + float(type)))
-	r.on_se = func(id: int, p: Vector2) -> void: SePlayer.play(id, p)
+	r.on_se = Callable(r, "play_se")
 	return r
+
+func play_se(id: int, p: Vector2) -> void:
+	SePlayer.play(id, p)
+
+## What a replayed copy rebuilds (net/replay_shots.gd: the material, the sound hook and the nearest filter do not cross the net; the hand texture does).
+func build_replay_look() -> void:
+	mat = OpdLoader.make_material(SOUL_DIR)
+	material = mat
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	on_se = Callable(self, "play_se")
 
 # at = spawn point, aim_mode 0..2 (the mummy's choice), left = facing left, owner_atk = the mummy's ATK, frame = OPD frame dict of 'hand' (png, w, h).
 static func make(at: Vector2, aim_mode: int, p_left: bool, owner_atk: float, p_tex: Texture2D, p_mat: Material) -> MumRibbon:

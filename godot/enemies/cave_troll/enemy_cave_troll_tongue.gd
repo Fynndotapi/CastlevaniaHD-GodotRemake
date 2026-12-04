@@ -34,11 +34,15 @@ static func make_soul(facing: int, dmg: float, cast_point: Vector2, slot_kind: i
 	tg.atk = dmg
 	tg.power = dmg
 	tg.flags = 0x80000082
+	tg.build_soul_look()
+	return tg
+
+## The soul's sprite (frame 0x22 of p_cyupa, flipped with the facing). Also what a replayed copy builds (net/replay_shots.gd: the sprite does not cross the net).
+func build_soul_look() -> void:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(SOUL_SPR + "/object.json"))
 	if data != null:
-		tg.setup(SOUL_SPR, data.frames[0x22], OpdLoader.make_material(SOUL_SPR))
-	tg.spr.flip_v = facing < 0
-	return tg
+		setup(SOUL_SPR, data.frames[0x22], OpdLoader.make_material(SOUL_SPR))
+	spr.flip_v = dir.x < 0.0
 
 func release() -> void:         # the hold cast ended / was cut
 	cancel()
