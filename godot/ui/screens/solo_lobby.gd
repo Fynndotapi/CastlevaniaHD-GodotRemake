@@ -44,7 +44,7 @@ const SEL_DATA := {
 	11: {"f10": 1, "idle": 1, "sel": 0, "voice": "", "bio": -1},
 }
 const SELECT_UI := "res://assets/ui/opd_menu/p_ui_select0"   # anims 0 / 1 = A / B glyph, 4 = frame waku0, 5 / 6 = arrows
-const ARRAB := "res://assets/ui/fonts/arrab.fnt"
+const ARRAB: String = MenuWidgetTable.FONT[1]
 const SE_COLOUR_MOVE := 2    # SE_SYS_CURSOL
 const SE_COLOUR_OK := 8      # SE_SYS_OK2
 # Widget layout = the exe widget tables (MenuWidgetTable, 720p): Select Character 0x82412c48 (`select_character`), Select a Chapter 0x824153b0 (`select_chapter`),
@@ -61,6 +61,12 @@ const CH_MAP_POS := Vector2(842.67, 266.67)
 # LB / RB cells beside the difficulty value, Hard unlocked only (0x82415010, CONFIRMED): top-left 1080p (528, 345) / (992, 345), own size x 2/3
 const LB_RB_CELLS := [[&"menu_lb", Vector2(352, 230)], [&"menu_rb", Vector2(661.33, 230)]]
 const LB_RB_SIZE := Vector2(53.33, 21.33)
+# Right-page chapter title (0x824159e0): garricob, widget 17 scale 1.8 x 2.0, centred at x 1520 x 2/3 (code-placed), bottom 320 x 2/3, +30 x 2/3 with two lines.
+const CH_TITLE_X := 1013.33
+const CH_TITLE_DROP := 20.0
+const CH_TITLE_PX := 26       # garricob cell height (kbf), the native size as mlscv 38 / arrab 32
+const CH_TITLE_STEP := 29.0   # garricob line metric (kbf byte 0x0c); as the line pitch INFERRED
+const GARRICOB := "res://assets/ui/fonts/garricob.fnt"
 const BIO_PITCH := 30.0      # 720p line pitch of the biography (1080p 45 at scale 1.5)
 const POPUP_RECT := Rect2(423.33, 275.33, 744, 276)   # col_card banner (1120 x 416 incl. shadow) at 0.664 = parchment 717 px wide, V's Xenia capture 2026-10-25 (x1.28 from a 1000 px shot)
 # Select Character (V capture 2026-10-25): left page = ui_charaF_L0 (banner "Select Character" + frame), three rows of name / Kills / Play Time,
@@ -86,6 +92,7 @@ var popup_wait := -1.0
 var color_char := 1
 var _msg: MenuPopup = null
 var arrab: Font = null
+var garricob: Font = null
 var rt_test := -1   # tests: 1 = RT held, 0 = not held, -1 = read the pad
 var sel_sprite: AnimatedSprite2D = null   # the chosen colour sprite while its select anim plays
 var waku: AnimatedSprite2D = null
@@ -144,6 +151,8 @@ func _ready() -> void:
 	MenuMusic.select_group(0)   # BGM_002: the same cue as the main menu keeps playing
 	if ResourceLoader.exists(ARRAB):
 		arrab = load(ARRAB)
+	if ResourceLoader.exists(GARRICOB):
+		garricob = load(GARRICOB)
 	if not bool(char_info(SaveData.sel_char).get("playable", false)):
 		SaveData.sel_char = SaveData.SOMA   # a remembered character that is not playable yet falls back to Soma
 	left.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -753,6 +762,23 @@ func _draw_difficulty_cells() -> void:
 	for c in difficulty_cells():   # draw_glyph takes the 48 px cell square (32 px) and centres the wider cell in it
 		ButtonPrompts.draw_glyph(left, c.action, Rect2((c.rect as Rect2).get_center() - Vector2(16, 16), Vector2(32, 32)))
 
+# the title lines as {text, at}: at = centre x, text bottom; the block's bottom line sits on the widget's y
+static func chapter_title_lines(title: String) -> Array:
+	var lines := title.split("\n")
+	var wt := tb(T_CHAPTER)
+	var bottom := wt.pos(17).y + (CH_TITLE_DROP if lines.size() > 1 else 0.0)
+	var step := CH_TITLE_STEP * wt.scale_of(17).y
+	var out := []
+	for k in lines.size():
+		out.append({"text": lines[k], "at": Vector2(CH_TITLE_X, bottom - step * (lines.size() - 1 - k))})
+	return out
+
+func _draw_chapter_title(title: String) -> void:
+	var wt := tb(T_CHAPTER)
+	var f: Font = garricob if garricob else ThemeDB.fallback_font
+	for line in chapter_title_lines(title):
+		MenuList.draw_text(left, f, line.at, line.text, CH_TITLE_PX, INK, wt.scale_of(17), wt.tracking(17), true)
+
 func _draw_left() -> void:
 	cmk_up.enabled = false
 	cmk_down.enabled = false
@@ -789,7 +815,7 @@ func _draw_left() -> void:
 			cmk_down.enabled = list.top + list.visible_rows < list.rows.size()
 			if not list.rows.is_empty():
 				var cur := int(list.current().value)
-				left.draw_multiline_string(f, Vector2(872, 192), LevelRegistry.title_of(cur), HORIZONTAL_ALIGNMENT_CENTER, 270, 28, 2, INK)
+				_draw_chapter_title(LevelRegistry.title_of(cur))
 				var mt := map_texture(cur)
 				map.visible = mt != null
 				if mt != null:

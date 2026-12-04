@@ -43,6 +43,13 @@ func _init() -> void:
 	var cells := lob.difficulty_cells()
 	th.check_eq("LB / RB cells", cells.map(func(k): return k.action), [&"menu_lb", &"menu_rb"])
 	th.check_eq("cell rects", cells.map(func(k): return k.rect), [Rect2(352, 230, 53.33, 21.33), Rect2(661.33, 230, 53.33, 21.33)])
+	# MN-select-chapter-6: right-page title
+	var one := SoloLobby.chapter_title_lines("One")
+	th.check_near("title centre x", one[0].at.x, 1013.33, 0.05)
+	th.check_near("one line: bottom", one[0].at.y, 213.33, 0.05)
+	var two := SoloLobby.chapter_title_lines("One\nTwo")
+	th.check_near("two lines: bottom", two[1].at.y, 233.33, 0.05)
+	th.check_near("two lines: first line one pitch above", two[0].at.y, 233.33 - 38.67, 0.05)
 	# MN-select-chapter-2: formats
 	th.check_eq("unset score = 8 dashes", SoloLobby.format_score(-1), "--------")
 	th.check_eq("score", SoloLobby.format_score(1234), "1234")
