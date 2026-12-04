@@ -79,6 +79,9 @@ const HAND := 15                      # joint holding the head (+0xcc[15])
 const HAND_OFF := Vector2(15.0, 14.0) # 0x821c4528 / 0x821f8aa0: head offset from the hand, x by facing, turned by the hand angle
 const FOOT := 12                      # +0xcc[12]: the stab probe joint
 const FOOT_PROBE := 32.0              # 0x821bf808
+const PLACE_RAY := 256.0             # driver placement ray 0x8224ecc8
+const FLOOR_DX := [0.0, 16.0, -16.0] # post-think 0x82308640: the 3 anchor feet
+const WALL_PROBES := [Vector2(40, 40), Vector2(40, 5), Vector2(40, -30)]   # 0x82243a78 x 3 (relative to the skeleton origin)
 const BLADE_OFF := 56.0               # 0x821037c4: the first ground blade sits 56 px ahead of the stick point (driver 0x82301d60)
 const NOTICE := 200.0                 # 0x821f8c40: |dx|, |dy| of the player from the body
 const BAND := 140.0                   # 0x821d4b54: preferred distance; +- the random band +0xf3d0 = rand(0, 100) for an attack pick
@@ -181,9 +184,8 @@ var stab := false            # +0xf3fc
 var sword := false           # +0xf3fd: sword boxes on
 var stuck_at := Vector2.ZERO # +0xf3f4
 var from_throw := false      # +0xf4be
-var snap := true             # +0xf430: floor snap (post-think 0x82308640)
+var snap := true             # +0xf430: the anchor feet are registered again each Think (post-think 0x82308640)
 var touched := false         # +0xf410
-var blocked := false         # +0x115
 var _se_a := false           # +0xf41c
 var _se_b := false           # +0xf41d
 var jp: JntPlayer
@@ -225,6 +227,9 @@ var _ring_t := 0.0           # 0.5 s ring period
 var _neck_fx: FxBurst = null # neck flame emitter (+0xf530 handle), follows pts4 record 8 and turns with joint 1 (0x82309b20)
 var _ring_fx: Array = []     # ring emitters (+0xf534.., 20 slots), follow the head and turn by RING_TURN (0x82309b20)
 static var _flame_mat: ShaderMaterial = null
+
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-6d: exe_pt 0, the position is the anchor ground contact; the probes are offset from it each Think
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
@@ -309,7 +314,11 @@ func _pdraw(p: Dictionary, at: Vector2, rot: float, flip: bool, alpha: float) ->
 
 # ---- states -----------------------------------------------------------------------------------------------------------------------
 func _init_state() -> void:
-	_snap_floor()
+	if hit != null:
+		position = BodyProbe.exe_place(hit, spawn_pos, PLACE_RAY)   # driver 0x8224ecc8; no floor within the ray: unchanged, the base gravity drops it
+	snap = true
+	exe_terrain.gravity_on = true
+	exe_terrain.clear()
 	jp.play(A_LOAD, true)
 	state = S_LOAD
 	hstate = H_LOAD
@@ -352,7 +361,6 @@ func _think(dt: float) -> void:
 	if state == S_GONE:
 		return
 	_watch_anim()
-	blocked = false
 	_touch_test()
 	if target != null:   # every 0.3 s: the player above the Dullahan now and at the last sample -> +0xf3e8 (picks the short lunge)
 		_above_t += dt
@@ -387,23 +395,40 @@ func _think(dt: float) -> void:
 		_head(dt)
 	_flame_follow(dt)
 	_root_move()
-	_post_think()
+	_register_probes()
 	_draw_parts()
 
-# Root motion of the planted foot (jnt +0x3c copied to the object while the anim is unchanged); walls stop it (post-think wall probes).
+# Root motion of the planted foot (jnt +0x3c copied to the object while the anim is unchanged); the base collision pushes it out of walls.
 func _root_move() -> void:
 	var rm := jp.take_root_dx()
-	if not jp.ground_anchor or rm == 0.0:
-		return
-	if _solid(position + Vector2(signf(rm) * 12.0, -30.0)):
-		blocked = true
-		return
-	position.x += rm
+	if jp.ground_anchor:
+		position.x += rm
 
-# 0x82308640: floor snap while +0xf430 (3 probes 0x82243ac0; Godot: 16 px down, 8 up); the wall flag +0x115 for the jump.
-func _post_think() -> void:
-	if snap and is_solid.is_valid():
-		position.y = BodyProbe.drop_to_floor(is_solid, position, 16, 8)
+# Post-think 0x82308640 (end of Think): while +0xf430 and the pose has an anchor the counts are cleared and 3 feet registered at the anchor foot x
+# (int joint x) + {0, 16, -16}, one px above the anchor contact (relative to the position = the contact); else the last feet stay. Then 3 walls
+# while moving and not turning (raw x; the base step mirrors them (x + 1) * s). The base step answers: landing, slope, push-out, gravity.
+func _register_probes() -> void:
+	if state == S_LOAD or state == S_GONE:   # gate +0xf3a9
+		return
+	if snap:
+		_register_feet()
+	if state != S_TURN and absf(vel.x) > 1e-5:
+		for p in WALL_PROBES:
+			exe_terrain.add_wall(Vector2(p.x, p.y + jp.anchor_off.y))
+
+func _register_feet() -> void:
+	if jp.wx.is_empty():
+		return
+	var pose: Dictionary = jp.sk.poses[jp.from_pose]
+	var a := int(pose.anchor)
+	if a < 0:
+		return
+	exe_terrain.clear()
+	var jpos := jp.joint_pos(a)
+	var ax := float(int(position.x + jpos.x) - int(position.x))
+	var ay := float(int(position.y + jpos.y + float(pose.anchorY) * jp.body_scale) - 1 - int(position.y))
+	for dx in FLOOR_DX:
+		exe_terrain.add_foot(Vector2(ax + dx, ay))
 
 # ---- decide 0x82302b70 -------------------------------------------------------------------------------------------------------------
 func _notice() -> bool:   # 0x823087d8
@@ -640,7 +665,6 @@ func _reset() -> void:
 	_ring_base = 0.0
 	_ring_t = 0.0
 	position = spawn_pos
-	_snap_floor()
 	_init_state()
 
 # EnemyAimPoint (AIM-2, aux 0x82301d60): the head point (+0xf45c / +0xf460) while the skeleton exists; before it is loaded the position.

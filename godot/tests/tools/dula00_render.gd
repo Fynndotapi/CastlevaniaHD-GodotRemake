@@ -8,15 +8,28 @@ var ms: Array = []
 var ps: Array = []
 var stage := Node2D.new()
 var pre := "user://dula00"
-const FLOOR := 330.0
+const FLOOR := 336.0   # a row boundary: the base terrain (BT-6d) lands on this StageHit floor
 const XS := [300.0, 820.0]
 var _t_gone := -1
+
+func _world() -> StageHit:
+	var h := StageHit.new()
+	h.w = 200
+	h.h = (int(FLOOR) >> 4) + 8
+	h.data.resize(h.w * h.h * 2)
+	for tx in h.w:
+		for ty in range(int(FLOOR) >> 4, h.h):
+			h.data[(ty * h.w + tx) * 2 + 1] = 3
+	for ty in int(FLOOR) >> 4:   # a wall at x 1504: the blade run ends there (the old render's x >= 1500)
+		h.data[(ty * h.w + 94) * 2 + 1] = 3
+	return h
 
 func _make(pos: Vector2, facing: int, target: Node2D) -> EnemyDullahan:
 	var e := EnemyDullahan.new()
 	e.position = pos
 	e.facing = facing
-	e.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR or q.x <= -400.0 or q.x >= 1500.0
+	e.hit = _world()
+	e.is_solid = e.hit.point
 	e.on_se = func(_id: int, _p: Vector2) -> void: pass
 	e.spawn_shot = func(s: Node) -> void: stage.add_child(s)
 	stage.add_child(e)
@@ -49,7 +62,7 @@ func _init() -> void:
 		t.position = Vector2(XS[i] + (200 if i == 0 else -200), FLOOR)
 		stage.add_child(t)
 		ps.append(t)
-		ms.append(_make(Vector2(XS[i], FLOOR - 30.0), 1 if i == 0 else -1, t))
+		ms.append(_make(Vector2(XS[i], FLOOR), 1 if i == 0 else -1, t))
 	print("out: ", ProjectSettings.globalize_path(pre))
 
 func _snap(n: String) -> void:
@@ -59,13 +72,13 @@ func _hold(anim: int, step: int) -> void:   # both copies: a still pose of the a
 	for i in 2:
 		var m: EnemyDullahan = ms[i]
 		m.state = EnemyDullahan.S_GONE
-		m.position = Vector2(XS[i], FLOOR - 30.0)
+		m.position = Vector2(XS[i], FLOOR)
 		m.jp.play(anim, false, step)
 
 func _live() -> void:   # back to the real state machine, awake, the player ahead
 	for i in 2:
 		var m: EnemyDullahan = ms[i]
-		m.position = Vector2(XS[i], FLOOR - 30.0)
+		m.position = Vector2(XS[i], FLOOR)
 		m._init_state()
 		m.awake = true
 

@@ -35,7 +35,6 @@ func _death(dt: float) -> void:   # 0x82305060
 				own.removed = true
 
 func _break_up() -> void:   # 20 pieces (0x82309ca8), one per joint with its own OPD frame and delay
-	own.snap = false
 	for e in own.PIECES:
 		var j: int = e[0]
 		var s: Sprite2D = own.jp.sprites[j]

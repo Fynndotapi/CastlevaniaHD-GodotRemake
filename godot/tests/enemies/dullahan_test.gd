@@ -2,13 +2,24 @@
 extends SceneTree
 var th := TestHarness.new(self)
 var shots: Array = []
-const FLOOR := 300.0
+const FLOOR := 304.0   # a row boundary: the base collision lands on the StageHit floor (BT-6d)
+
+func _world() -> StageHit:
+	var h := StageHit.new()
+	h.w = 200
+	h.h = (int(FLOOR) >> 4) + 8
+	h.data.resize(h.w * h.h * 2)
+	for tx in h.w:
+		for ty in range(int(FLOOR) >> 4, h.h):
+			h.data[(ty * h.w + tx) * 2 + 1] = 3
+	return h
 
 func _make(target: Node2D, at: Vector2) -> EnemyDullahan:
 	var m := EnemyDullahan.new()
 	m.position = at
 	m.facing = -1
-	m.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
+	m.hit = _world()
+	m.is_solid = m.hit.point
 	m.on_se = func(_id: int, _p: Vector2) -> void: pass
 	m.spawn_shot = func(s) -> void:
 		root.add_child(s)

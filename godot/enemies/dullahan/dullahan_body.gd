@@ -82,6 +82,7 @@ func _wait(dt: float) -> void:   # 0x82305580
 		own._play(own.A_IDLE_B if own.jp.anim == own.A_PRE_TURN_B else own.A_IDLE, true)
 		own.t = 0.0
 		own.snap = true
+		own.exe_terrain.gravity_on = true
 		own.vel = Vector2.ZERO
 		own.sub = 1
 	if own.dying:
@@ -103,6 +104,7 @@ func _next(dt: float) -> void:   # 0x82305700 (solo path; the net path waits for
 		own.turn_spr.spr.visible = false
 		own.t = 0.0
 		own.snap = true
+		own.exe_terrain.gravity_on = true
 		own.sub = 1
 	own.t = minf(own.t, own.NEXT_T) + dt
 	if own.t > own.NEXT_T:
@@ -207,8 +209,7 @@ func _lunge(dt: float) -> void:   # 0x82303ba0 / 0x82304028
 		2:
 			own.dash = maxf(own.dash - (own.LUNGE_UP_DECEL if up else own.LUNGE_DECEL) * dt, 0.0)
 			var dx := float(own.facing) * own.dash * dt
-			if dx != 0.0 and not own._solid(own.position + Vector2(signf(dx) * 12.0, -30.0)):
-				own.position.x += dx
+			own.position.x += dx
 			if own._at_step(12):
 				own.sword = false
 			if own.jp.finished:
@@ -228,6 +229,7 @@ func _jump(dt: float) -> void:   # 0x823044b0
 		1:
 			if own._at_step(3):   # off the ground: no floor snap, no anchor (+0x50 = 4)
 				own.snap = false
+				own.exe_terrain.gravity_on = false
 				own.jp.ground_anchor = false
 				own._se(own.SE_JUMP)
 				own.stab = false
@@ -237,15 +239,10 @@ func _jump(dt: float) -> void:   # 0x823044b0
 				own.stab = true
 				own.sword = true
 				own._se(own.SE_STAB)
-			if own.blocked:
+			if own.exe_terrain.wall_hit:   # +0x115 of the last base resolve
 				own.jump_v.x = 0.0
 			own.jump_v.y -= own.JUMP_G * dt
-			var nx := own.position.x + float(own.facing) * own.jump_v.x * dt
-			if own._solid(Vector2(nx + float(own.facing) * 12.0, own.position.y - 30.0)):
-				own.blocked = true
-				own.jump_v.x = 0.0
-				nx = own.position.x
-			own.position = Vector2(nx, own.position.y - own.jump_v.y * dt)
+			own.position = Vector2(own.position.x + float(own.facing) * own.jump_v.x * dt, own.position.y - own.jump_v.y * dt)
 			if own.stab:
 				var tip := own.foot_tip()
 				if own._solid(tip):   # 0x823c31d8 & 3 (one-way 0x20 excluded: StageHit.point already leaves one-way plates out)
@@ -254,12 +251,13 @@ func _jump(dt: float) -> void:   # 0x823044b0
 					own.stuck_at = Vector2(own.position.x, own.position.y + (fy - tip.y))
 					own.position = own.stuck_at
 					own._make_blade(Vector2(tip.x + float(own.facing) * own.BLADE_OFF, fy))
+					own.snap = true   # the stick: floor feet registered again and the gravity flag on (+0x11d)
+					own.exe_terrain.gravity_on = true
 					own.sub = 3
 		3:   # held at the stick point (+0xf3f4) until anim 4 ends; then +0x50 = 0x60 (anchor back on) and the floor snap
 			own.position = own.stuck_at
 			if own.jp.finished:
 				own.jp.ground_anchor = true
-				own.snap = true
 				own._play(own.A_STUCK, true)
 				own.t = 0.0
 				own.sub = 4
@@ -272,5 +270,4 @@ func _jump(dt: float) -> void:   # 0x823044b0
 			if own.jp.finished:
 				own.sub = 6
 		_:
-			own.blocked = false
 			own._go(own.S_WAIT)
