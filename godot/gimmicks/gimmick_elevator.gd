@@ -4,7 +4,7 @@
 # Car floor (x-40, y, 80 x 32) + roof (x-40, y-128, 80 x 32): two solid kind-3 boxes (colliders 0x823b1918; the exe registers them in
 # room 0, Godot movers are global). Doors + state timeline below (CONFIRMED, 0x823b1918 / 0x823b2098). Sounds 0x1a0 / 0xee / 0x109 / 0x175 / 0x174,
 # ornament offset +0x100, lever lock 0x20b / 0x20c (signals started / finished), rail sparks (0x823b30c0), rope scroll, controller rumble.
-# The ornament anim id of states 2 / 3 is anim 1 "ele end" (CONFIRMED 2026-11-16)..
+# The ornament anim id of states 2 / 3 is anim 1 "ele end" (CONFIRMED 2026-11-16).
 class_name GimmickElevator extends StageMover
 const ROWS := [[false, 2616, 224, 1744, 480.0, true], [true, 3256, 1200, 1728, 480.0, false]]   # [start flag, x, top, bottom, speed, arm byte +0x14] (table 0x821d51b8)
 # Rail spark segment lists (rows +0x1c / +0x20): [y0, y1) pairs per type, side 0 = left rail, 1 = right (0x823b30c0)
