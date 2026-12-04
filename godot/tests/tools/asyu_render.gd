@@ -36,20 +36,29 @@ func _init() -> void:
 	var fl := ColorRect.new()
 	fl.color = Color(0.15, 0.12, 0.1)
 	fl.size = Vector2(1000, 60)
-	fl.position = Vector2(0, 300)
+	fl.position = Vector2(0, 304)
 	fl.z_index = -10
 	stage.add_child(fl)
 	var gs := GDScript.new()
 	gs.source_code = STUB
 	gs.reload()
 	pl = gs.new()
-	pl.position = Vector2(150, 300)
+	pl.position = Vector2(150, 304)
 	stage.add_child(pl)
 	m = EnemyAsyu.new()
-	m.position = Vector2(300, 299)
+	m.position = Vector2(300, 303)
 	m.facing = 1
 	stage.add_child(m)
-	m.is_solid = func(p: Vector2) -> bool: return p.y >= 300.0
+	m.hit = TestHarness.flat_floor(304, 100)   # BT-6a: the base terrain; one wall column (x 160..175) shortens the first leap's back line
+	for ty in range(10, 19):
+		m.hit.data[(ty * m.hit.w + 10) * 2 + 1] = 3
+	var wl := ColorRect.new()
+	wl.color = Color(0.3, 0.25, 0.2)
+	wl.position = Vector2(160, 160)
+	wl.size = Vector2(16, 144)
+	wl.z_index = -10
+	stage.add_child(wl)
+	m.is_solid = m.hit.point
 	m.players = [pl]
 	m.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), pl)
 
@@ -57,7 +66,7 @@ func _snap(n: String) -> void:
 	root.get_texture().get_image().save_png("%s_%s.png" % [pre, n])
 
 func _force(s: int) -> void:
-	m.position = Vector2(300, 300)
+	m.position = Vector2(300, 304)
 	m.vel = Vector2.ZERO
 	m._go(s)
 
@@ -90,8 +99,12 @@ func _physics_process(_d: float) -> bool:
 			m.facing = -1
 			_force(EnemyAsyu.S_CH1)
 		1990, 2030: _snap("left_charm%d" % f)
-		2200: m.facing = 1; m.kill()
-		2250, 2300, 2373, 2433, 2493, 2580, 2620, 2700, 2760, 2850, 2940, 3000: _snap("death%d" % f)   # D2 from 2283: wipe 1.5 / 2.5 s, reveal, strips; break 2613; cells 2673..
-		3300, 3500: _snap("after")
-		3560: quit(0)
+		2060:
+			m.facing = -1
+			_force(EnemyAsyu.S_LEAP1)   # facing left: the back line runs right (no wall)
+		2110, 2150, 2185, 2215, 2245: _snap("left_leap%d" % f)
+		2300: m.facing = 1; m.kill()
+		2350, 2400, 2473, 2533, 2593, 2680, 2720, 2800, 2860, 2950, 3040, 3100: _snap("death%d" % (f - 100))   # D2 from 2383: wipe 1.5 / 2.5 s, reveal, strips; break 2713; cells 2773..
+		3400, 3600: _snap("after")
+		3660: quit(0)
 	return false

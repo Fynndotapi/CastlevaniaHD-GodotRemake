@@ -14,7 +14,6 @@ func _s_charm(dt: float) -> void:
 				own.pair(18, true)
 				own._se("VX_ASH_WAZA_D")
 				own.vel.x = 0.0
-				own.can_hit = true
 				own.ent = false
 				own.wave = {"pos": own.position + Vector2(float(own.facing) * 2.0, -45.0), "side": own.facing, "at": own.position}
 				_wave_start()

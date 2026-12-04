@@ -13,7 +13,6 @@ func _s_leap(dt: float) -> void:
 			if own.ent:
 				own.pair(24, false)
 				own._se("SE_BS_ASH_AIR_AGE")
-				own.can_hit = true
 				own.ent = false
 			if own._wt(dt, 0.62):
 				own._go(own.S_LEAP2)
@@ -65,27 +64,23 @@ func _s_leap(dt: float) -> void:
 			if own._wt(dt, 0.37):
 				own._go(own.S_HUB)
 
-func _grounded() -> bool:   # 0x82240348(this, 5, 0) false = landed: solid just below the feet while falling
-	return own.is_solid.is_valid() and own.vel.y > 0.0 and own.is_solid.call(own.position + Vector2(0, 1))
+func _grounded() -> bool:   # 0x82240348(this, 5, 0) false = landed: while +0x125 is set the base collision's in-air byte +0x126 (the last resolve, one frame late)
+	return not own.exe_terrain.in_air
 
-func _land() -> void:
-	own.vel = Vector2.ZERO
-	own.can_hit = true
-	if own.is_solid.is_valid():
-		own.position.y = BodyProbe.drop_to_floor(own.is_solid, own.position - Vector2(0, 4), 16)
+func _land() -> void:   # the base collision already zeroed vy and snapped the feet; S_LAND entry clears vx
 	own._go(own.S_LAND)
 
 func _leap_start() -> void:   # 0x82263fd0 at 0.37 s
 	own.pair(28, true)
 	own._se("VX_ASH_ATK1" if (own.rng.randi() & 8) == 0 else "VX_ASH_ATK2")
 	own._se("SE_BS_ASH_JUMP")
-	own.can_hit = false
+	own.exe_terrain.gravity_on = false   # +0x11d = 0 (0x822640bc) until the landing
 	var d := own.LEAP_D
-	if own.is_solid.is_valid():   # ray from (x, y - 5) backwards (-facing) over 150 px: a wall closer than that shortens the jump to hit - 16
-		for i in range(1, int(own.LEAP_D) + 1):
-			if own.is_solid.call(Vector2(own.position.x - float(own.facing) * i, own.position.y - 5.0)):
-				d = float(i) - 16.0
-				break
+	if own.hit != null:   # line probe 0x823c37d0 mode 3 from (int x, int y - 5) back (-facing) over 150 px (axis walk, 16 px steps): a hit closer than that shortens the jump to distance - 16
+		var a := Vector2(int(own.position.x), int(own.position.y - 5.0))
+		var h := own.hit.ray_cast(a, a - Vector2(float(own.facing) * own.LEAP_D, 0.0), 3)
+		if h != Vector2.INF and a.distance_to(h) < own.LEAP_D:
+			d = a.distance_to(h) - 16.0
 	var vx0: float = d * -float(own.facing) * 0.7 * 2.2727272
 	own.vel = Vector2(vx0, own.LEAP_VY)
 	own._decel = vx0 * -1.125
@@ -104,7 +99,6 @@ func _s_swing_a(dt: float) -> void:
 		own.S_SWA1:
 			if own.ent:
 				own.pair(40, false)
-				own.can_hit = true
 				own.ent = false
 			if own._wt(dt, 0.67):
 				own._go(own.S_SWA2)
@@ -140,7 +134,6 @@ func _s_swing_b(dt: float) -> void:
 			if own.ent:
 				own.pair(46, false)
 				own._se("SE_BS_ASH_AIR_AGE")
-				own.can_hit = true
 				own.ent = false
 			if own._wt(dt, 0.43):
 				own._go(own.S_SWB2)

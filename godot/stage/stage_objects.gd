@@ -733,12 +733,13 @@ func _add_zone(z: Dictionary) -> void:
 # succ: body box bottom + 3 (Init 0x82355b48) is already inside origin_shift (feet = body box bottom, INFERRED), so 0 here, else he hangs 3 px up; sakyu: rect 9 with y1 forced to 0 (Init 0x82347758) -> the origin.
 # sf_une: Init 0x82354b68 = bud box (frame 0, canvas y 60..66, pivot 63) with y0 / y1 -1 -> y1 = 2 -> 0x82243b90 (probe = y1 - 1), no +0x11d write; origin_shift (-63, -63) = the frame pivot on the position, position.y = surface - 2 (the bud bottom row on the floor row).
 # eye: Init 0x822cc198 calls 0x82243b90 with the rect (-7, -7, 7, 7) only when the set.dat param != 2 (param 2 = wandering eye: no probes, no drop); no +0x11d write -> probe = box bottom 7 (the origin is the body box centre).
+# asyu: Init 0x8225ff18 registers frame 0x2b box 0 with the bottom - 1: rect (-6, -56, 6, -1) -> box bottom -1 (probe y -2); the wall objects keep their own 5 px floor search (EnemyAsyu._home).
 # frank: Init 0x82314f70 registers the frame-0 box rect (-12, -88, 12, 0) (+0x11d stays 1): feet probe y -1 = the Godot position - 1 -> 0; the set.dat point is the feet (exe point = Godot position).
 # minoHD: Init 0x82336fb8 = body box 0 (pivot (64, 88): y -29..37) moved 3 px down -> probe y 39 = 1 px above Godot's feet (canvas 128) -> 0.
 # ya_skl: Load sets +0x11d, Init 0x8236ce48 -> 0x82243b08(this, 0) = probe at body box 0 bottom - 1 = 1 px above the feet -> 0; the ray starts at the exe point (the pivot, 19 px above the feet), EXE_RAY_DY.
 # axe_am: Init 0x822f28d8 adds floor probes (0, 24) (-8, 24) (10, 24) with 0x82243ac0 (no +0x11d write): probe 24 below part 0 = 1 px above Godot's
 # feet (part 0 + 25) -> 0, like minoHD; the ray starts at the exe point (part 0), EXE_RAY_DY.
-const EXE_DROP := {"YA_SK7": 0.0, "mimi00": 0.0, "syoku": 0.0, "succ": 0.0, "sakyu": 0.0, "sf_une": 2.0, "eye": 7.0, "minoHD": 0.0, "axe_am": 0.0, "ya_skl": 0.0, "matan0": 0.0, "grasha": 0.0, "cyupa": 0.0, "snip0": 0.0, "fu_sg": 0.0, "halfh": 37.0, "buer": 22.0, "disk00": 0.0, "mum": 0.0, "evil": 39.0, "pros": 0.0, "frank": 0.0}
+const EXE_DROP := {"YA_SK7": 0.0, "mimi00": 0.0, "syoku": 0.0, "succ": 0.0, "sakyu": 0.0, "sf_une": 2.0, "eye": 7.0, "minoHD": 0.0, "axe_am": 0.0, "ya_skl": 0.0, "matan0": 0.0, "grasha": 0.0, "cyupa": 0.0, "snip0": 0.0, "fu_sg": 0.0, "halfh": 37.0, "buer": 22.0, "disk00": 0.0, "mum": 0.0, "evil": 39.0, "pros": 0.0, "frank": 0.0, "asyu": -1.0}
 # Classes whose exe point sits above the Godot position: the 100 px ray starts there (Godot y + value).
 const EXE_RAY_DY := {"axe_am": -25.0, "ya_skl": -19.0, "cyupa": -25.0, "fu_sg": -16.0}
 

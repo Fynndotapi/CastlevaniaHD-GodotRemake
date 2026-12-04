@@ -191,10 +191,10 @@ func _break_wall() -> void:
 	own.spr2.visible = false
 	own.wall0.visible = false
 	own.wall1.visible = false
+	own.exe_terrain.clear()   # 0x822659a4: +0x125 = 0 and the probe counts 0 (no more base collision)
 	own._wall_pt = own._home + Vector2(0.0, 2.0)
 	own.position = own._wall_pt
 	own._hold_walls()
-	own.can_hit = false
 	var fr = own.sf.get_meta("frames")[own.BREAK_FRAME]
 	var parts: Array = fr.get("parts", [])
 	for i in parts.size():

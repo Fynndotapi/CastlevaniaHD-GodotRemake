@@ -39,10 +39,11 @@ func _stub(pos: Vector2, female := false) -> Node2D:
 
 func _make(target: Node2D, hard := false) -> EnemyAsyu:
 	var m := EnemyAsyu.new()
-	m.position = Vector2(500, 299)
+	m.position = Vector2(500, 303)
 	m.facing = 1
 	root.add_child(m)
-	m.is_solid = func(p: Vector2) -> bool: return p.y >= 300.0
+	m.hit = TestHarness.flat_floor(304, 400)
+	m.is_solid = m.hit.point
 	m.players = [target]
 	m.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target, hard)
 	m._ensure_init()
@@ -62,7 +63,7 @@ func _kids(cls) -> Array:
 
 func _init() -> void:
 	SePlayer.enabled = false
-	var p := _stub(Vector2(900, 300))
+	var p := _stub(Vector2(900, 304))
 	var m := _make(p)
 	await _frames(2)
 	for cue in ["SE_BS_ASH_AIR_AGE", "SE_BS_ASH_JUMP", "SE_BS_ASH_CHAKUTI", "SE_BS_ASH_SODE_FURI", "SE_BS_ASH_AIR_FURI", "SE_BS_ASH_OUT", "SE_GM_KABE_KOWARERU"]:
@@ -71,16 +72,16 @@ func _init() -> void:
 		th.check("cue %s has a sound" % cue, SePlayer.stream(cue) != null)
 	th.check("hp 3000 / atk 70 / def 20 (boss, solo)", m.max_hp >= 3000.0 and absf(m.atk - 70.0) < 1.0 and absf(m.def - 20.0) < 1.0, str(m.max_hp, " ", m.atk, " ", m.def))
 	th.check("waits until a player is near", m.state == EnemyAsyu.S_WAIT)
-	th.check("floor drop kept the feet on the floor (y 299 -> 300)", is_equal_approx(m.position.y, 300.0), str(m.position))
+	th.check("base terrain keeps her on the floor row (probes registered, within 2 px of 304)", m.exe_terrain.registered and absf(m.position.y - 304.0) < 2.0, str(m.position))
 	# vt+0x30 0x82261958: a hit counts only from a player in her room (room at her (x, y - 16)); rooms here: x < 700 = 1, else 2
 	m.room_at = func(q: Vector2) -> int: return 1 if q.x < 700.0 else 2
 	th.check("hit filter: a player in another room cannot hit her", not m.hittable_by(p))
-	p.position = Vector2(650, 300)
+	p.position = Vector2(650, 304)
 	th.check("hit filter: a player in her room can", m.hittable_by(p))
 	m.room_at = Callable()
-	p.position = Vector2(900, 300)
+	p.position = Vector2(900, 304)
 	# wait -> idle -> delay 1 s -> intro 1.05 s -> hub
-	p.position = Vector2(600, 300)
+	p.position = Vector2(600, 304)
 	th.check("idle once a player is near", await _until(func(): return m.state == EnemyAsyu.S_IDLE0, 10))
 	th.check("intro follows a 1 s delay", await _until(func(): return m.state == EnemyAsyu.S_INTRO, 100))
 	th.check("hub after 1.05 s of intro", await _until(func(): return m.state == EnemyAsyu.S_HUB or m.state == EnemyAsyu.S_DELAY, 90))
@@ -171,7 +172,7 @@ func _init() -> void:
 		m.next_state = -1; m.after_walk = -1; m.after_turn = -1
 	th.check("never charm after charm", not any6)
 	m.state = EnemyAsyu.S_HUB
-	p.position = Vector2(1200, 300)
+	p.position = Vector2(1200, 304)
 	m.tgt = p
 	m.facing = 1
 	m.last_move = 6
@@ -179,17 +180,17 @@ func _init() -> void:
 	m._pick()
 	th.check("far target queues walk before the attack", m.next_state == EnemyAsyu.S_WALK and m.after_walk >= 0, str(m.next_state, " ", m.after_walk))
 	m.after_walk = -1; m.after_turn = -1; m.next_state = -1
-	p.position = Vector2(100, 300)
+	p.position = Vector2(100, 304)
 	m.last_move = 6
 	m._pick()
 	th.check("target behind queues the turn first", m.next_state == EnemyAsyu.S_TURN, str(m.next_state))
 	# leap: 150 px back, apex 96 px, triangle bolts
 	m.after_walk = -1; m.after_turn = -1; m.next_state = -1
-	m.position = Vector2(500, 300)
+	m.position = Vector2(500, 304)
 	m.facing = 1
 	m.vel = Vector2.ZERO
 	m._go(EnemyAsyu.S_LEAP1)
-	var top := 300.0
+	var top := 304.0
 	var landed := false
 	for i in 400:
 		await physics_frame
@@ -200,13 +201,13 @@ func _init() -> void:
 	var tri: int = m.tri_count
 	th.check("leap lands", landed)
 	th.check("leap goes backwards, lands about 105..120 px away (vx0 x 0.44 + the reversed tail)", m.position.x < 500.0 and absf(m.position.x - 500.0) > 80.0 and absf(m.position.x - 500.0) < 140.0, str(m.position.x))
-	th.check("leap apex about 96 px", absf((300.0 - top) - 96.0) < 12.0, str(300.0 - top))
+	th.check("leap apex about 96 px", absf((304.0 - top) - 96.0) < 12.0, str(304.0 - top))
 	th.check("triangle bolts fired during the leap", tri >= 6, str(tri))
 	th.check("triangle power = her ATK, flags 0x40000002", tri > 0 and absf(_kids(AsyuTriangle)[0].atk - m.atk) < 0.01 and _kids(AsyuTriangle)[0].flags == 0x40000002)
 	for c in _kids(AsyuTriangle): c.queue_free()
 	# swing B: sweep box, 5 whirl pieces released 0.1 s apart
 	await _until(func(): return m.state == EnemyAsyu.S_HUB, 120)
-	m.position = Vector2(500, 300)
+	m.position = Vector2(500, 304)
 	m.facing = 1
 	m._go(EnemyAsyu.S_SWB1)
 	th.check("swing B reaches the swing", await _until(func(): return m.state == EnemyAsyu.S_SWB3, 120))
@@ -225,9 +226,9 @@ func _init() -> void:
 	th.check("sweep box off after the swing", m.contact_flags() == 0x40000009)
 	for c in _kids(AsyuWhirl): c.queue_free()
 	# charm: 7 + 3 hearts, caught male (input replaced), hold 15 + 5.96 s, immune female
-	m.position = Vector2(500, 300)
+	m.position = Vector2(500, 304)
 	m.facing = 1
-	p.position = Vector2(535, 300)
+	p.position = Vector2(535, 304)
 	m._go(EnemyAsyu.S_CH1)
 	th.check("charm kiss", await _until(func(): return m.state == EnemyAsyu.S_CH2, 150))
 	await _frames(3)
@@ -241,13 +242,13 @@ func _init() -> void:
 	m.held[0].timer = 0.01
 	await _frames(3)
 	th.check("released when the timer runs out", p.possessed_by == null and m.held.is_empty())
-	var f := _stub(Vector2(560, 300), true)
+	var f := _stub(Vector2(560, 304), true)
 	th.check("a Charlotte-type player cannot be caught", not m.catchable(f))
 	for c in _kids(AsyuHeart): c.queue_free()
 	f.queue_free()
 	# Hard: 13 + 7
 	var hm := _make(p, true)
-	hm.position = Vector2(2000, 300)
+	hm.position = Vector2(2000, 304)
 	hm.facing = 1
 	hm.wave = {"pos": hm.position, "side": 1, "at": hm.position}
 	hm._wave_start()
@@ -258,7 +259,7 @@ func _init() -> void:
 	th.check("hearts free themselves when the owner is removed", _kids(AsyuHeart).filter(func(c): return c.owner_boss == hm and not c.dead).is_empty())
 	hm.queue_free()
 	# death chain
-	m.position = Vector2(500, 300)
+	m.position = Vector2(500, 304)
 	m.kill()
 	th.check("death starts (state D0)", m.state == EnemyAsyu.S_D0)
 	var frames := 0

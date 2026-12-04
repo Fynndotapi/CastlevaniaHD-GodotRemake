@@ -63,7 +63,6 @@ var walk_time := 0.0              # +0xf460
 var walk_t := 0.0                 # +0xf45c
 var directed := false             # +0xf490
 var last_move := 0                # +0xf430
-var can_hit := true               # +0x11d
 var caught := false               # +0xf475
 var held: Array = []              # [{p, timer}]
 var hold_s := 15.0                # +0xf48c
@@ -105,7 +104,8 @@ var _marks: Dictionary = {}       # held player -> charm effect (AsyuCharm, 0x82
 func _init() -> void:
 	art_dir = -1
 	boss = true
-	wall_stop = true
+	exe_terrain = EnemyTerrain.new()   # BT-6a: Init probes (register_frame_box in _init_state), base collision after Think; the mover 0x82316cc8 is uncapped (BT-0)
+	exe_terrain.uncapped = true
 
 func _se(cue: String) -> void:
 	SePlayer.play_cue(cue, position)
@@ -219,9 +219,7 @@ func _go(s: int) -> void:
 	state = s
 	t = 0.0
 	ent = true
-
-func hittable() -> bool:
-	return can_hit
+	exe_terrain.gravity_on = s != S_AIR and s != S_FALL   # +0x11d: 0 only from the leap launch (0x822640bc) to the landing; every other state entry writes 1
 
 func _same_area(p: Vector2) -> bool:   # 0x823c3150 room byte equal; her room = 0x822667b0 = the room at (x, y - 16); without a stage map every point is the same room
 	if not room_at.is_valid():
@@ -312,11 +310,12 @@ func _held_update(dt: float) -> void:   # 0x82263140: timer, the hold ends when 
 			held.remove_at(i)
 		i -= 1
 
-func _init_state() -> void:   # Init 0x8225ff18: floor drop with frame 43's box, idle anim 6, the wall objects on the floor under her
-	if is_solid.is_valid():
-		position.y = BodyProbe.drop_to_floor(is_solid, position)
+func _init_state() -> void:   # Init 0x8225ff18: frame 0x2b box 0 (bottom - 1) -> 0x82243b90, idle anim 6, the wall objects on their own floor search; the body drop is the base first-frame drop (EXE_DROP)
+	register_frame_box(0x2b, 0, -1)
 	var f0 = sf.get_meta("frames")[0]
-	_home = position
+	_home = position   # the wall objects stand on their own floor search (5 px) from the set.dat point; the body keeps the base drop
+	if is_solid.is_valid():
+		_home.y = BodyProbe.drop_to_floor(is_solid, position, 5, 5)
 	_w0 = Vector2(float(f0.ox), float(f0.oy) + 2.0)
 	var f1 = sf.get_meta("frames")[1]
 	_w1 = Vector2(float(f1.ox) + 6.0 * facing, float(f1.oy) - 20.0)
@@ -396,7 +395,6 @@ func _s_delay(dt: float) -> void:   # 0x82262798
 	if ent:
 		if prev_state != S_IDLE0:
 			pair(10, true)
-		can_hit = true
 		vel.x = 0.0
 		ent = false
 	if _wt(dt, 1.0):
@@ -497,7 +495,6 @@ func _blocked_ahead() -> bool:   # 0x822664a0: a 16 px ray ahead at y - 10 hits,
 func _s_walk(dt: float) -> void:   # 0x82262878
 	if ent:
 		pair(12, true)
-		can_hit = true
 		vel.x = float(facing) * WALK
 		if not directed:
 			walk_time = rng.randf_range(0.5, 1.5)
@@ -519,7 +516,6 @@ func _s_walk(dt: float) -> void:   # 0x82262878
 func _s_turn(dt: float) -> void:   # 0x82262a30
 	if ent:
 		pair(14, false)
-		can_hit = true
 		vel.x = 0.0
 		ent = false
 	if t >= 0.56:
@@ -573,7 +569,7 @@ func _reset() -> void:
 	release_all()
 	state = S_WAIT
 	ent = true
-	can_hit = true
+	exe_terrain.gravity_on = true
 	_sweep = false
 	spr.visible = true
 	spr2.visible = true
