@@ -1,6 +1,6 @@
 # Tool: godot --headless --fixed-fps 60 --path godot --script res://tests/tools/frame_cost.gd [-- 00_00 00_01 ...]
 # Use --fixed-fps 60 and read "wall per frame" (repeatable within ~0.1 ms); the physics / process monitor lines jump between runs (one run read 4.7 ms, the next 12.5 ms).
-# The per-class column calls _physics_process outside an engine physics frame, so per-frame caches (chest prompt) do not apply there.
+# The per-class column calls _physics_process outside an engine physics frame, so per-frame caches (chest prompt) do not apply there: the chest row (~0.8 ms) is an artifact, real wall per frame is unchanged with chests off (2026-12-04).
 # M6/01 performance: CPU cost per frame on a stage, solo, player standing at the start point (headless = no rendering, so this is
 # game logic only). Settles 3 s, then measures 10 s: physics step time and process frame time (avg / p95 / max, Performance monitors),
 # then the per-class cost of one _physics_process call for StageObjects children (perf_names.gd method) and the players.
