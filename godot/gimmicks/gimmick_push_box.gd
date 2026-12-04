@@ -80,9 +80,12 @@ func _floor_off(px: float, py: float) -> int:   # offset <= 0 that lifts (px, py
 	var o := 0
 	if hit != null:
 		o = hit.floor_ofs(int(floor(px)), int(floor(py)))
+	var pt := Vector2(px, py)
 	for b in siblings:
-		if b != self and b.rect().has_point(Vector2(px, py)):
-			o = mini(o, int(b.rect().position.y) - 1 - int(floor(py)))
+		if b != self:
+			var r: Rect2 = b.rect()
+			if r.has_point(pt):
+				o = mini(o, int(r.position.y) - 1 - int(floor(py)))
 	return o
 
 func _wall(px: float, py: float, right: bool) -> bool:   # 0x823c2720 / 0x823c2468
@@ -90,19 +93,21 @@ func _wall(px: float, py: float, right: bool) -> bool:   # 0x823c2720 / 0x823c24
 		var e := hit.edge_r(int(floor(px)), int(floor(py))) if right else hit.edge_l(int(floor(px)), int(floor(py)))
 		if e != 0:
 			return true
+	var pt := Vector2(px, py)
 	for b in siblings:
-		if b != self and b.rect().has_point(Vector2(px, py)):
+		if b != self and b.rect().has_point(pt):
 			return true
 	return false
 
 # stand-on contact 0x823a2f50: a crate whose bottom edge rests on this crate's top is a box on top of it (+0x140)
 func _count_on_top() -> void:
 	on_top = 0
+	var top := rect().position.y - 1.0
 	for b in siblings:
 		if b == self:
 			continue
 		var r: Rect2 = b.rect()
-		if absf(b.position.y - (rect().position.y - 1.0)) < 1.5 and r.end.x > position.x - HALF and r.position.x < position.x + HALF:
+		if absf(b.position.y - top) < 1.5 and r.end.x > position.x - HALF and r.position.x < position.x + HALF:
 			on_top += 1
 
 # the push sender 0x82458d18: a walking player (posture < 2) whose point 3 px past the front edge, at feet - 8, is in the crate pushes it in its facing direction
