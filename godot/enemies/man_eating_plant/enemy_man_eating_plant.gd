@@ -60,6 +60,9 @@ var clock := 0.0               # +0xf3b4: bulb pulse clock
 var head_off := Vector2.ZERO
 var stem_off: Array[Vector2] = []
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-5: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (the root)
+
 func _init_state() -> void:
 	z_index = DrawOrder.FRONT   # Init 0x8235a178: vt+0xb0(5) on the head and all 9 parts = render layer 5 (SRN2D_FRONT), in front of the players
 	art_dir = 1   # the plant art faces right: the exe mirrors the parts (anim mode 2) when the set.dat facing x <= 0 (Init), i.e. for facing -1
@@ -75,6 +78,9 @@ func _init_state() -> void:
 		head = _make_part(-1)
 		head.z_index = 1   # the head is the front-most (depth: stems = head - 0.001 ...)
 	stem_off.resize(8)
+	exe_terrain.clear()
+	var bulb := _frame_box(0)   # Init 0x8235a178: the bulb part's frame box 0 with top / bottom + (0, -28) -> 0x82243b90; +0x11d stays 1
+	exe_terrain.register_frame_box({"x": bulb.position.x, "y": bulb.position.y, "w": bulb.size.x, "h": bulb.size.y}, -28, -28)
 	_start(1)
 	state = S_WAIT
 	sway = 0.0
@@ -291,7 +297,12 @@ func _sensor() -> bool:
 		return true
 	return _side_rect(SENSOR).intersects(body)
 
+func _clear_on_side_foot() -> void:   # 0x8235ab50 after the state function: the last resolve found ground with a side foot (+0x114) -> +0x125 = 0, counts 0
+	if exe_terrain.edge:
+		exe_terrain.clear()
+
 func _think(dt: float) -> void:
+	_clear_on_side_foot()
 	if state != S_GONE:
 		awake = _sensor()   # 0x8235a538 runs before every state function, the death state included
 		if awake:

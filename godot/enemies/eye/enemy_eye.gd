@@ -46,6 +46,9 @@ var _hidden_segs := 0
 var ball: Sprite2D = null
 var pupil: Sprite2D = null
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-5: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (the body box centre)
+
 func _frame_sprite(dir: String, frame: int) -> Sprite2D:
 	var f = sf.get_meta("frames")[frame]
 	var s := Sprite2D.new()
@@ -71,6 +74,9 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	spr.animation_finished.connect(func() -> void: _wrapped = true)
 
 func _init_state() -> void:   # state 0 (0x822cd528)
+	exe_terrain.clear()
+	if param != 2:   # Init 0x822cc198: 0x82243b90 with the rect (-7, -7, 7, 7) unless param 2; +0x11d stays 1 (a dormant eye falls to its floor)
+		exe_terrain.register_rect(-7, -7, 7, 7)
 	phase = rng.randf_range(0.0, PI)
 	phase_rate = rng.randf_range(1.5, 3.5)
 	match param:
@@ -105,6 +111,11 @@ func _no_floor_below() -> bool:
 			return false
 	return true
 
+func _dormant_clear_terrain() -> void:   # 0x822cc4a8 dormant sub 0 with +0xf430 (param 1): +0x11d = +0x125 = 0, counts 0
+	if param_wake:
+		exe_terrain.clear()
+		exe_terrain.gravity_on = false
+
 func _in_wake_box() -> bool:
 	if target == null:
 		return false
@@ -119,6 +130,7 @@ func _think(dt: float) -> void:
 	match state:
 		S_DORMANT:
 			if sub == 0:
+				_dormant_clear_terrain()
 				play(0, true)
 				vel = Vector2.ZERO
 				sub = 1

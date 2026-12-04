@@ -24,8 +24,13 @@ var fade_t := 0.0                     # +0xf3b0
 # +0x23, subtracted from draw and box coords, exe 0x823d34e0), so the canvas point (63, 63) sits on the object position (was (64, 66), INFERRED). Init
 # 0x82354b68: bud box (canvas 61..67, 60..66 = pivot-relative y -3..3) with y0 / y1 each -1 -> y1 = 2 -> probe point y1 - 1 = 1 below the position on the
 # floor row of the generic first-frame drop (`stage_objects` EXE_DROP 2.0: position.y = surface - 2, i.e. the bud bottom row 64 on the floor row, sunk 1 px).
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-5: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (the frame pivot)
+
 func _init_state() -> void:
 	origin_shift = Vector2(-63, -63)
+	exe_terrain.clear()
+	register_frame_box(0, -1, -1)   # Init 0x82354b68: the bud box with top / bottom - 1 -> 0x82243b90; +0x11d stays 1
 	facing = art_dir   # neither Load, Init nor Think calls the sprite flip vt+0x70: the set.dat flip never mirrors her (the art stays as baked)
 	show_frame(0)
 	state = S_HIDDEN
