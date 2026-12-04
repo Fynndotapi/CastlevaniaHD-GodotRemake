@@ -54,6 +54,7 @@ var disp: Array[Vector2] = []        # node +0x10 (node 18: the oscillation +0xf
 var hist: Array = []                 # node +0x3c velocity history, newest first
 var zdisp: Array[float] = []         # lane 2 (depth) of node +0x10: the neck vectors carry it like x / y (node 18: amp A x cos(phase A))
 var zhist: Array = []                # lane 2 of the velocity history
+var _order_dirty := true            # true until the neck children were placed once
 var draw_order: Array = []           # +0xfd10: node indices in draw order (0x82369d90: sorted by z, largest first, every frame but state 4)
 var ang: Array[float] = []           # node +0x30
 var weight: Array[float] = []        # node +0x34
@@ -312,13 +313,17 @@ func _neck(dt: float) -> void:   # 0x8236ad18 (CONFIRMED from the listing)
 	_zpush(HEAD, (zdisp[HEAD] - zold) / maxf(dt, 1e-6))
 	var k := float(DELAY) * clampf(0.01668335 / maxf(dt, 1e-6), 0.0, 1.0)
 	var i0 := int(k)
+	var fk := k - i0
+	var w_next := head_world()   # world(i + 1): the node above was already updated this pass
+	var face := Vector2(facing, 0)
 	for i in range(HEAD - 1, -1, -1):
 		var h: Array = hist[i + 1]
 		if h.size() <= i0 + 1:
+			w_next = world(i)
 			continue
 		var a: Vector2 = h[i0]
 		var b: Vector2 = h[i0 + 1]
-		var vv := a + (b - a) * (k - i0)
+		var vv := a + (b - a) * fk
 		disp[i] += vv * weight[i] * dt
 		_push(i, vv)
 		var zh: Array = zhist[i + 1]
@@ -326,7 +331,9 @@ func _neck(dt: float) -> void:   # 0x8236ad18 (CONFIRMED from the listing)
 			var zv: float = float(zh[i0]) + (float(zh[i0 + 1]) - float(zh[i0])) * (k - i0)
 			zdisp[i] += zv * weight[i] * dt
 			_zpush(i, zv)
-		ang[i] = _rel_angle(world(i + 1) - world(i))
+		var w_i := world(i)
+		ang[i] = fposmod(face.angle_to(w_next - w_i), TAU)   # = _rel_angle(world(i + 1) - world(i))
+		w_next = w_i
 
 func _zpush(i: int, v: float) -> void:
 	var h: Array = zhist[i]
@@ -675,13 +682,23 @@ func _place() -> void:   # draw 0x82368ea0 / neck batch 0x8236c1d8
 	pivot.rotation = ang_head()   # signed angle from the facing: the same world turn for both facings
 	var fs := -1.0 if facing < 0 else 1.0
 	_depth_order()
+	var here := position + base[0] + disp[0]
 	for i in NODES:
 		var h: Node2D = neck[i]
-		h.position = world(i) - position
-		h.scale.x = fs
-		var a: float = (world(mini(i + 1, HEAD)) - world(i)).angle() if i < HEAD else pivot.rotation
+		h.position = here - position
+		if h.scale.x != fs:
+			h.scale.x = fs
+		var a: float = pivot.rotation
+		if i < HEAD:
+			var nxt := position + base[i + 1] + disp[i + 1]   # == world(i + 1)
+			a = (nxt - here).angle()
+			here = nxt
+		else:
+			here = Vector2.ZERO
 		h.rotation = a + PI if fs < 0.0 and i < HEAD else a
-		h.visible = shown[i] and i < HEAD
+		var vis: bool = shown[i] and i < HEAD
+		if h.visible != vis:
+			h.visible = vis
 
 # Draw depth (0x82368ea0 / 0x8236c058 / 0x82369d90): the head part draws at base - z (base + 1.8 in state 4) + id x 0.001 in layer 5, the neck batch at
 # base + id x 0.001 in layer 5 (submitted after the head: it wins a tie), so the head is in front of the neck only while z < 0 or in state 4. Inside the
@@ -692,10 +709,27 @@ func _depth_order() -> void:
 		return
 	var order: Array = range(HEAD)
 	if state != S_LUNGE:
-		order.sort_custom(func(a, b) -> bool: return zdisp[a] > zdisp[b] or (zdisp[a] == zdisp[b] and a < b))
+		# Insertion sort from the last order (nearly sorted): the comparator (z descending, then index) is a total order, so the
+		# result equals the old sort_custom one; children are only moved when the order changed.
+		if draw_order.size() == HEAD:
+			order = draw_order.duplicate()
+		for k in range(1, HEAD):
+			var v: int = order[k]
+			var zv: float = zdisp[v]
+			var j := k - 1
+			while j >= 0:
+				var u: int = order[j]
+				if zdisp[u] > zv or (zdisp[u] == zv and u < v):
+					break
+				order[j + 1] = u
+				j -= 1
+			order[j + 1] = v
+	var changed := draw_order != order
 	draw_order = order
-	for k in order.size():
-		move_child(neck[order[k]], k)
+	if changed or _order_dirty:
+		_order_dirty = false
+		for k in order.size():
+			move_child(neck[order[k]], k)
 	pivot.z_index = 1 if (state == S_LUNGE or zdisp[HEAD] < 0.0) else -1
 
 func boxes() -> Array:   # head frame boxes around node 18 (unrotated)

@@ -137,11 +137,28 @@ func shield_up() -> bool:
 	return guard and shield != null and shield.visible and not removed and state != S_DEAD
 
 # --- sprite clock -------------------------------------------------------------------------------------------------------------------------------------
+var _len_sf: SpriteFrames = null     # the frames the caches below were built for
+var _len_cache := {}                 # anim id -> length in ticks (frame durations never change at run time)
+var _offsets_meta: Dictionary = {}   # sf meta "offsets" / "steps", read once
+var _steps_meta: Dictionary = {}
+
+func _cache_for_sf() -> void:
+	if _len_sf == sf:
+		return
+	_len_sf = sf
+	_len_cache = {}
+	_offsets_meta = sf.get_meta("offsets") if sf != null and sf.has_meta("offsets") else {}
+	_steps_meta = sf.get_meta("steps") if sf != null and sf.has_meta("steps") else {}
+
 func _len(anim: int) -> float:   # ticks
+	_cache_for_sf()
+	if _len_cache.has(anim):
+		return _len_cache[anim]
 	var n := "a%03d" % anim
 	var t := 0.0
 	for i in sf.get_frame_count(n):
 		t += sf.get_frame_duration(n, i)
+	_len_cache[anim] = t
 	return t
 
 func _play_from(anim: int, t: float, loop: bool) -> void:   # 0x8225cec0(t, sprite, anim, loop, 1, 1)
@@ -190,7 +207,8 @@ func _show() -> void:
 	_place_sprite()
 
 func _opd_frame() -> int:
-	var steps: Dictionary = sf.get_meta("steps") if sf != null and sf.has_meta("steps") else {}
+	_cache_for_sf()
+	var steps := _steps_meta
 	if not steps.has(spr.animation) or spr.frame >= steps[spr.animation].size():
 		return 0
 	return int(steps[spr.animation][spr.frame])
@@ -203,11 +221,12 @@ func _pivot_x() -> float:   # the exe mirrors about the frame pivot = the object
 	return 0.0
 
 func _place_sprite() -> void:   # frame drawn at canvas - pivot about part 0 (0x823d34e0), mirrored about the pivot
-	if spr.sprite_frames == null or not sf.get_meta("offsets").has(spr.animation):
+	_cache_for_sf()
+	if spr.sprite_frames == null or not _offsets_meta.has(spr.animation):
 		return
-	if spr.frame >= sf.get_meta("offsets")[spr.animation].size():
+	if spr.frame >= _offsets_meta[spr.animation].size():
 		return
-	var o: Vector2 = sf.get_meta("offsets")[spr.animation][spr.frame]
+	var o: Vector2 = _offsets_meta[spr.animation][spr.frame]
 	SpriteFlip.place(spr, o - _pivot() + PART0, facing != art_dir, 0.0)
 
 func boxes() -> Array:   # OPD frame boxes about the pivot, mirrored by facing

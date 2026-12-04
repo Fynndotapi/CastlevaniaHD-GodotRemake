@@ -57,10 +57,11 @@ static func add_to(so: Node, o: Dictionary) -> GimmickIronMaiden:
 
 # 0x82395468: a PushBox room object at (x - 22 / x / x + 22, y - 16) seals the maiden (the points are tested against the crates' regions).
 static func push_box_at(so: Node, pt: Vector2) -> bool:
-	for dx in [-22.0, 0.0, 22.0]:
-		var q := Vector2(pt.x + dx, pt.y - 16.0)
-		for c in so.movers:
-			if c is GimmickPushBox and not c.dead and c.rect().has_point(q):
+	var y := pt.y - 16.0
+	for c in so.movers:   # one pass over the movers (was three: one per probe point); the answer is an any(), order is free
+		if c is GimmickPushBox and not c.dead:
+			var rc: Rect2 = c.rect()
+			if rc.has_point(Vector2(pt.x - 22.0, y)) or rc.has_point(Vector2(pt.x, y)) or rc.has_point(Vector2(pt.x + 22.0, y)):
 				return true
 	return false
 
@@ -104,9 +105,17 @@ func _play(i: int, anim: int, playing: bool) -> void:
 	_place(a)
 
 func _place(a: AnimatedSprite2D) -> void:
-	var offs: Dictionary = a.sprite_frames.get_meta("offsets")
+	var offs: Dictionary = _offsets_of(a.sprite_frames)
 	if offs.has(a.animation) and a.frame < offs[a.animation].size():
-		a.offset = offs[a.animation][a.frame]
+		var o: Vector2 = offs[a.animation][a.frame]
+		if a.offset != o:
+			a.offset = o
+
+var _offs_cache := {}   # SpriteFrames -> its "offsets" meta (read once; the parts share one SpriteFrames, the blood has its own)
+func _offsets_of(f: SpriteFrames) -> Dictionary:
+	if not _offs_cache.has(f):
+		_offs_cache[f] = f.get_meta("offsets")
+	return _offs_cache[f]
 
 func _anim_len(anim: int) -> float:   # 0x823d3460: anim length in seconds
 	if sf == null:
@@ -189,9 +198,7 @@ func update(dt: float, players: Array) -> void:
 	for a in parts:
 		_place(a)
 	if blood != null and blood.visible:
-		var offs: Dictionary = blood.sprite_frames.get_meta("offsets")
-		if offs.has(blood.animation) and blood.frame < offs[blood.animation].size():
-			blood.offset = offs[blood.animation][blood.frame]
+		_place(blood)
 	# pre-update 0x823942a8
 	if state == 2:
 		sealed = box_on_top.is_valid() and box_on_top.call(position)

@@ -46,6 +46,10 @@ var hit: StageHit = null
 var frames: SpriteFrames = null
 var mat: ShaderMaterial = null
 var base_spr: AnimatedSprite2D = null
+var _rng := RandomNumberGenerator.new()   # one generator for respawns (was a new randomized one per call)
+var _base := Vector2.ZERO     # origin - position, set in build()
+var _perp := Vector2.ZERO
+var _rot := 0.0
 var lo := 0.0                 # +0x128
 var hi := -1.0                # +0x124
 
@@ -58,6 +62,10 @@ class Seg:
 	var sc := 1.0
 	var vis := false
 	var spr: AnimatedSprite2D = null
+	var set_vis := false   # last values written to the sprite (writes are skipped when unchanged)
+	var set_alpha := -1.0
+	var set_sc := -1.0
+	var set_flip := false
 
 static func add_to(so: Node, o: Dictionary) -> GimmickFirePillar:
 	var p: Array = o.params
@@ -113,6 +121,10 @@ func setup_length() -> void:
 		length = r if r != 0 else 16
 
 func build() -> void:
+	_rng.randomize()
+	_base = origin - position
+	_perp = Vector2(-d.y, d.x)
+	_rot = d.angle() + PI / 2.0
 	if FileAccess.file_exists(DIR + "/object.json"):
 		frames = OpdLoader.load_object(DIR)
 		mat = OpdLoader.make_material(DIR)
@@ -137,12 +149,10 @@ func _make_sprite(anim: int) -> AnimatedSprite2D:
 
 func _make_segments() -> void:
 	var n := int((length + 19) / 20)
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
 	for i in n:
 		var s := Seg.new()
 		s.pos = i * SPACING
-		_respawn(s, s.pos, rng)
+		_respawn(s, s.pos, _rng)
 		segs.append(s)
 		if frames != null:
 			s.spr = _make_sprite(s.anim)
@@ -182,13 +192,21 @@ func _ramps(s: Seg) -> void:
 func _apply(s: Seg) -> void:
 	if s.spr == null:
 		return
-	var perp := Vector2(-d.y, d.x)
-	s.spr.visible = s.vis
-	s.spr.position = origin - position + d * s.pos + perp * float(s.jit)
-	s.spr.rotation = d.angle() + PI / 2.0
-	s.spr.scale = Vector2(s.sc, s.sc)
-	s.spr.flip_h = s.flip
-	s.spr.modulate.a = clampf(s.alpha, 0.0, 1.0)
+	if s.vis != s.set_vis:
+		s.set_vis = s.vis
+		s.spr.visible = s.vis
+	s.spr.position = _base + d * s.pos + _perp * float(s.jit)
+	if s.spr.rotation != _rot:
+		s.spr.rotation = _rot
+	if s.sc != s.set_sc:
+		s.set_sc = s.sc
+		s.spr.scale = Vector2(s.sc, s.sc)
+	if s.flip != s.set_flip:
+		s.set_flip = s.flip
+		s.spr.flip_h = s.flip
+	if s.alpha != s.set_alpha:
+		s.set_alpha = s.alpha
+		s.spr.modulate.a = clampf(s.alpha, 0.0, 1.0)
 
 # 0x82390a28: 0x20a(byte). Mode 0 ignores it; v = (byte != start state).
 func message(pressed: bool) -> void:
@@ -278,9 +296,7 @@ func _exit_tree() -> void:
 
 # 0x82391448
 func _move_segments(dt: float) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var tail := float(length) - FADE
+	var rng := _rng
 	var mx := -1.0
 	var mn := 99999.0
 	for s in segs:
