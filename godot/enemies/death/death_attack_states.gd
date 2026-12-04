@@ -347,7 +347,7 @@ func _s_oogama(dt: float) -> void:
 					own.store_pt = own._tpt()
 				own.vel.x += signf(own.store_pt.x - own.position.x) * 240.0 * dt
 				own.vel.x = clampf(own.vel.x, -own.SPEED_CAP_8, own.SPEED_CAP_8)
-				if own._solid(own.position + Vector2(0, 48)):
+				if own._tile_hit(own.position + Vector2(0, 48)):
 					var dd := Vector2(-own.vel.x, 1.0 - absf(own.vel.x)).normalized()
 					own._spark(own.position + Vector2(0, 48), dd)
 		6:

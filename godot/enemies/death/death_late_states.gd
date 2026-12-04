@@ -189,7 +189,7 @@ func _thrown_update(dt: float) -> void:   # 0x822c3ad0, at 59.94 Hz
 			own.th_off += w + Vector2(0.0, 0.5 * 9.80665 * own.th_c * own.th_c)
 		var wp := own.position + own.th_off
 		if own.th_off.y > 0.0 and wp.y > own.position.y:
-			if own._solid(Vector2(wp.x, wp.y + 48.0)) or wp.y > own.stage_size.y:   # the stage-height test is a Godot guard (exe: only above his y, unreachable)
+			if own._tile_hit(Vector2(wp.x, wp.y + 48.0)) or wp.y > own.stage_size.y:   # the stage-height test is a Godot guard (exe: only above his y, unreachable)
 				own.th_landed = true
 				own.f_scythe.rotation = (1.0 if own.facing < 0 else -1.0) * PI * 0.5   # exe angle f = 0 ? -pi/2 : +pi/2, Godot rotation = -angle
 	own.f_scythe.extra = own.th_off

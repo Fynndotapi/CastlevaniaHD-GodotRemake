@@ -743,6 +743,9 @@ func _spawn_fx(n: Node) -> void:
 	else:
 		add_child(n)
 
+func _tile_hit(p: Vector2) -> bool:   # 0x822bff60 / 0x822c3e08: tile type 0x823c31d8 at the point has a floor or solid bit; one-way floors count, a slope cell counts whole
+	return hit != null and (hit.tile_px(int(p.x), int(p.y)) & 3) != 0
+
 func _spark(at: Vector2, d: Vector2) -> void:   # 0x822c5e70 (ribbon class 0x82236468): speed 500 +- 50, life 0.1 +- 0.05, cone 0.349, 2 strips (CONFIRMED 2026-11-10: the emitter update returns its strips-alive flag, so it ends with its first emission)
 	var par := get_parent() if get_parent() != null else self
 	for i in 2:

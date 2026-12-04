@@ -468,4 +468,54 @@ func _run() -> void:
 	await _frames(20)
 	var left := shots.filter(func(s): return is_instance_valid(s)).size()
 	th.check("owner removed: scythes, ground scythes, ghosts, crescent and wisps all free themselves", n_alive >= 6 and left == 0 and not is_instance_valid(cre2), "%d -> %d %s" % [n_alive, left, shots.filter(func(s): return is_instance_valid(s)).map(func(s): return s.get_script().resource_path.get_file())])
+	await _tile_checks()
 	th.finish()
+
+# BT-7 (5): the S8 sparks and the thrown scythe landing read the tile type (one-way floors count)
+func _sparks() -> int:
+	var n := 0
+	for c in root.get_children():
+		if c is RibbonSpark:
+			n += 1
+	return n
+
+func _tile_map(cell_x: int, cell_y: int, t: int) -> StageHit:
+	var h := StageHit.new()
+	h.w = 200
+	h.h = 100
+	h.data.resize(h.w * h.h * 2)
+	if t != 0:
+		h.data[(cell_y * h.w + cell_x) * 2 + 1] = t
+	return h
+
+func _spark_run(m: EnemyDeath, t: int) -> int:
+	m.hit = _tile_map(600 >> 4, 448 >> 4, t)
+	m.position = Vector2(600, 400)
+	m.facing = 1
+	m.state = EnemyDeath.S_OOGAMA
+	m.sub = 5
+	m.store_pt = Vector2(900, 400)
+	m.vel = Vector2(1, 0)
+	var n0 := _sparks()
+	m._s_oogama(1.0 / 60.0)
+	return _sparks() - n0
+
+func _scythe_lands(m: EnemyDeath, t: int) -> bool:
+	m.hit = _tile_map(600 >> 4, 487 >> 4, t)
+	m.position = Vector2(600, 400)
+	m.facing = 1
+	m._late._start_thrown()
+	m.th_off = Vector2(0, 40)
+	m._late._thrown_update(EnemyDeath.THROWN_STEP)
+	return m.th_landed
+
+func _tile_checks() -> void:
+	var tg := _stub(Vector2(650, 480))
+	var m := _make(tg)
+	await _frames(2)
+	m.is_solid = func(_p: Vector2) -> bool: return false
+	th.check("S8 sparks: over a type 0x01 (one-way) cell -> sparks", _spark_run(m, 0x01) > 0)
+	th.check("S8 sparks: over an empty cell -> none", _spark_run(m, 0) == 0)
+	th.check("thrown scythe lands in a one-way cell", _scythe_lands(m, 0x01))
+	th.check("thrown scythe: empty cell -> still flying", not _scythe_lands(m, 0))
+	m.queue_free()
