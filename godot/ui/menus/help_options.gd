@@ -32,6 +32,11 @@ const SETTINGS_ROWS := [   # texts / hints as the Grimoire's settings rows (grim
 	{"id": "screen", "text": "Screen Settings", "hint": "Change screen settings."},
 	{"id": "camera", "text": "Camera Settings", "hint": "Customize zoom and transition time."},
 ]
+# Ours (DECISIONS.md "Web save safety"): web build only, appended to the Settings list below the exe rows (the list scrolls).
+const WEB_ROWS := [
+	{"id": "export_save", "text": "Export Save", "hint": "Download your save file as a backup.", "no_check": true},
+	{"id": "import_save", "text": "Import Save", "hint": "Load a save file you exported. Replaces your current save.", "no_check": true},
+]
 const K := 2.0 / 3.0
 const PAGE := "help_options"              # exe table of page 0x34: title 1, rows 2..6, red copies 7..11, OK / Back 12 / 13
 const PEN_DX := -20.0 * K                 # nib at the row widget - (20, 20)
@@ -43,6 +48,8 @@ var mode := Mode.TOP
 var table: MenuWidgetTable
 var save: SaveData
 var in_stage := false
+var web_build := WebSave.available()   # a var so a test can force it
+var web_save: WebSave = null
 var sub: MenuFrame = null   # open page on top (compendium / Controller Settings)
 var title := Control.new()
 
@@ -85,7 +92,10 @@ func _draw_title() -> void:
 
 func _enter(m: Mode, row := 0) -> void:
 	mode = m
-	set_rows((TOP_ROWS if m == Mode.TOP else SETTINGS_ROWS).duplicate(true))
+	var rows: Array = (TOP_ROWS if m == Mode.TOP else SETTINGS_ROWS).duplicate(true)
+	if m == Mode.SETTINGS and web_build:
+		rows.append_array(WEB_ROWS.duplicate(true))
+	set_rows(rows)
 	list.index = row
 	list._place_pen()
 	_on_moved(row)
@@ -107,6 +117,23 @@ func _on_confirm(i: int) -> void:
 		"window": _open(WindowSettings.create(save, in_stage))   # page 0x16 (MN-window-settings-7)
 		"screen": _open(ScreenSettings.create(save, in_stage))   # page 0x39 (MN-screen-settings-4)
 		"camera": _open(CameraSettings.create(save, in_stage))   # page 0x3a (MN-camera-settings-5)
+		"export_save":
+			WebSave.export_save()
+			_show_message("Save file downloaded.")
+		"import_save": _import_save()
+
+func _import_save() -> void:
+	web_save = WebSave.new()
+	web_save.imported.connect(_on_imported)
+	web_save.pick_and_import()
+
+func _on_imported(error: String) -> void:
+	if error == "":
+		save = SaveData.current()   # the imported save replaces the one this page edits
+	_show_message("Save imported." if error == "" else error)
+
+func _show_message(text: String) -> void:
+	hint_label.text = text   # shown until the cursor moves (the hint line)
 
 # How to Play: topic list (page 0x35) <-> topic pages (0x36); each new page turns from the one it replaces
 var htp: MenuFrame = null

@@ -76,6 +76,7 @@ static func set_current(s: SaveData) -> void:
 
 # Boot (Press Start, 0x824802f8): load the file; none -> a new save is created and written at once.
 static func boot() -> SaveData:
+	WebSave.request_persistent_storage()   # web only; no-op elsewhere
 	var s := load_file(path)
 	if s == null:
 		if FileAccess.file_exists(path):   # unreadable (another format version, damaged): kept beside the new save, never overwritten (audit 2026-11-28)
@@ -91,6 +92,17 @@ static func boot() -> SaveData:
 	if last >= 1 and last <= CHARS:
 		sel_char = last
 	return s
+
+# Import (web Import Save, WebSave): the same loader as the boot load; refused (false) for a bad file or a failed write, the
+# current save and the file on disk untouched.
+static func import_bytes(b: PackedByteArray) -> bool:
+	var s := from_bytes(b)
+	if s == null or not s.write_file(path):
+		return false
+	_current = s
+	save_exists = true
+	Controls.apply_pad(s)
+	return true
 
 static func write_current() -> bool:
 	return current().write_file(path)
