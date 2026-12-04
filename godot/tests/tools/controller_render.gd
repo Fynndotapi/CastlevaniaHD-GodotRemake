@@ -13,7 +13,7 @@ func _init() -> void:
 	if args.size() > 0:
 		out = args[0] + "/"
 	SaveData.set_current(SaveData.new_game())
-	steps = [_open.bind(0), _rest, _shot.bind("row0"), _open.bind(9), _rest, _shot.bind("row9"), _open.bind(11), _rest, _shot.bind("row11"), quit]
+	steps = [_open.bind(0), _rest, _shot.bind("row0"), _open.bind(9), _rest, _shot.bind("row9"), _open.bind(ControllerSettings.ROW_DONE), _rest, _shot.bind("done"), quit]
 
 func _open(row: int) -> void:
 	if cur != null:

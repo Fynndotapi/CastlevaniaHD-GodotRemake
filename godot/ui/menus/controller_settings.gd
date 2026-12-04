@@ -2,6 +2,7 @@
 # Rows (CONFIRMED): 0-8 the actions Attack 1, Attack 2, Personal Skill, Hunter Skills, Jump, Use item, Back-dash, Confirm action, Display phrases;
 # Vibration (left / right toggle, test rumble when switched on); Defaults (the 9 bytes only, SE 4 + pen check); Done. 12 rows, wrap, SE 1 on move.
 # Ours (DECISIONS.md 2026-11-28): a "Keyboard Settings" row between Defaults and Done opens KeyboardSettings.
+# The exe has no slot for it: our bottom rows are tighter, Defaults 912, Keyboard Settings 960, Done 1008 (DECISIONS.md 2026-12-04).
 # Input (CONFIRMED, 0x823e6eb0 / 0x823e7c60): on an action row A, B, X, Y, LB, RB, LT, RT or Back assigns that button (swap with the row that had it,
 # SE 2); A on Defaults / Done acts, B leaves only from Done (SE 0); B is ignored on Vibration / Defaults. The map lives in the save block and is applied
 # at once (Controls.assign_pad); leaving saves only when the 9 bytes or vibration changed, never in a stage (S+0xfc7).
@@ -10,7 +11,6 @@
 # Layout (MN-controller-settings-1..5, assets/json/menus/controller_settings.json via MenuWidgetTable): title (816, 231), rows at x 544 (actions y 336 + 56 k, Vibration 840, Defaults 928 at x 640,
 # Done 992), arrab 1.5, tracking -100 x 36, red copy at (-1, -1) on the cursor row; Off / On centred at (976, 840) with a left / right marker pair at (848, 809) / (1072, 809) on the Vibration row;
 # the button icon of each action = the equipment slot OPD frame of its mapped button at (944, y - 40); `controller01` at (1264, 448) own size; the cursor starts on Done; hints 12/45 / 181 / 180.
-# STUB (Q17): our Keyboard Settings row has no exe slot; provisional place = below Done at (640, 1028).
 class_name ControllerSettings extends MenuFrame
 signal closed(changed: bool)
 const K := MenuWidgetTable.K
@@ -18,10 +18,10 @@ const INK := Color(0.1, 0.07, 0.05)
 const RED := Color(0.75, 0.05, 0.05)
 const ROW_VIBRATION := 9
 const ROW_DEFAULTS := 10
-const ROW_DONE := 11
-const ROW_KEYBOARD := 12   # ours (stub, Q17)
+const ROW_KEYBOARD := 11   # ours
+const ROW_DONE := 12
 const SE_ASSIGN := 2       # 0x823dc270 kind 2 (SE_SYS_CURSOL)
-const KEYBOARD_Y := 1028.0 # 1080p, provisional (Q17)
+const BOTTOM_Y := {ROW_DEFAULTS: 912.0, ROW_KEYBOARD: 960.0, ROW_DONE: 1008.0}   # 1080p baselines (ours; exe: Defaults 928, Done 992)
 const HINT_KEYBOARD := "Change your keyboard settings."                    # ours
 const OVERLAY := {"A": "a", "B": "b", "X": "x", "Y": "y", "LB": "lb", "RB": "rb", "LT": "lt", "RT": "rt", "Back": "bk"}
 const PIC_DIR := "res://assets/ui/menu/"
@@ -91,7 +91,7 @@ func _ready() -> void:
 	var prev := row_y(0) - 56.0
 	for i in rows.size():   # gaps so the pen follows the exe's uneven row y
 		var y := row_y(i)
-		rows[i]["gap"] = (y - prev - 56.0) * K if y - prev > 56.5 else 0.0
+		rows[i]["gap"] = (y - prev - 56.0) * K if absf(y - prev - 56.0) > 0.5 else 0.0   # negative on the 48 px bottom rows
 		prev = y
 	set_rows(rows)
 	list.index = ROW_DONE   # the exe starts on Done
@@ -99,9 +99,9 @@ func _ready() -> void:
 	list.confirmed.connect(_on_confirm)
 	_on_moved(list.index)
 
-# 1080p baseline y of row i (actions 2..10, Vibration 11, Defaults 12, Done 13 of the table; our Keyboard Settings row below Done)
+# 1080p baseline y of row i (actions 2..10 and Vibration 11 of the table; the bottom three = BOTTOM_Y)
 func row_y(i: int) -> float:
-	return KEYBOARD_Y if i == ROW_KEYBOARD else float(table.at(widget_of(i)).y)
+	return float(BOTTOM_Y[i]) if BOTTOM_Y.has(i) else float(table.at(widget_of(i)).y)
 
 static func widget_of(i: int) -> int:
 	return 2 + i if i <= ROW_DEFAULTS else (13 if i == ROW_DONE else 12)
@@ -113,8 +113,8 @@ func build_rows() -> Array:
 		r.append({"text": Controls.PAD_NAMES[i], "hint": action})
 	r.append({"text": "Vibration", "hint": action})
 	r.append({"text": "Defaults", "hint": GameText.get_text(12, 181, "Restore the default settings.")})
-	r.append({"text": "Done", "hint": GameText.get_text(12, 180, "Accept these settings and exit.")})
 	r.append({"text": "Keyboard Settings", "hint": HINT_KEYBOARD})
+	r.append({"text": "Done", "hint": GameText.get_text(12, 180, "Accept these settings and exit.")})
 	return r
 
 func _make_icons() -> void:

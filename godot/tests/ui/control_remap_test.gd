@@ -49,8 +49,17 @@ func _init() -> void:
 	var cs := ControllerSettings.create(s, true)
 	root.add_child(cs)
 	await process_frame
-	th.check_eq("rows: 9 actions, Vibration, Defaults, Done, Keyboard Settings (ours, below Done: Q17)", [cs.list.rows.size(), cs.list.rows[9].text, cs.list.rows[11].text, cs.list.rows[12].text], [13, "Vibration", "Done", "Keyboard Settings"])
-	th.check_eq("the cursor starts on Done (exe 0x823e6af8)", cs.list.index, 11)
+	th.check_eq("rows: 9 actions, Vibration, Defaults, Keyboard Settings (ours), Done", [cs.list.rows.size(), cs.list.rows[9].text, cs.list.rows[11].text, cs.list.rows[12].text], [13, "Vibration", "Keyboard Settings", "Done"])
+	th.check_eq("bottom rows y 912 / 960 / 1008 (ours), Keyboard Settings on the Defaults widget (x 640)", [cs.row_y(10), cs.row_y(11), cs.row_y(12), ControllerSettings.widget_of(11)], [912.0, 960.0, 1008.0, 12])
+	for r in [10, 11, 12]:
+		th.check_near("pen row %d follows the tighter pitch" % r, cs.list.position.y + cs.list.row_y(r) + cs.list.row_h * 0.5, (cs.row_y(r) - ControllerSettings.PEN_OFFSET.y) * ControllerSettings.K)
+	th.check_eq("the cursor starts on Done (exe 0x823e6af8)", cs.list.index, 12)
+	cs.list.handle("menu_up")
+	var up := cs.list.index
+	cs.list.handle("menu_up")
+	th.check_eq("cursor order: Defaults, Keyboard Settings, Done", [up, cs.list.index], [11, 10])
+	cs.list.index = 12
+	cs._on_moved(12)
 	th.check_eq("hints: actions 12/45, Defaults 12/181, Done 12/180", [cs.hint_label.text, cs.list.rows[0].hint, cs.list.rows[10].hint], ["Accept these settings and exit.", "Change your button settings.", "Restore the default settings."])
 	var tab := MenuWidgetTable.load_page("controller_settings")
 	th.check_eq("table: title x 816 (static init), rows x 544 y 336 + 56 k, Vibration y 840, Defaults 928 at x 640, Done 992, tracking unit 36", [tab.at(1).x, tab.at(2).x, tab.at(10).y, tab.at(11).y, tab.at(12).y, tab.at(12).x, tab.at(13).y, tab.track_unit], [816.0, 544.0, 784.0, 840.0, 928.0, 640.0, 992.0, 36.0])
@@ -90,7 +99,7 @@ func _init() -> void:
 	th.check_eq("changed (vibration) -> true", cs.changed(), true)
 	var closed_with := []
 	cs.closed.connect(func(c): closed_with.append(c))
-	cs.list.index = 11
+	cs.list.index = 12
 	MenuList.record = true
 	MenuList.recorded.clear()
 	cs.list.handle("menu_cancel")   # B on Done leaves; in a stage no save
