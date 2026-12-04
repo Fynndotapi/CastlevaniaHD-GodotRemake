@@ -57,14 +57,14 @@ func _init() -> void:
 	w.target.position = Vector2(5000, 0)
 	await physics_frame
 	await physics_frame
-	th.check("spawn in water: first update starts as walk, then swim; no gravity", w.state == EnemyMerman.A_SWIM and not w.gravity, "s=%d" % w.state)
+	th.check("spawn in water: first update starts as walk, then swim; no gravity", w.state == EnemyMerman.A_SWIM and not w.exe_terrain.registered and not w.exe_terrain.gravity_on, "s=%d" % w.state)
 	th.check("surface = the exe y at the swim entry", absf(w.surface_y - w._pt().y) < 20.0, "%.1f" % w.surface_y)
 	# a leap below the surface line cancels at once (0x822e0970: delta < 0 with vy <= 0)
-	w.position.y = w.surface_y + w.FEET_BELOW + 6.0
+	w.position.y = w.surface_y + w.FEET_BELOW + 12.0   # the base mover runs before Think: -400 px/s lifts it 6.7 px first, so it still reads delta < 0
 	w._set_action(EnemyMerman.A_LEAP)
 	await physics_frame
 	await physics_frame
-	th.check("leap started below the surface line goes back to swim at the surface", w.state == EnemyMerman.A_SWIM and absf(w._pt().y - w.surface_y) < 1.0, "s=%d y=%.1f" % [w.state, w._pt().y - w.surface_y])
+	th.check("leap started below the surface line goes back to swim at the surface", w.state == EnemyMerman.A_SWIM and absf(w._pt().y - w.surface_y) < 1.5, "s=%d y=%.1f" % [w.state, w._pt().y - w.surface_y])
 	# death: debris effects exist, then all free themselves after the owner is removed
 	var d := _make(Vector2(300, 280), target)
 	await physics_frame

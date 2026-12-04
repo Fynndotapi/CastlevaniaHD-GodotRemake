@@ -29,6 +29,7 @@ static func _kinds() -> Dictionary:
 		"eye": [EnemyEye, "eye", 150.0, 7.0],
 		"une": [EnemyUne, "sf_une", 150.0, 2.0],
 		"plant": [EnemyManEatingPlant, "fu_he", 150.0],
+		"merman": [EnemyMerman, "fm68", 150.0],
 	}
 var out := "user://render"
 var key := ""

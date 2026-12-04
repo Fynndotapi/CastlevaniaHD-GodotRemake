@@ -18,6 +18,8 @@ const PIVOT_Y := 33.0
 const FEET_BELOW := 27.0
 func _init() -> void:
 	origin_shift = Vector2(-PIVOT_X, -(PIVOT_Y + FEET_BELOW))
+	exe_terrain = EnemyTerrain.new()   # BT-6: the base terrain step (EnemyBase._terrain_frame); the exe point = the pivot
+	exe_pt = Vector2(0.0, -FEET_BELOW)
 
 func _pivot_x() -> float:   # sprite and boxes mirror about the pivot (the exe position)
 	return 0.0
@@ -45,7 +47,6 @@ const MOUTH := Vector2(30, -5)   # holder offset from the pivot (ctor 0x824f6388
 const WINDUP_END_FRAME := 12     # 0x823d4098(sprite, 1) == 12 ends action 2
 const LEAP_VY := -400.0
 const LEAP_G := 600.0          # 0x821c6d4c, plus 0.4 T^2 per frame (0x821c497c 0.8 x 0.5)
-const LAND_G := 600.0
 const SIGHT := 180.0           # 0x821db888
 const SWIM_AMP := 15.0         # vy amplitude px/s (0x821c4528)
 const SWIM_RATE := PI / 2      # phase rate (0x82920018, static init)
@@ -93,7 +94,6 @@ var aim_t := 0.0               # +0xf3cc in action 1
 var leap_t := 0.0              # +0xf3b8
 var splash_out := false        # +0xf3fd
 var splash_in := false         # +0xf3fe
-var gravity := true            # +0x125
 var seen := false              # +0xf3dc
 
 func _se(id: int) -> void:
@@ -168,12 +168,14 @@ func _sees() -> bool:
 	return _pt().distance_to(tp) <= SIGHT
 
 func _init_state() -> void:   # Init 0x822df398
-	gravity = true
+	exe_terrain.clear()
+	exe_terrain.gravity_on = true
 	if _in_water():
 		vel = Vector2.ZERO
 		surface_y = _pt().y
 	else:
 		vel = Vector2(WALK_VX * (1 if rng.randi_range(-50, 50) > 0 else -1), 0)
+		_register_body()
 		_floor_drop()
 	state = A_WALK
 	look_t = WALK_LOOK
@@ -187,14 +189,19 @@ func _floor_drop() -> void:
 	else:
 		position.y = BodyProbe.drop_to_floor(_solid, position)
 
-func _set_action(a: int) -> void:   # table 0x821def00
+# Init / walk setup: the body box 0 of the current frame with top and bottom + 3 -> 0x82243b90.
+func _register_body() -> void:
+	var b := _box()
+	exe_terrain.register_frame_box({"x": b.position.x, "y": b.position.y, "w": b.size.x, "h": b.size.y}, 3, 3)
+
+func _set_action(a: int) -> void:   # table 0x821def00: every setup starts with +0x11d = 1
 	var prev := state
 	state = a
 	t = 0.0
+	exe_terrain.gravity_on = true
 	match a:
 		A_WALK:
-			_floor_drop()
-			gravity = true
+			_register_body()
 			look_t = WALK_LOOK
 			turn_walk = WALK_TURN
 			play(0, true)
@@ -216,8 +223,9 @@ func _set_action(a: int) -> void:   # table 0x821def00
 			play(2, false)
 			vel = Vector2.ZERO
 			_release()
-		A_SWIM:
-			gravity = false
+		A_SWIM:   # +0x125 = 0, counts 0, +0x11d = 0
+			exe_terrain.clear()
+			exe_terrain.gravity_on = false
 			_release()
 			play(3, true)
 			vel = Vector2.ZERO
@@ -232,7 +240,7 @@ func _set_action(a: int) -> void:   # table 0x821def00
 			leap_t = 0.0
 			splash_out = false
 			splash_in = false
-			gravity = false
+			exe_terrain.clear()   # +0x125 = 0, counts 0 (+0x11d stays 1, no probes: the leap's own gravity)
 			vel.y = LEAP_VY
 		A_DEATH:
 			_release()
@@ -274,7 +282,7 @@ func _think(dt: float) -> void:
 				_splash()
 				if req < 0:
 					req = A_SWIM
-			elif _solid(position + Vector2(0, 1)):   # 0x82240348: nothing while not standing
+			elif not exe_terrain.in_air:   # 0x82240348(this, 1, 0): nothing while not standing
 				look_t -= dt
 				turn_walk -= dt
 				if look_t >= 0.0:
@@ -287,7 +295,6 @@ func _think(dt: float) -> void:
 						look_t = WALK_LOOK_AGAIN
 					elif req < 0:
 						req = A_APPROACH
-			_ground(dt)
 		A_APPROACH:   # 0x822e0190
 			if _in_water():
 				_splash()
@@ -310,27 +317,22 @@ func _think(dt: float) -> void:
 					if _blocked():
 						vel.x = -vel.x
 						aim_t = 0.0
-			_ground(dt)
 		A_WINDUP:
 			if _in_water():
 				if req < 0:
 					req = A_SWIM
 			elif _frame_index() == WINDUP_END_FRAME and req < 0:
 				req = A_SPIT
-			_ground(dt)
 		A_SPIT:
 			vel.x -= 1.2 * vel.x * dt
 			if t >= 0.8 and req < 0: req = A_RELEASE
-			_ground(dt)
 		A_RELEASE:
 			if anim_finished() and req < 0: req = A_WALK
-			_ground(dt)
 		A_SWIM:   # 0x822e0558
 			_water_follow()
 			phase += SWIM_RATE * dt
 			swim_t -= dt
 			vel = Vector2(0, sin(phase) * SWIM_AMP)
-			position += vel * dt
 			if not _in_water(true):
 				if req < 0:
 					req = A_WALK
@@ -363,12 +365,8 @@ func _think(dt: float) -> void:
 					_splash()
 				leap_t += dt
 				vel.y += LEAP_G * dt + 0.4 * leap_t * leap_t
-			if req < 0:   # the base Move adds the velocity left after the action setup (swim zeroes it)
-				position += vel * dt
 		A_DEATH:   # 0x822e0ce8
-			if gravity:
-				vel.y = minf(vel.y + LAND_G * dt, 510.0)
-			position += vel * dt
+			# gravity: the base step while the probes stay registered (a death in swim / leap keeps flying up at -200)
 			debris_t += dt
 			if debris_t > DEBRIS_EVERY:
 				debris_t = 0.0
@@ -389,7 +387,6 @@ func _think(dt: float) -> void:
 		var r := req
 		_set_action(r)
 		req = -1
-	position -= vel * dt   # base adds vel*dt; integration is done above
 
 # OPD frame index of the animation step now showing (the exe asks 0x823d4098 for the frame of the current step).
 func _frame_index() -> int:
@@ -459,20 +456,6 @@ func _debris() -> void:
 		return
 	var at := _pt() + Vector2(rng.randf_range(-15.0, 15.0), -20.0 + rng.randf_range(-25.0, 25.0))
 	FxSprite.spawn(par, 0, at)
-
-func _ground(dt: float) -> void:
-	var np := position + Vector2(vel.x * dt, 0)
-	if not _solid(np + Vector2(0, -8)):
-		position.x = np.x
-	if not _solid(position + Vector2(0, 1)):
-		vel.y = minf(vel.y + LAND_G * dt, 480.0)
-		position.y += vel.y * dt
-		var up := BodyProbe.lift_out(_solid, position, 64)
-		if up > 0:
-			position.y -= up
-			vel.y = 0.0
-	else:
-		vel.y = 0.0
 
 # Wall or edge ahead (0x822e18e0): x = pivot + box edge -+ 8 on the moving side (vx <= 0 left), y = the pivot; a wall edge probe there is a wall,
 # else the tile 8 px under the box bottom must be non-empty or it is an edge.
