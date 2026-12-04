@@ -114,6 +114,20 @@ func _init() -> void:
 	await th.wait_for(func(): return int(h.roster[1][NetSession.R_REQ_CH]) == 2)
 	th.check_eq("the client's request shows on its card on the host", int(hs.cards.roster[1][NetSession.R_REQ_CH]), 2)
 	hs._lobby_back()
+	# ---- back from Main Menu / Shop: a new 0xc / 0xd page, the cursor on that right row (grimoire-top.md, shop.md)
+	for sub in [[2, 0x11], [3, 0x3b]]:
+		hs._focus(true)
+		hs.list.index = sub[0]
+		hs._lobby_confirm(sub[0])
+		var open: Node = hs.grimoire if sub[0] == 2 else hs.shop
+		th.check_eq("row %d opens its page: session +0" % sub[0], [open != null, OnlineState.session_last], [true, sub[1]])
+		hs.focus_right = false   # the return must set the focus itself
+		hs._right_index = 0
+		open.closed.emit(false)
+		open.queue_free()
+		th.check_eq("back from page %d: host Preparations, right row %d, left cursor on row 0" % [sub[1], sub[0]],
+			[OnlineState.session_last, hs.focus_right, hs.list.index, hs.left_list.index], [0xc, true, sub[0], 0])
+	hs._lobby_back()
 	# ---- Ready flow
 	h.settings.chapter = 98   # no such level: Ready still works (the exe's init always sets the chapter flag, "No chapter has been selected." never shows)
 	h.settings.chapter = 3
@@ -246,6 +260,7 @@ func _init() -> void:
 	_ok(hs2.popup)
 	th.check_eq("Yes disbands: Create a Team (host)", ends, ["c:client", "h:host"])
 	_survival_checks()
+	await _after_stage_checks()
 	await _blink_checks()
 	_layout_checks()
 	# a client losing the team: OK popup, then Co-op Mode
@@ -292,6 +307,28 @@ func _survival_checks() -> void:
 	rows.shutdown()
 
 # the client's "Seeking additional members..." blinks 0.5 s on / 0.5 s off (MN-multiplayer-lobby-7)
+# Results "Next" online (results.md step 9): the host's lobby is 0xc, a client's 0xd, both from page 0x26 = left list, row 0
+func _after_stage_checks() -> void:
+	port += 1
+	var h := th.net_node("HostAfter")
+	h.host_lobby({"max": 2, "hard": false, "chapter": 1}, port)
+	var c := th.net_node("GuestAfter")
+	c.join_lobby("127.0.0.1", port)
+	await th.wait_for(func(): return c.in_team)
+	h.finalize()
+	await th.wait_for(func(): return c.state == NetSession.State.FINALIZED)
+	h.return_to_lobby()
+	c.return_to_lobby()
+	for n in [h, c]:
+		OnlineState.session_last = 0x26   # set by main.gd _stage_done
+		var s := _screen(n)
+		await process_frame
+		th.check_eq("after a stage: %s Preparations, left list row 0" % ("host" if n == h else "client"),
+			[s._key, s.focus_right, s.left_list.index], ["host_prep" if n == h else "client_prep", false, 0])
+		s.queue_free()
+	h.shutdown()
+	c.shutdown()
+
 func _blink_checks() -> void:
 	var n := th.net_node("BlinkHost")
 	port += 1

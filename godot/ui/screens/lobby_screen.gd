@@ -349,7 +349,20 @@ func _lobby_confirm(i: int) -> void:   # right list
 				MenuList.sfx(MenuList.SE_NG)
 			else:
 				_enter(Mode.CHAPTERS)
-		_: super(i)
+		_:
+			super(i)   # Main Menu / Shop open over the lobby
+			if grimoire != null:
+				grimoire.closed.connect(_sub_page_closed)
+			elif shop != null:
+				shop.closed.connect(_sub_page_closed)
+
+# Back from Main Menu (0x11) / Shop (0x3b): the exe builds a new 0xc (host) / 0xd (client) page: start row = the right row of the page left, the left list on its
+# first row, the team chapter rule again (grimoire-top.md "Page graph", shop.md exit, multiplayer-lobby.md ctor).
+func _sub_page_closed(_changed: bool) -> void:
+	_left_cursor = 0
+	_was_ready = false
+	_start_focus()
+	_enter(Mode.LOBBY)
 
 func _lobby_back() -> void:
 	if card_mode:

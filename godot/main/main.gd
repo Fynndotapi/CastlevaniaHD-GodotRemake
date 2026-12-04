@@ -185,6 +185,7 @@ func _net_lost_at_results(session: StageSession, why: String) -> void:
 func _stage_done() -> void:
 	if get_parent() is SceneFlow and net != null and net.lobby and not net._closed:
 		net.return_to_lobby()
+		OnlineState.session_last = 0x26   # from Results: the host's 0xc / a client's 0xd opens on the left list (results.md step 9)
 		get_parent().go.call_deferred("online_lobby")
 	elif get_parent() is SceneFlow and net != null and net.lobby:   # the team is gone (host loss, result -4): Co-op Mode with the exe's text 16/556
 		get_parent().go.call_deferred("online", {"page": OnlineMenu.Page.MATCH, "notice": NetSession.reason_text("lost" if StageSession.survival() else "disbanded")})
