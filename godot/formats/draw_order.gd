@@ -37,6 +37,8 @@ static func layer_depth(layer: int, depth: float) -> int:
 	if layer >= 5:
 		return FRONT
 	if layer <= 2:
+		if depth < 10000.0:   # behind _bg.arc (depth 10000): the viscera disc (depth 5000) shows only through the bg picture's hole (V's Xenia capture 2026-12-04)
+			return STAGE_BG - 1
 		if depth < 15065.536:   # in the BG layer below the FG tiles: DLL_PsBeel's parts (depth 10000 + 131.072 x band, docs/enemies/DLL_PsBeel.md "Draw"): one z per 131.072 of depth, between _bg.arc and _fg.arc
 			return STAGE_BG + 1 + clampi(int((depth - 10000.0) / BAND_STEP + 0.0001), 0, 45)
 		return BG_OBJECT

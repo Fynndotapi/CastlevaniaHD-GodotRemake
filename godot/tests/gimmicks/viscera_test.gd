@@ -39,5 +39,5 @@ func _run() -> void:
 	th.check("colour: white at ring 0, 0x333333 at the rim ring", cols[1].is_equal_approx(Color.WHITE) and cols[0].r < 1.0 and absf(cols[0].r - (1.0 - (1.0 - 0.2) / 24.0)) < 1e-3)
 	var last := (23 * 4)
 	th.check("last ring colour reaches 0x333333", absf(cols[last].r - 0.2) < 1e-3, str(cols[last]))
-	th.check("layer 2 depth 5000: behind the room tiles", g.z_index < DrawOrder.STAGE_FG and g.z_index == DrawOrder.layer_depth(2, 5000.0))
+	th.check("layer 2 depth 5000: behind the bg picture (depth 10000) and the room tiles", g.z_index < DrawOrder.STAGE_BG and g.z_index > DrawOrder.BG2 and g.z_index == DrawOrder.layer_depth(2, 5000.0))
 	th.finish()
