@@ -19,7 +19,6 @@ const GLASS_AT := 3.0
 const ARRIVE_DX := 192.0
 const WARP_DX := [-216.0, -108.0, 0.0, 108.0, 216.0]
 const DAM_VOICE := ["VX_DRA_DAM1", "VX_DRA_DAM2", "VX_DRA_DAM3", "VX_DRA_DAM4", "VX_DRA_DAM5", "VX_DRA_DAM7"]
-const FLOOR_RAY := 256
 
 var players: Array = []
 var room_at: Callable = Callable()
@@ -127,18 +126,12 @@ func _tpt() -> Vector2:
 func _room(p: Vector2) -> int:
 	return int(room_at.call(p)) if room_at.is_valid() else 0
 
-func _floor_y(p: Vector2) -> float:   # tile ray 256 px down; NAN without a floor
-	if not is_solid.is_valid():
-		return NAN
-	for i in FLOOR_RAY:
-		if is_solid.call(Vector2(p.x, p.y + i)):
-			return p.y + i
-	return NAN
-
-func _snap(off: float) -> void:   # 0x8224ecc8: y = floor - off
-	var f := _floor_y(position)
-	if not is_nan(f):
-		position.y = f - off
+func _snap(off: float) -> void:   # 0x8224ecc8: the 256 px placement ray (one-way floors count), x truncated to an int, y = floor - off; a miss keeps the position
+	if hit == null:
+		return
+	var p: Variant = BodyProbe.exe_place_hit(hit, position, 256.0)
+	if p != null:
+		position = Vector2(p.x, p.y - off)
 
 func _anim(n: int, loop := false, force := false) -> void:
 	var an := "a%03d" % n

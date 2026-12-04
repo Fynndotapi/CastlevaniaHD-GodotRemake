@@ -20,10 +20,20 @@ func _stub(pos: Vector2) -> Node2D:
 	root.add_child(p)
 	return p
 
-func _make(tg: Node2D, hard := false) -> DraculaForm1:
+func _hit_floor(ty: int, t := 3) -> StageHit:   # a 100 x 100 tile map with one floor row at tile row ty (type 3 solid, 1 one-way)
+	var h := StageHit.new()
+	h.w = 100
+	h.h = 100
+	h.data.resize(h.w * h.h * 2)   # 2 bytes per cell, the type in the second
+	for tx in 100:
+		h.data[(ty * 100 + tx) * 2 + 1] = t
+	return h
+
+func _make(tg: Node2D, hard := false, at := Vector2(600, 600), hit_map: StageHit = null) -> DraculaForm1:
 	var f := DraculaForm1.new()
-	f.position = Vector2(600, 600)
+	f.position = at
 	f.facing = -1
+	f.hit = hit_map if hit_map != null else _hit_floor(44)   # floor y 704
 	root.add_child(f)
 	f.is_solid = func(p: Vector2) -> bool: return p.y >= 700.0
 	f.players = [tg]
@@ -51,7 +61,18 @@ func _run() -> void:
 	var tg := _stub(Vector2(900, 700))
 	var f := _make(tg)
 	th.check("form 1 stats: row 50 HP 800 x boss multiplier, ATK / DEF set", f.boss and f.max_hp >= 800.0 and f.atk > 0.0, str(f.max_hp, " ", f.atk))
-	th.check("Init: state 8, snapped to the floor - 60", f.state == DraculaForm1.S_INTRO and absf(f.position.y - (700.0 - 60.0)) <= 1.0, str(f.position.y))
+	th.check("Init: state 8, snapped to the floor - 60 (BodyProbe.exe_place_hit, floor row y 704)", f.state == DraculaForm1.S_INTRO and absf(f.position.y - (704.0 - 60.0)) <= 1.0, str(f.position.y))
+	var fo := _make(tg, false, Vector2(600.7, 600), _hit_floor(44, 1))
+	th.check("Init: a one-way floor counts, x truncated to an int", absf(fo.position.y - (704.0 - 60.0)) <= 1.0 and fo.position.x == 600.0, str(fo.position))
+	var fm := _make(tg, false, Vector2(600, 300), _hit_floor(60))
+	th.check("Init: no floor within 256 px -> position unchanged", fm.position == Vector2(600, 300), str(fm.position))
+	var fp := _make(tg, false, Vector2(600, 600), _hit_floor(44))
+	fp.state = DraculaForm1.S_DEATH
+	fp.position = Vector2(600, 600)
+	fp._snap(73.0)
+	th.check("S8 sub 9 snap: floor - 73", absf(fp.position.y - (704.0 - 73.0)) <= 1.0, str(fp.position.y))
+	for extra in [fo, fm, fp]:
+		extra.queue_free()
 	# attack pick 30 / 30 / 40
 	var cnt := [0, 0, 0]
 	for i in 10000:
@@ -78,7 +99,7 @@ func _run() -> void:
 	th.check("glass lands: SE_BS_DRA_GLASS, 8 shards", shards_made and SePlayer.played.has(SePlayer.cue(0x163)), str(n_sh))
 	# finish the intro
 	await _run_f(f, 6.0)
-	th.check("intro ends in S1 with five warp points at y = floor - 73", f.warp_pts.size() == 5 and absf(f.warp_pts[2].y - (700.0 - 73.0)) <= 1.0 and f.state != DraculaForm1.S_INTRO, str(f.state, " sub ", f.sub, " busy ", f.busy, " anim ", f.spr.animation, " alpha ", f.alpha, " fx ", f.fx.shown, " c2 ", f.c2))
+	th.check("intro ends in S1 with five warp points at y = floor - 73", f.warp_pts.size() == 5 and absf(f.warp_pts[2].y - (704.0 - 73.0)) <= 1.0 and f.state != DraculaForm1.S_INTRO, str(f.state, " sub ", f.sub, " busy ", f.busy, " anim ", f.spr.animation, " alpha ", f.alpha, " fx ", f.fx.shown, " c2 ", f.c2))
 	# S1: warp to one of the points
 	f._to(DraculaForm1.S_HIDDEN)
 	await _run_f(f, 0.05)
