@@ -53,6 +53,33 @@ func _merman(hit: StageHit, target: Node2D) -> void:
 	th.check("fm68: a death in swim keeps flying up at -200 (no base gravity)", s.vel.y == -200.0 and not s.exe_terrain.registered, "vy %.1f" % s.vel.y)
 	s.queue_free()
 
+func _brauner(hit: StageHit) -> void:
+	var b := EnemyBrauner.new()
+	b.position = Vector2(400, FLOOR - 120)
+	b.hit = hit
+	b.is_solid = hit.point
+	root.add_child(b)
+	b.setup("res://assets/enemies/brau00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/brau00/enemy.json")), null)
+	await physics_frame
+	var t: EnemyTerrain = b.exe_terrain
+	th.check("brau: state 0 registers the frame 0 box probes with gravity", b.state == EnemyBrauner.S_WAIT and t.registered and t.n_feet == 3 and t.gravity_on, "%d %s" % [t.n_feet, t.feet])
+	var air := 0
+	for i in 240:
+		await physics_frame
+		air += 1 if t.in_air else 0
+		if not t.in_air and air > 3:
+			break
+	var fy: float = t.feet[0].y
+	th.check("brau: stands on the floor under the base gravity (feet %.0f)" % fy, not t.in_air and absf(b.position.y + fy + 1.0 - float(FLOOR)) < 3.0 and b.vel.y == 0.0, "air %d y %.2f" % [air, b.position.y])
+	b.state = EnemyBrauner.S_HOVER
+	b.sub = 0
+	await physics_frame
+	th.check("brau: any other state clears +0x11d, +0x125 and the counts", not t.registered and not t.gravity_on and t.n_feet == 0 and t.n_walls == 0)
+	b.state = EnemyBrauner.S_WAIT
+	await physics_frame
+	th.check("brau: back in state 0 it registers again", t.registered and t.gravity_on and t.n_feet == 3)
+	b.queue_free()
+
 func _init() -> void:
 	SePlayer.enabled = false
 	var hit := TestHarness.flat_floor(FLOOR, 60)
@@ -60,4 +87,5 @@ func _init() -> void:
 	target.position = Vector2(5000, FLOOR)
 	root.add_child(target)
 	await _merman(hit, target)
+	await _brauner(hit)
 	th.finish()

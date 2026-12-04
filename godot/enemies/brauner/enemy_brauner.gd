@@ -59,6 +59,7 @@ var pic_alpha := 0.0
 func _init() -> void:
 	art_dir = -1
 	boss = true
+	exe_terrain = EnemyTerrain.new()   # BT-6: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (the man's feet)
 
 func _se(cue: String) -> void:
 	SePlayer.play_cue(cue, position)
@@ -147,7 +148,10 @@ func hittable() -> bool:
 	return state != S_DEATH or sub < 2
 
 func _init_state() -> void:   # Init 0x82268eb8: facing from the set.dat flip, part layers; Think state 0 drops to the floor
-	if is_solid.is_valid():
+	_think_terrain()
+	if hit != null:
+		position.y = BodyProbe.exe_drop(hit, position, exe_terrain.feet[0].y + 1.0)   # base first-frame drop 0x82240cb0 (probe = box bottom)
+	elif is_solid.is_valid():
 		position.y = BodyProbe.drop_to_floor(is_solid, position)
 	play(0, true)
 	for i in 20:
@@ -170,8 +174,18 @@ func _on_death() -> void:   # vt+0x88 0x8226af80: cue WAZA_G; in state 2 the dea
 func contact_flags() -> int:
 	return 0x40000009
 
+# Think 0x8226a990 (every update): state 0 sets +0x11d = 1 and 0x82243b08(this, 0) (frame 0 box 0 -> probes), every other state +0x11d = 0, +0x125 = 0, counts 0.
+func _think_terrain() -> void:
+	if state == S_WAIT:
+		exe_terrain.gravity_on = true
+		register_frame_box(0)
+	else:
+		exe_terrain.gravity_on = false
+		exe_terrain.clear()
+
 func _think(dt: float) -> void:
 	tf = true
+	_think_terrain()
 	if wall != null:   # 0x82271420
 		wall.flipped = facing != art_dir
 		wall.step(dt)
