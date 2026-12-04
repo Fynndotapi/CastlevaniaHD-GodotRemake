@@ -112,6 +112,16 @@ func _run() -> void:
 	cv.step(0.37)
 	th.check("the vector is always a unit vector, 30 deg from z", absf(cv.sway_vec.length() - 1.0) < 1e-5 and cv.sway_vec.z >= cos(PI / 6.0) - 1e-5)
 	th.check("player impulse = normalized direction x 200 (zero passes through)", GimmickCell.player_impulse(Vector2(3, 4)).is_equal_approx(Vector2(120, 160)) and GimmickCell.player_impulse(Vector2.ZERO) == Vector2.ZERO)
+	for jdt in [DT, Player.DT_MAX]:   # 0x82384a80 two loops (velocities, then positions): the jelly stays a quiver, never grows (ch3 bug 2026-12-04)
+		var cj := GimmickCell.add_to(so, Vector2(1700, 400), 2)
+		cj.set_physics_process(false)
+		var jmax := 0.0
+		for i in int(60.0 / jdt):
+			cj.step(jdt)
+			for nd in cj.nodes:
+				jmax = maxf(jmax, (nd.disp as Vector2).length())
+		th.check("jelly bounded over 60 s at dt %.4f: max displacement < size / 4" % jdt, jmax < cj.size / 4.0, "%.1f" % jmax)
+		cj.free()
 	var ci := GimmickCell.add_to(so, Vector2(1500, 400), 0)
 	ci.set_physics_process(false)
 	_to_state(ci, 3)

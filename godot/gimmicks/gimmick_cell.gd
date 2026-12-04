@@ -205,7 +205,9 @@ func _jelly(dt: float) -> void:
 		for m in _neigh(n):
 			sum += nodes[m].disp - nd.disp
 		nd.vel += sum * K * dt
-		nd.disp += nd.vel * dt
+	for nd in nodes:   # second loop of 0x82384a80: positions move only after every velocity is updated (one combined loop diverged: ch3 cells grew to the screen)
+		if not (nd.pinned or nd.dent):
+			nd.disp += nd.vel * dt
 	if energy < ENERGY_MIN:   # settled: after 1 s the cell quivers again (new delays frand(0, 0.3), kicks re-armed)
 		quiver_t += dt
 		if quiver_t >= 1.0:
