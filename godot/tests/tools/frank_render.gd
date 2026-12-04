@@ -159,5 +159,8 @@ func _force(s: int) -> void:
 	for m in ms:
 		if m.bolt != null and is_instance_valid(m.bolt) and not m.bolt.launched:
 			m.bolt.finish()
+		# A forced entry while the AI is mid-leap would keep +0x11d = 0 and the climbing vel (the exe never enters a state from S_AIR): start from a clean ground state.
+		m.exe_terrain.gravity_on = true
+		m.vel = Vector2.ZERO
 		m.state = EnemyCreature.S_IDLE
 		m._go(s)
