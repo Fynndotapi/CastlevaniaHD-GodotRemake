@@ -36,14 +36,15 @@ var creaked := false     # +0xf3b1
 var t := 0.0             # +0xf3ac
 var die_len := 1.0       # +0xf3a8 = length of anim 4 (FUN_823d3460(sprite, 4))
 var _wrapped := false    # part +0x4a == 0: the anim reached its end / wrapped on the last advance
-var on_ground: Callable = Callable()   # stage hook: floor test (makes the stage use the land sweep for the fall)
 
 func _init() -> void:
 	art_dir = -1
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame); the exe point is the feet
 
 # Init 0x82335978: part vt+0xc0(0), the first-frame drop 0x82243b08(this, 0x12) (frame 18's box, bottom 0 = the feet), part flip from +0x78
 # (>= 0 -> flip 2 = facing right), part 0 hidden, anim 0 looped. The facing comes from the chest's p1 (0x8224c478 flag: p1 != 0 -> right).
 func _init_state() -> void:
+	register_frame_box(18)   # 0x82243b08(this, 0x12)
 	state = S_HIDDEN   # +0xf3b0 (woke) is the ctor's: Init does not clear it
 	creaked = false
 	t = 0.0
@@ -179,7 +180,7 @@ func _think(dt: float) -> void:
 				return
 		S_GONE:
 			return
-	if on_ground.is_valid() and not on_ground.call():   # 0x82240348(this, -1, 0): airborne
+	if exe_terrain.in_air:   # 0x82240348(this, -1, 0): airborne (+0x126); on top of the base fall
 		vel.y += GRAVITY * dt
 
 func _opd_frame() -> int:   # 0x823d4098: the OPD frame id the part shows

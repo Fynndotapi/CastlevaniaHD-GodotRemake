@@ -12,6 +12,7 @@ static func _kinds() -> Dictionary:
 		"axe_am": [EnemyAxeKnight, "axe_am"],
 		"matan0": [EnemyMoldyCorpse, "matan0"],
 		"grasha": [EnemyGlasyaLabolas, "grasha"],
+		"mimi00": [EnemyMimic, "mimi00"],
 	}
 
 func _map() -> StageHit:
