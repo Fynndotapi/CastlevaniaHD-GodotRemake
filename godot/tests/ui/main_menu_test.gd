@@ -97,6 +97,8 @@ func _init() -> void:
 	th.check_eq("lobby back -> row 0", f.current.list.index, 0)
 	f.go("online")
 	f.current.to_main_menu.emit()
+	th.check_eq("online B -> leave page", f.current_name, "network_error")
+	await th.wait_until(func(): return f.current_name == "main_menu", 240, "leave page -> main menu")
 	th.check_eq("online back -> Multiplayer", f.current.list.index, 1)
 	f.current.list.handle("menu_cancel")
 	f.current.popup.press("menu_ok", true)
