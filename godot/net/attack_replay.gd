@@ -1,14 +1,17 @@
 # Online attack replay, Survival (docs/SURVIVAL.md "Sonnet fix list: replication" RP-1..6, "RP build notes"). The exe replays every player's attack records on every console
 # (real objects owned by the copy, 0x8244ca98 / 0x824626f0) and judges the damage on the VICTIM's console. Here:
-# - the owner's attack code calls `record_*` / `record` (a recorded class sets REPLAYED on its own object: the attacker-side PvpTarget path is off for it);
+# - the owner's attack code calls `record_*` / `record` (a recorded class sets OWNED on its own object: the attacker-side PvpTarget path is off for it, its VIS mirror and sound relay are off);
 # - NetSession sends up to MAX_PER_TICK records per PLAYER tick in the reliable ordered ATK message [ATK, slot, [record, ...]], the host relays it when the roster is above 2;
-# - the receiver calls `apply`: the registry `type -> Callable(copy, record)` spawns the same class on the copy. The object is hidden (the owner's VIS stream still draws it), listed in
-#   `stage.bones` (local attacks break it, RP-3, sending nothing) and carries a ReplayVictim: it tests only the LOCAL player, calls Pvp.victim_hit and sends PVP_REPORT (RP-2).
+# - the receiver calls `apply`: the registry `type -> Callable(copy, record)` spawns the same class on the copy. The object is the VISIBLE one on that console (the owner's VIS stream skips
+#   OWNED objects, NetVisuals._walk), carries a ReplayVictim (tests only the LOCAL player, calls Pvp.victim_hit and sends PVP_REPORT, RP-2); bones / scythes are also listed in
+#   `stage.bones` (local attacks break them, RP-3, sending nothing).
 # Unregistered classes keep the VIS visual and the attacker-side PvpTarget path. Record = [id, type, kind, slot, args].
 class_name AttackReplay extends RefCounted
-enum { SWING = 1, BONE, SCYTHE }          # record types
+enum { SWING = 1, BONE, SCYTHE, CUT, CAST, BODY }       # record types
+const Cast := ReplayKinds.Cast                           # CAST subtypes (the record's kind)
+const Cut := ReplayKinds.Cut                             # CUT kinds: the owner's console ended the swing early
 const MAX_PER_TICK := 32
-const OWNED := "replayed"                 # meta on the owner's own object: this attack was recorded (its attacker-side PvpTarget hits are off)
+const OWNED := "replayed"                 # meta on the owner's own object: this attack was recorded (attacker-side PvpTarget hits, VIS mirror and sound relay are off)
 const COPY := "replay_copy"               # meta on a replayed object on the receiving console: PlayerDamage skips it (ReplayVictim judges it through Pvp.victim_hit)
 const BONE_FLAGS := 0x80000009            # INFERRED: a player-owned bone = the enemy bone's 0x40000009 with owner bit 0x80000000 (struck() bursts it in Survival only)
 
@@ -18,11 +21,16 @@ var registry := {}                        # type -> Callable(copy: Player, rec: 
 var received := 0                         # records applied here (tests)
 var max_batch := 0                        # the largest ATK batch received (tests)
 var _next_id := 0
+var _body_frame := -10                    # physics frame / animation of the last body-box record (record_body: one record per run of the animation)
+var _body_anim := ""
 
 func _init() -> void:
 	registry[SWING] = _spawn_swing
 	registry[BONE] = _spawn_bone
 	registry[SCYTHE] = _spawn_scythe
+	registry[CUT] = _cut
+	registry[CAST] = _spawn_cast
+	registry[BODY] = _spawn_body
 
 func setup(p_net: NetSession) -> void:
 	net = p_net
@@ -38,11 +46,57 @@ static func record(player: Player, type: int, kind: int, args: Array) -> bool:
 	r._next_id += 1
 	return true
 
-## The plain sword swing (item type SWORD): weapon folder, power, flags, re-hit, stance offset, facing, air / crouch.
+## The weapon swing (any item type; docs/SURVIVAL.md "Build status"): weapon folder, power, flags, re-hit, weapon offset, facing, air / crouch, item id, anim, pivot, speed, loop.
+## A swing whose region is the body animation box (Yoko) is a BODY record. Marks the weapon sprite (the VIS stream skips it).
 static func record_swing(a: CharacterAttack) -> bool:
-	if not a.attacking or a.sf == null or a.weapon_dir == "" or a.art_mode != 0 or a.item_type != WeaponTypes.SWORD or not a.replayable():
+	if not a.attacking or not a.replayable():
 		return false
-	return record(a.player as Player, SWING, a.kind, [a.weapon_dir, a.power(), a.flags, a.rehit_time, a.weapon_offset_y(), a._facing(), a.air, a.crouch, a.weapon_id])
+	if a.replayed:   # replaces a swing still running (a press that cut it): its replay ends first
+		record_cut(a.player as Player, Cut.SWING)
+	if a.replay_body():
+		return record(a.player as Player, BODY, 1, [a.power(), a.flags, a.rehit_time, a.body_anim()])
+	if a.sf == null or a.weapon_dir == "" or a.art_mode != 0:
+		return false
+	return _record_weapon(a, a.power(), a.flags, a.rehit_time, a.replay_offset(), 1.0, false)
+
+## A weapon art's hit object (art_start mode 2): the weapon animation at the art's speed with the art's numbers.
+static func record_art(a: CharacterAttack, snap: Dictionary, speed: float, loop: bool) -> bool:
+	if a.sf == null or a.weapon_dir == "":
+		return false
+	return _record_weapon(a, float(snap.get("power", 0.0)), int(snap.get("flags", 0)), float(snap.get("rehit_time", 0.0)), a.replay_offset() + a._draw_off(), speed, loop)
+
+static func _record_weapon(a: CharacterAttack, power: float, flags: int, rehit: float, off: Vector2, speed: float, loop: bool) -> bool:
+	if not record(a.player as Player, SWING, a.kind, [a.weapon_dir, power, flags, rehit, off, a._facing(), a.air, a.crouch, a.weapon_id, String(a.anim), a.replay_pivot(), speed, loop]):
+		return false
+	a.spr.set_meta(OWNED, true)
+	return true
+
+## The owner's console ended an attack early (CharacterAttack._end / art_stop outside a normal run-out): the copies cut their replay.
+static func record_cut(player: Player, what: int) -> void:
+	record(player, CUT, what, [])
+
+## A body-animation-box attack (dive kick, spin, martial art): one record per run of the body animation (called every frame of the attack, true while it is recorded).
+static func record_body(player: Player, power: float, flags: int, rehit: float) -> bool:
+	var r: AttackReplay = player.replay if player != null else null
+	if r == null or r.net == null or player.use_script or player.spr == null:
+		return false
+	var f := Engine.get_physics_frames()
+	var anim := String(player.spr.animation)
+	var fresh := f - r._body_frame > 1 or r._body_anim != anim
+	r._body_frame = f
+	r._body_anim = anim
+	if fresh:
+		record(player, BODY, 0, [power, flags, rehit, anim])
+	return true
+
+## A weapon cast object (slash, sickle, chakram, tomahawk, nunchaku, bullet) of `atk`'s player: `args` = the spawn extras of its subtype. Marks the owner's object and its weapon snapshot.
+static func record_cast(atk: CharacterAttack, sub: int, o: Node2D, args: Array) -> void:
+	var snap: Dictionary = o.get_meta("snap", {})
+	var head := [float(snap.get("power", atk.power())), int(snap.get("flags", atk.flags)), float(snap.get("rehit_time", atk.rehit_time))]
+	if record(atk.player as Player, CAST, sub, head + args):
+		o.set_meta(OWNED, true)
+		snap["replayed"] = true   # CharacterAttack._apply_boxes: no attacker-side PvpTarget hit for this object
+		o.set_meta("snap", snap)
 
 ## A bone (the Skeleton soul's, also the skeleton form's): tier, facing, power, re-hit, spin, launch point. Marks the owner's bone.
 static func record_bone(player: Node, b: SomaSoulShot, rehit: float, key: int) -> void:
@@ -53,6 +107,15 @@ static func record_bone(player: Node, b: SomaSoulShot, rehit: float, key: int) -
 static func record_scythe(player: Node, s: CharlotteDeathscythe, rehit: float) -> void:
 	if record(player as Player, SCYTHE, 1, [s.position, s.heading, s.flipped, s.power, s.dir, rehit]):
 		s.set_meta(OWNED, true)
+
+## True when `n` or an ancestor is an object of a recorded attack (owner side) or a replayed copy: its sound cues are local only (Player.attack_cue), the other consoles play their own copy's.
+static func in_replay(n: Node) -> bool:
+	var a := n
+	while a != null:
+		if a.has_meta(OWNED) or a.has_meta(COPY):
+			return true
+		a = a.get_parent()
+	return false
 
 ## Up to MAX_PER_TICK queued records (the rest wait for the next PLAYER tick).
 func take() -> Array:
@@ -81,22 +144,25 @@ func local_player() -> Player:
 func _world() -> Node2D:
 	return net.objs.get_parent() as Node2D
 
-## Marks a replayed object (never re-collected by this console's VIS stream, skipped by PlayerDamage), adds it to the world, lists it in `stage.bones` and gives it its victim walk.
+## Marks a replayed bone / scythe (never re-collected by this console's VIS stream, skipped by PlayerDamage), adds it to the world, lists it in `stage.bones` and gives it its victim walk.
 func _adopt(o: Node2D, rec: Array, regions: Callable, power: float, flags: int, rehit: float) -> void:
-	o.set_meta(NetVisuals.REPLICA, true)
-	o.set_meta(COPY, true)
-	o.visible = false
+	_mark_copy(o)
 	_victim(o, rec, regions, power, flags, rehit)
 	net.objs.bones = net.objs.bones.filter(func(b): return is_instance_valid(b))
 	net.objs.bones.append(o)
 	o.tree_exiting.connect(_forget.bind(o))
 
+func _mark_copy(o: Node) -> void:
+	o.set_meta(NetVisuals.REPLICA, true)
+	o.set_meta(COPY, true)
+
 ## The victim walk of a replayed object: a child that tests `regions` against the local player only (RP-2).
-func _victim(o: Node, rec: Array, regions: Callable, power: float, flags: int, rehit: float) -> void:
+func _victim(o: Node, rec: Array, regions: Callable, power: float, flags: int, rehit: float, on_touch := Callable()) -> void:
 	var v := ReplayVictim.new()
 	v.replay = self
 	v.attacker = int(rec[3])
 	v.regions = regions
+	v.on_touch = on_touch
 	v.power = power
 	v.flags = flags
 	v.rehit = TargetRehit.clamp_time(rehit)
@@ -109,9 +175,30 @@ func _spawn_swing(copy: Player, rec: Array) -> void:
 	var a: Array = rec[4]
 	var s := ReplaySwing.new()
 	s.setup_swing(copy, a)
-	s.set_meta(NetVisuals.REPLICA, true)
+	_mark_copy(s)
 	_victim(s, rec, Callable(s, "boxes"), float(a[1]), int(a[2]), float(a[3]))
 	copy.add_child(s)
+
+func _spawn_body(copy: Player, rec: Array) -> void:
+	var a: Array = rec[4]
+	var b := ReplayBody.new()
+	b.copy = copy
+	b.anim = StringName(a[3])
+	b.swing = int(rec[2]) == 1
+	for c in copy.get_children():   # the owner records again after a frame without a box: the same run replaces its running replay
+		if c is ReplayBody and c.anim == b.anim and not c.is_queued_for_deletion():
+			c.queue_free()
+	_mark_copy(b)
+	_victim(b, rec, Callable(b, "rects"), float(a[0]), int(a[1]), float(a[2]))
+	copy.add_child(b)
+
+## CUT: the owner's console ended its swing early; the copy's swing replays (weapon sprite swing, body-box swing) end.
+func _cut(copy: Player, rec: Array) -> void:
+	if int(rec[2]) != Cut.SWING:
+		return
+	for c in copy.get_children():
+		if c is ReplaySwing or (c is ReplayBody and c.swing):
+			c.queue_free()
 
 func _spawn_bone(_copy: Player, rec: Array) -> void:
 	var a: Array = rec[4]
@@ -150,6 +237,53 @@ func _spawn_scythe(copy: Player, rec: Array) -> void:
 		s.target_pt = _target_point.bind(tgt)
 	_adopt(s, rec, Callable(s, "hit_rects"), s.power, SomaSoulDeath.FLAGS, float(a[5]))
 	_world().add_child(s)
+
+## CAST: args = [power, flags, re-hit, extras...] (record_cast). The object is the same weapon class at the owner's spawn point, drawn by itself; it is not breakable by other players
+## (rule 9: weapon objects carry no flag-8 region), so it is not listed in `stage.bones`. A contact ends the sickle / chakram / tomahawk / bullet as on the owner's console.
+func _spawn_cast(copy: Player, rec: Array) -> void:
+	var a: Array = rec[4]
+	var o: Node2D = null
+	var touch := Callable()
+	var hit_pt: Variant = net.objs.hit.point if net.objs.hit != null else null
+	match int(rec[2]):
+		Cast.SLASH:
+			var s := WeaponSlash.new()
+			s.setup(int(a[3]), int(a[4]), 0.0)
+			s.position = a[5]
+			o = s
+		Cast.THROWN:
+			var t := WeaponThrown.new()
+			t.setup(int(a[3]), int(a[4]))
+			t.position = a[5]
+			if hit_pt != null:
+				t.is_solid = hit_pt
+			touch = t.stop.bind(false)
+			SePlayer.play(WeaponThrown.CAST_SE, t.position)
+			o = t
+		Cast.TOMAHAWK:
+			var h := WeaponTomahawk.new()
+			h.setup(int(a[3]))
+			h.position = a[4]
+			h.terrain = net.objs.hit
+			touch = h.struck
+			o = h
+		Cast.NUNCHAKU:
+			var n := WeaponNunchaku.new()
+			n.setup(int(a[3]), copy)
+			o = n
+		Cast.GUN_SHOT:
+			var g := WeaponGunShot.new()
+			g.setup(int(a[3]), a[4], bool(a[5]))
+			if hit_pt != null:
+				g.is_solid = hit_pt
+			touch = g.struck
+			SePlayer.play(WeaponGunShot.SE_SHOT, g.position)
+			o = g
+	if o == null:
+		return
+	_mark_copy(o)
+	_victim(o, rec, Callable(o, "hit_rects"), float(a[0]), int(a[1]), float(a[2]), touch)
+	_world().add_child(o)
 
 ## Survival target of a replayed scythe: the nearest player other than its owner (from the throw point, as the owner's does).
 func _nearest_other(copy: Player, from: Vector2) -> Player:

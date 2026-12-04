@@ -491,6 +491,9 @@ static func attack_se(n: Node, id: int, pos: Variant = null) -> void:
 	attack_cue(n, SePlayer.cue(id), pos)
 
 static func attack_cue(n: Node, cue_name: String, pos: Variant = null) -> void:
+	if AttackReplay.in_replay(n):   # a recorded object (its copy plays the cue on every other console) or a replayed copy (this console's own): local only, never announced
+		SePlayer.play_cue(cue_name, pos)
+		return
 	var p := _sound_owner(n)
 	if p != null:
 		p.se_cue(cue_name, pos)
@@ -502,6 +505,8 @@ static func attack_cue(n: Node, cue_name: String, pos: Variant = null) -> void:
 static func attack_loop(n: Node, id: int, pos: Variant = null) -> AudioStreamPlayer2D:
 	var cue_name := SePlayer.cue(id)
 	var h := SePlayer.play_loop_cue(cue_name, pos)
+	if AttackReplay.in_replay(n):   # as attack_cue: local only
+		return h
 	var p := _sound_owner(n)
 	if p == null or cue_name == "":
 		return h
@@ -716,7 +721,11 @@ func _kick_touches(power := -1.0, rehit := KICK_REHIT) -> bool:   # the shared t
 	var a = attack_rect()
 	if a == null or attack == null:
 		return false
-	return attack.hit_targets([a], {}, kick_power() if power < 0.0 else power, KICK_FLAGS, attack.rehit, rehit, true)
+	var pw := kick_power() if power < 0.0 else power
+	attack.skip_pvp = AttackReplay.record_body(self, pw, KICK_FLAGS, rehit)   # Survival online: the other consoles replay the kick / spin box and judge it on the victim's console
+	var touched := attack.hit_targets([a], {}, pw, KICK_FLAGS, attack.rehit, rehit, true)
+	attack.skip_pvp = false
+	return touched
 
 # --- MP (COMBAT.md "MP: cost, regeneration"): vt+0x90 / vt+0x94 ---
 func mp_available() -> float:

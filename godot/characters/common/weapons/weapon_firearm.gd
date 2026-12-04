@@ -40,7 +40,7 @@ static func hits(atk: Node) -> void:
 			continue
 		var snap: Dictionary = o.get_meta("snap", {})
 		var guard := _guard_contact(atk, rects)
-		var touched: bool = atk.hit_targets(rects, o.done, snap.get("power", atk.power()), snap.get("flags", atk.flags), atk.rehit_of(snap.get("kind", atk.kind)), snap.get("rehit_time", atk.rehit_time))
+		var touched: bool = atk._apply_boxes(rects, o.done, snap)   # power, flags, re-hit list and time from the weapon snapshot; a recorded shot skips the PvP targets
 		if touched and o.has_method("struck"):
 			o.struck(guard)
 

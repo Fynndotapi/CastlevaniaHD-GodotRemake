@@ -30,6 +30,10 @@ static func fire(atk: Node) -> void:
 	atk.set_meta("casts", arr)
 	var w: Node = pl.get_parent() if pl.get_parent() != null else atk
 	w.add_child(o)
+	if o is WeaponTomahawk:
+		AttackReplay.record_cast(atk, ReplayKinds.Cast.TOMAHAWK, o, [o.dir, o.position])
+	elif o is WeaponNunchaku:
+		AttackReplay.record_cast(atk, ReplayKinds.Cast.NUNCHAKU, o, [o.dir])
 
 # Hook of SomaAttack._physics_process: hit tests of the live objects (shared re-hit list). The Tomahawk is stopped by its first contact (vt+0x90), the Nunchakus pass through.
 static func hits(atk: Node) -> void:

@@ -105,4 +105,5 @@ static func fire(atk: Node) -> WeaponGunShot:
 	w.add_child(s)
 	w.add_child(c)
 	SePlayer.play(SE_SHOT, s.position)
+	AttackReplay.record_cast(atk, ReplayKinds.Cast.GUN_SHOT, s, [d, atk._cast_point(), low])
 	return s

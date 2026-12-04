@@ -182,7 +182,10 @@ func _hits() -> void:
 		atk.hit_enemy.connect(_on_art_hit)
 	var bs := art_boxes()
 	if not bs.is_empty():
-		atk._apply_boxes(bs, hit_done, {"kind": REHIT_KIND, "power": pw, "flags": art_flags(art), "rehit_time": art_rehit(art)})
+		var fl := art_flags(art)
+		var rt := art_rehit(art)
+		var rec := player.attack_rect() != null and AttackReplay.record_body(player, pw, fl, rt)   # the body frame's box 1 is replayed on the other consoles (the Sonic Strike body box is not: INFERRED shape)
+		atk._apply_boxes(bs, hit_done, {"kind": REHIT_KIND, "power": pw, "flags": fl, "rehit_time": rt, "replayed": rec})
 
 func _on_art_hit(_e, _dmg) -> void:
 	if running >= 0:

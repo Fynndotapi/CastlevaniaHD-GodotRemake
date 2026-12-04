@@ -84,6 +84,9 @@ func _load_sprite(dir: String) -> void:
 	spr.sprite_frames = sf
 	spr.material = OpdLoader.make_material(dir)
 
+func replay_pivot() -> Variant:   # _load_sprite above: a canvas-origin whip set with its pivot at the feet
+	return Vector2.ZERO if weapon_pivot and weapon_dir != "" else null
+
 func _resolve_body() -> void:   # stance defaults; _on_swing_start picks the real air anim
 	for i in 3:
 		body_ids[i] = _opd([stand_anim, crouch_anim, air_rise_anim][i])

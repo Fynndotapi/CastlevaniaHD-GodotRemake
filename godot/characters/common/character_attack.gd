@@ -22,7 +22,8 @@ var air := false                      # swing started airborne (overlay 0x19)
 var crouch := false                   # swing is state 0x18
 var from_dash := false                # swing came out of a back-dash (previous state 6)
 var attacking := false
-var replayed := false                 # this swing was recorded for the other consoles (AttackReplay): no attacker-side PvP hits
+var replayed := false                 # this swing / art was recorded for the other consoles (AttackReplay): no attacker-side PvP hits
+var skip_pvp := false                 # the walk running now belongs to a recorded object (cast object snap "replayed", kick, art): no attacker-side PvP hits
 var item_type := -1                   # weaponset item type (rec+4); only the shared layer and the per-character tables read it
 var char_id := 0                      # character id for the PlayerOverrides record; 0 = taken from `def` when the subclass has one, else Soma
 var locks_movement := false           # a swing that lands keeps the player rooted to its end: rec+8 bit 0x4000 clear (PlayerSystems.locks_movement); with it the swing is cut at landing
@@ -364,9 +365,28 @@ func _start() -> void:
 	_on_swing_start()
 	replayed = AttackReplay.record_swing(self)   # Survival online: the other consoles replay and judge this swing (RP-1 / RP-2)
 
-## Virtual: the swing's boxes are the plain weapon-frame boxes of boxes() (a subclass with its own box set is not replayed, ReplaySwing).
+## Virtual: the swing's boxes are the plain weapon-frame boxes of boxes() at replay_offset() (ReplaySwing), or the body box (replay_body); false = not replayed.
 func replayable() -> bool:
 	return true
+
+## Virtual: the weapon frame offset from the player's feet of the current stance (boxes() and the drawn weapon).
+func replay_offset() -> Vector2:
+	return Vector2(0.0, weapon_offset_y())
+
+## Virtual: the weapon OPD is loaded with its canvas pivot at this origin (null = plain load).
+func replay_pivot() -> Variant:
+	return null
+
+## Virtual: the swing's hit region is the body animation's box 1 (ReplayBody), not the weapon frame.
+func replay_body() -> bool:
+	return false
+
+## The recorded swing ends: a cut (hurt, landing, back-dash, weapon change) is announced so the copies cut their replay; a run-out ends on its own there (same weapon animation).
+func _end_replay(ran_out: bool) -> void:
+	if replayed and not ran_out and attacking:
+		AttackReplay.record_cut(player as Player, ReplayKinds.Cut.SWING)
+	replayed = false
+	spr.remove_meta(AttackReplay.OWNED)   # the VIS stream draws the weapon sprite again (no-op when it was not marked)
 
 ## Attack voice (0x830a19f8 -> 0x830ac3d8 random 1..4; the swing Enters roll 6 for the default / knuckle class and 5 for two-handers).
 ## Each roll clears the pending variant first, then sets its own with 30 %, so the last roll wins. Override for another voice rule.
@@ -395,8 +415,8 @@ func _measure_body() -> float:
 	return t
 
 func _end(ran_out := false) -> void:
+	_end_replay(ran_out)
 	attacking = false
-	replayed = false
 	spr.visible = false
 	recovery = ""
 	if ran_out and "on_ground" in player and player.on_ground:
@@ -520,9 +540,15 @@ func art_start(hand: int, mode: int, snap: Dictionary, speed := 1.0, loop := fal
 	crouch = false
 	if sf != null:
 		spr.visible = true
+		if mode == 2:   # the art's weapon object hits: the other consoles replay it and judge it on the victim's console
+			replayed = AttackReplay.record_art(self, snap, speed, loop)
 
 ## Weapon object off (mode 0).
 func art_stop() -> void:
+	if art_mode == 2 and replayed and not attacking:
+		AttackReplay.record_cut(player as Player, ReplayKinds.Cut.SWING)
+		replayed = false
+		spr.remove_meta(AttackReplay.OWNED)
 	art_mode = 0
 	spr.visible = false
 
@@ -572,7 +598,7 @@ func _targets() -> Array:
 	var out := enemies.duplicate()
 	if stage != null:
 		out.append_array(stage.all_enemies())
-	if replayed:   # a recorded swing is judged on the victim's console (RP-2): the attacker-side PvpTarget path is off for it
+	if replayed or skip_pvp:   # a recorded swing / object is judged on the victim's console (RP-2): the attacker-side PvpTarget path is off for it
 		out = out.filter(func(e): return not (e is PvpTarget))
 	return out
 
@@ -617,8 +643,12 @@ func _physics_process(dt: float) -> void:
 
 # Candles, bones and enemies against a list of world attack boxes. `done` holds the candles / bones this attack already hit (once per swing / slash);
 # enemies go through the shared target re-hit list. `snap` = the weapon fields a cast object kept from its cast (kind, power, flags, rehit_time).
-func _apply_boxes(bs: Array, done: Dictionary, snap := {}) -> void:
-	hit_targets(bs, done, snap.get("power", power()), snap.get("flags", flags), rehit_of(snap.get("kind", kind)), snap.get("rehit_time", rehit_time))
+func _apply_boxes(bs: Array, done: Dictionary, snap := {}) -> bool:
+	var was := skip_pvp
+	skip_pvp = was or snap.has("replayed")   # a recorded cast object / art: judged on the victim's console
+	var touched := hit_targets(bs, done, snap.get("power", power()), snap.get("flags", flags), rehit_of(snap.get("kind", kind)), snap.get("rehit_time", rehit_time))
+	skip_pvp = was
+	return touched
 
 # The one target walk of every player attack (weapon swing, slash, spell, dive kick, Fuma's spin): the host hit code 0x8244b258 tests the attack boxes against
 # every registered region whose flags carry 0x8 / 0x10 ("can be hit": enemy hurt boxes, candles, breakable shots, and the hit boxes of enemy attacks, which
@@ -735,6 +765,7 @@ func _fire_slash(stg: int, excess: float) -> void:
 	slashes.append(s)
 	var w: Node = player.get_parent() if player.get_parent() != null else self
 	w.add_child(s)
+	AttackReplay.record_cast(self, ReplayKinds.Cast.SLASH, s, [slash_dir, stg, s.position])
 
 # Slashes: hit tests every frame (their own box list, shared re-hit list); freed ones drop out.
 func _slash_hits() -> void:

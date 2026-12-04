@@ -61,16 +61,163 @@ func _heal(p: Player) -> void:   # the victim: no invincibility left, full HP
 	p.knock = false
 	p.hp = p.max_hp
 
-func _swing(p: Player) -> ItemDef:   # starts a swing with the first sword that really swings (a casting row does not); returns it
+func _swing(p: Player, type := WeaponTypes.SWORD) -> ItemDef:   # starts a swing with the first weapon of `type` that really swings (a casting row does not); returns it
 	for r in 400:
 		var d := ItemDef.of(51 + r)
-		if d != null and d.kind == ItemDef.KIND_WEAPON and d.weapon_type() == WeaponTypes.SWORD and d.soma_opd() >= 0:
+		if d != null and d.kind == ItemDef.KIND_WEAPON and d.weapon_type() == type and d.soma_opd() >= 0:
 			p.attack.set_weapon(d)
 			if p.attack.request(0) and p.attack.attacking:
 				return d
 			p.attack.cancel()
 			p.attack.cooldowns = [0.0, 0.0]
 	return null
+
+func _in_world(l: StageLoader, cls: Script, copies: bool) -> Array:   # objects of one class in this console's world: replayed copies, or the owner's own
+	return l.objs.get_parent().get_children().filter(func(n): return is_instance_valid(n) and n.get_script() == cls and n.has_meta(AttackReplay.COPY) == copies and not n.is_queued_for_deletion())
+
+func _free_all(l: StageLoader) -> void:
+	for n in l.objs.get_parent().get_children():
+		if n is WeaponThrown or n is WeaponTomahawk or n is WeaponNunchaku or n is WeaponSlash or n is WeaponGunShot:
+			n.queue_free()
+
+func _on(p: Player, target: Rect2) -> void:   # steps the player's body onto a box
+	p.position += target.get_center() - p.body_rect().get_center()
+
+## One weapon cast class: A fires it, B spawns the same class from the record and is hurt on its own console only; A's attacker-side PvP walk skips the recorded object.
+func _cast_case(label: String, cls: Script, fire: Callable, ld: Array, ends: bool) -> void:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var bp: Player = b.players[1]
+	_free_all(a)
+	_free_all(b)
+	_heal(bp)
+	var hp0 := bp.hp
+	fire.call()
+	var mine := _in_world(a, cls, false)
+	th.check("%s: A made its object" % label, not mine.is_empty())
+	if mine.is_empty():
+		return
+	var o: Node2D = mine[0]
+	var snap: Dictionary = o.get_meta("snap", {})
+	th.check("%s: the owner's object is marked recorded (no VIS mirror, no PvP walk)" % label, o.has_meta(AttackReplay.OWNED) and bool(snap.get("replayed", false)))
+	var pt: Rect2 = a.players[1].body_rect()
+	th.check("%s: A's PvP walk skips it" % label, not ap.attack._apply_boxes([pt], {}, snap) and not ap.attack.skip_pvp)
+	th.check("%s: B spawns the same class from the record" % label, await th.wait_for(func(): return not _in_world(b, cls, true).is_empty(), 120))
+	var cp := _in_world(b, cls, true)
+	if cp.is_empty():
+		return
+	var c: Node2D = cp[0]
+	th.check("%s: the copy is the visible one" % label, c.visible and c.has_meta(NetVisuals.REPLICA))
+	if label == "slash":
+		c.t = 0.0   # the slash only hits for 0.09 s: keep its window open while the test walks B onto it
+	th.check("%s: the copy has a hit region" % label, await th.wait_for(func(): return not c.hit_rects().is_empty(), 60))
+	if not c.hit_rects().is_empty():
+		_on(bp, c.hit_rects()[0])
+	th.check("%s: B loses HP on its own console" % label, await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+	th.check("%s: A untouched" % label, ap.hp == ap.max_hp)
+	var cref: WeakRef = weakref(c)   # the copy frees itself at its end: the wait must not capture the freed node
+	if ends:
+		th.check("%s: the copy ends on its first contact" % label, await th.wait_for(func(): return cref.get_ref() == null or cref.get_ref().hit_rects().is_empty(), 30))
+	_free_all(a)
+	_free_all(b)
+
+func _box1_frame(p: Player) -> Array:   # [anim, frame] of the body sprite with an attack box (box 1), [] without
+	var f := p.spr.sprite_frames
+	for n in f.get_animation_names():
+		for i in f.get_frame_count(n):
+			if HitCheck.frame_boxes(f, n, i).size() > 1:
+				return [n, i]
+	return []
+
+func _bodies(l: StageLoader) -> Array:
+	return l.players[0].get_children().filter(func(n): return n is ReplayBody and not n.is_queued_for_deletion())
+
+## Batch A (docs/SURVIVAL.md "Build status"): the other weapon types, the weapon cast objects, the kick / spin box, VIS / sound suppression and the cut of a swing.
+func _weapon_side(ld: Array, net_a: NetSession) -> void:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var bp: Player = b.players[1]
+	if SkeletonForm.is_skeleton(ap):   # the skeleton test above left A in its bone-thrower form
+		SkeletonForm.revive(ap)
+	th.check("A has its weapon kit back", ap.attack != null)
+	if ap.attack == null:
+		return
+	var atk: CharacterAttack = ap.attack
+	# every weapon type swings through the same record: an axe (not a sword) with its drawn weapon, cut when the owner is hurt
+	_heal(bp)
+	var axe := _swing(ap, WeaponTypes.AXE)
+	th.check("A starts an axe swing", axe != null)
+	if axe != null:
+		th.check("the axe swing was recorded (weapon sprite marked)", atk.replayed and atk.spr.has_meta(AttackReplay.OWNED))
+		var n_with: int = net_a.vis.collect()[0].size()
+		atk.spr.remove_meta(AttackReplay.OWNED)
+		var n_without: int = net_a.vis.collect()[0].size()
+		atk.spr.set_meta(AttackReplay.OWNED, true)
+		th.check("the VIS stream no longer draws a recorded weapon sprite", n_without == n_with + 1, "%d vs %d" % [n_with, n_without])
+		th.check("B spawns the axe swing on A's copy", await th.wait_for(func(): return not _swings(b).is_empty(), 120))
+		var sw := _swings(b)
+		if not sw.is_empty():
+			var s: ReplaySwing = sw[0]
+			th.check("the replayed weapon is drawn by the copy", s.spr != null and s.spr.sprite_frames == s.sf and s.item_id == atk.weapon_id)
+			ap.hurt_t = 0.5   # the owner's code cuts a swing when the player is hurt
+			var total := s._total()
+			var sref: WeakRef = weakref(s)
+			var last := [0.0]
+			th.check("the cut reaches B", await th.wait_for(func(): last[0] = sref.get_ref().tick if sref.get_ref() != null else last[0]; return sref.get_ref() == null or sref.get_ref().is_queued_for_deletion(), 120))
+			th.check("... before the weapon animation ran out", last[0] < total, "%s of %s" % [last[0], total])
+			ap.hurt_t = 0.0
+	atk.cancel()
+	atk.cooldowns = [0.0, 0.0]
+	th.check("a finished swing leaves nothing marked", not atk.replayed and not atk.spr.has_meta(AttackReplay.OWNED))
+	await th.wait_for(func(): return _swings(b).is_empty(), 240)
+	# sound: a recorded object's cue is not announced (its copy plays it on the other consoles), a plain object's is
+	var echoes := [0]
+	var on_sound := func(_c, _o): echoes[0] += 1
+	ap.sound_made.connect(on_sound)
+	var plain := Node2D.new()
+	ap.get_parent().add_child(plain)
+	Player.attack_cue(plain, "SE_PL_JUMP")
+	th.check("an unrecorded object's cue is announced", echoes[0] == 1, str(echoes[0]))
+	plain.set_meta(AttackReplay.OWNED, true)
+	Player.attack_cue(plain, "SE_PL_JUMP")
+	th.check("a recorded object's cue is local only", echoes[0] == 1, str(echoes[0]))
+	plain.queue_free()
+	ap.sound_made.disconnect(on_sound)
+	# the weapon cast classes
+	atk.cooldowns = [0.0, 0.0]
+	await _cast_case("sickle", WeaponThrown, func(): atk.weapon_row = WeaponThrown.ROWS[0]; WeaponThrown.fire(atk), ld, true)
+	await _cast_case("chakram", WeaponThrown, func(): atk.weapon_row = WeaponThrown.ROWS[1]; WeaponThrown.fire(atk), ld, true)
+	await _cast_case("tomahawk", WeaponTomahawk, func(): atk.weapon_row = 0x47; WeaponCasts.fire(atk), ld, true)
+	await _cast_case("nunchaku", WeaponNunchaku, func(): atk.weapon_row = 0x4c; WeaponCasts.fire(atk), ld, false)
+	await _cast_case("gun shot", WeaponGunShot, func(): atk.weapon_row = 0x46; WeaponGunShot.fire(atk), ld, true)
+	await _cast_case("slash", WeaponSlash, func(): atk._fire_slash(0, 0.0), ld, false)
+	# the kick / spin / art body box: one record per run of the body animation, judged on B
+	var fr := _box1_frame(ap)
+	th.check("the body sprite has a frame with an attack box", not fr.is_empty())
+	if not fr.is_empty():
+		_heal(bp)
+		var hp0 := bp.hp
+		ap.set_physics_process(false)
+		ap.spr.animation = StringName(fr[0])
+		ap.spr.pause()
+		ap.spr.frame = int(fr[1])
+		ap._kick_touches()
+		ap._kick_touches()
+		th.check("the kick walk keeps the PvP skip only for its own walk", not atk.skip_pvp)
+		th.check("B spawns one body-box replay on A's copy", await th.wait_for(func(): return not _bodies(b).is_empty(), 120))
+		th.check("only one record per run of the animation", _bodies(b).size() == 1, str(_bodies(b).size()))
+		if not _bodies(b).is_empty():
+			var body: ReplayBody = _bodies(b)[0]
+			th.check("the copy shows the same box", await th.wait_for(func(): return not body.rects().is_empty(), 60))
+			if not body.rects().is_empty():
+				_on(bp, body.rects()[0])
+			th.check("B loses HP to the kick box on its own console", await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+			th.check("A untouched by its own kick", ap.hp == ap.max_hp)
+		ap.spr.animation = &"a001"
+		th.check("the replay ends when the animation changes", await th.wait_for(func(): return _bodies(b).is_empty(), 120))
+		ap.set_physics_process(true)
 
 func _init() -> void:
 	await th.setup()
@@ -202,6 +349,7 @@ func _init() -> void:
 		for m in beams:
 			m.queue_free()
 		StageSession.play_mode = StageSession.MODE_SURVIVAL
+	await _weapon_side(ld, t[0])
 	for n in t:
 		n.shutdown()
 	StageSession.play_mode = StageSession.MODE_SOLO

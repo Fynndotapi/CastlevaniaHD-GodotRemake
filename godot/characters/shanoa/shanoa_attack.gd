@@ -137,8 +137,8 @@ func _show() -> void:
 	var o: Vector2 = sf.get_meta("offsets")[anim][st] + weapon_offset()
 	SpriteFlip.place(spr, o, _facing() < 0)
 
-func replayable() -> bool:   # own box set (boxes() below): not the plain weapon-frame swing ReplaySwing rebuilds
-	return false
+func replay_offset() -> Vector2:   # boxes() / _show() below: the weapon frame at weapon_offset() (x and y), the plain frame swing ReplaySwing rebuilds
+	return weapon_offset()
 
 func boxes() -> Array:
 	var out := []

@@ -60,7 +60,7 @@ func setup(p_level: Node2D, p_players: Array, p_local: int) -> void:
 		t.node_added.connect(_on_node_added)
 
 func _on_node_added(n: Node) -> void:
-	if not (n is CanvasItem) or n is Player or level == null or not is_instance_valid(level) or not level.is_ancestor_of(n):
+	if not (n is CanvasItem) or n is Player or level == null or not is_instance_valid(level) or not level.is_ancestor_of(n) or n.has_meta(REPLICA):
 		return
 	var s: Script = n.get_script()
 	if s == null:
@@ -163,6 +163,8 @@ func collect() -> Array:
 
 func _walk(n: Node, origin: Transform2D, mats: Array, out: Array, me: Player, world: bool) -> void:   # out = [items, nodes, seen]; world: no player, everything world anchored
 	if n is CanvasItem and not (n as CanvasItem).visible:
+		return
+	if n.has_meta(AttackReplay.OWNED) or n.has_meta(REPLICA):   # a recorded attack object is drawn by the copy its replay spawns on every other console; a replayed copy is never sent on
 		return
 	if (n is Sprite2D or n is AnimatedSprite2D) and not out[2].has(n):
 		out[2][n] = true

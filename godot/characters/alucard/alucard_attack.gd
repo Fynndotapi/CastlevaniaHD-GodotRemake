@@ -100,6 +100,9 @@ func _load_sprite(dir: String) -> void:   # ar OPDs are canvas-origin like the b
 		sf = OpdLoader.load_object(dir, true, def.sprite_origin)
 		spr.sprite_frames = sf
 
+func replay_pivot() -> Variant:   # _load_sprite above
+	return def.sprite_origin if sf != null and weapon_dir != "" and def != null and def.use_pivot else null
+
 # Group of the loaded weapon in the Enters: "sword", "knuckle" (the cestus) or "fist".
 func group() -> String:
 	return AlucardWeaponTable.group(weapon_type(), weapon_row)

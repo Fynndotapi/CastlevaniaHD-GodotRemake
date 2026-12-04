@@ -114,6 +114,7 @@ static func fire(atk: Node) -> void:
 	var w: Node = pl.get_parent() if pl.get_parent() != null else atk
 	w.add_child(o)
 	SePlayer.play(CAST_SE, o.position)
+	AttackReplay.record_cast(atk, ReplayKinds.Cast.THROWN, o, [o.row, o.dir, o.position])
 
 # Hook of SomaAttack._physics_process: hit tests of the live projectiles; the first contact stops the object.
 static func hits(atk: Node) -> void:
