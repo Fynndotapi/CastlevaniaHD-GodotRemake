@@ -117,7 +117,8 @@ func collect() -> void:
 # A box is a Rect2 or a HitQuad (turned frame box: bone pillars, Spittle Bone ...); a quad keeps its corners for drawing, "rect" = its bounds.
 func _add(r, kind: String) -> void:
 	if r is HitCircle:
-		r = (r as HitCircle).bounds()
+		_boxes.append({"rect": r.bounds(), "kind": kind, "center": r.center, "radius": r.radius})
+		return
 	if r is HitQuad:
 		var q: HitQuad = r
 		if q.pts.size() >= 3:
@@ -153,9 +154,9 @@ func _node_boxes(n: Node2D) -> void:
 	if n is EnemyBase:
 		if n.removed:
 			return
-		for r in n.hurt_boxes():
+		for r in n.hurt_shapes():
 			_add(r, "hurt")
-		for r in n.contact_boxes():
+		for r in n.contact_shapes():
 			_add(r, "attack")
 		if n.hit != null:   # the feet point the shared floor probe tests (task 65)
 			_add(Rect2(n.position - Vector2(1, 1), Vector2(3, 3)), "probe" if BodyProbe.on_floor(n.hit.point, n.position) else "probe_air")
@@ -220,6 +221,10 @@ func _draw() -> void:
 		_draw_tiles()
 	for b in _boxes:
 		var c: Color = KINDS[b.kind][0]
+		if b.has("radius"):
+			draw_circle(b.center, b.radius, Color(c, 0.18))
+			draw_arc(b.center, b.radius, 0.0, TAU, 64, c, 1.0)
+			continue
 		if b.has("pts"):
 			var pts: PackedVector2Array = b.pts
 			if Geometry2D.triangulate_polygon(pts).size() > 0:   # skip degenerate (zero-area) quads, draw_colored_polygon errors on them
