@@ -10,9 +10,11 @@ const SHADER := """shader_type canvas_item;
 uniform sampler2D nrm : filter_linear, repeat_enable;
 uniform vec3 light_dir = vec3(0.0, 0.0, 1.0);
 uniform float light_col = 1.0;
+uniform float scroll = 0.0;
 void fragment() {
-	vec4 c = texture(TEXTURE, UV) * COLOR;
-	vec3 n = normalize(texture(nrm, UV).xyz * 2.0 - 1.0);
+	vec2 uv = UV - vec2(scroll, 0.0);   // u = 1 - row / R - scroll: the scroll is applied here so the mesh's UVs stay fixed
+	vec4 c = texture(TEXTURE, uv) * COLOR;
+	vec3 n = normalize(texture(nrm, uv).xyz * 2.0 - 1.0);
 	float d = clamp(dot(n, normalize(light_dir)), 0.0, 1.0);
 	COLOR = vec4(c.rgb * d * light_col, c.a);
 }
@@ -89,41 +91,92 @@ func edge_radii(k: int) -> PackedFloat32Array:
 		r[j + 1] = r[j] + step * (1.2 + cos(TAU * float(j % rows_b) / float(rows_b) + TAU * float(j / rows_b) / float(rows_a) + w))
 	return r
 
-# Mesh arrays of the disc: per quad (segment i, ring j) the corners (r(i, j+1), a), (r(i, j), a), (r(i+1, j), b), (r(i+1, j+1), b), a = -i 2 pi / N, b = -(i+1) 2 pi / N;
-# y-up (r cos, r sin) -> Godot y-down (r cos, -r sin); u = 1 - row / R - scroll, v = i / N; colour lerp(p6, p7, row / R).
+# Mesh arrays of the disc on a shared grid: vertex (edge k = 0..N, ring j = 0..R) = vert_index(k, j); quad (segment i, ring j) = corners (i, j+1), (i, j), (i+1, j), (i+1, j+1),
+# angle of edge k = -k 2 pi / N; y-up (r cos, r sin) -> Godot y-down (r cos, -r sin); u = 1 - row / R (the scroll is the shader's `scroll`; without a material it is
+# added to the UVs here), v = k / N; colour lerp(p6, p7, row / R). UVs, colours and indices never change: built once; only the positions follow the wobble.
+var _uv0 := PackedVector2Array()
+var _cols := PackedColorArray()
+var _idx := PackedInt32Array()
+var _ct := PackedFloat32Array()      # cos / sin of the edge angles
+var _st := PackedFloat32Array()
+var _cp := PackedFloat32Array()      # cos / sin of the ring phase 2 pi (j % p5) / p5 + 2 pi (j / p5) / p4
+var _sp := PackedFloat32Array()
+
+func vert_index(k: int, j: int) -> int:
+	return k * (rows_a * rows_b + 1) + j
+
+func _build_static() -> void:
+	var n := segments
+	var rows := rows_a * rows_b
+	var ca := colour_of(colour_a)
+	var cb := colour_of(colour_b)
+	_uv0.resize((n + 1) * (rows + 1))
+	_cols.resize(_uv0.size())
+	_ct.resize(n + 1)
+	_st.resize(n + 1)
+	for k in n + 1:
+		var t := -TAU * float(k) / float(n)
+		_ct[k] = cos(t)
+		_st[k] = sin(t)
+		for j in rows + 1:
+			_uv0[vert_index(k, j)] = Vector2(1.0 - float(j) / float(rows), float(k) / float(n))
+			_cols[vert_index(k, j)] = ca.lerp(cb, float(j) / float(rows))
+	_cp.resize(rows)
+	_sp.resize(rows)
+	for j in rows:
+		var ph := TAU * float(j % rows_b) / float(rows_b) + TAU * float(j / rows_b) / float(rows_a)
+		_cp[j] = cos(ph)
+		_sp[j] = sin(ph)
+	_idx.resize(n * rows * 6)
+	var o := 0
+	for i in n:
+		for j in rows:
+			var c0 := vert_index(i, j + 1)
+			var c1 := vert_index(i, j)
+			var c2 := vert_index(i + 1, j)
+			var c3 := vert_index(i + 1, j + 1)
+			_idx[o] = c0
+			_idx[o + 1] = c1
+			_idx[o + 2] = c2
+			_idx[o + 3] = c0
+			_idx[o + 4] = c2
+			_idx[o + 5] = c3
+			o += 6
+
 func build_arrays() -> Array:
 	var n := segments
 	var rows := rows_a * rows_b
-	var verts := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	var cols := PackedColorArray()
-	var idx := PackedInt32Array()
 	if n <= 0 or rows <= 0:
 		return []
-	var ca := colour_of(colour_a)
-	var cb := colour_of(colour_b)
-	var radii: Array = []
+	if _idx.is_empty():
+		_build_static()
+	var verts := PackedVector2Array()
+	verts.resize(_uv0.size())
+	var step := depth_range / float(rows)
 	for k in n + 1:
-		radii.append(edge_radii(k))
-	for i in n:
-		var ta := -TAU * float(i) / float(n)
-		var tb := -TAU * float(i + 1) / float(n)
-		var ra: PackedFloat32Array = radii[i]
-		var rb: PackedFloat32Array = radii[i + 1]
+		var kk := 1 if (k == 0 or k == n) else k
+		var w := PI * cos(TAU * float(kk) / float(n) + wobble)
+		var cw := cos(w)
+		var sw := sin(w)
+		var r := depth_near
+		var base := vert_index(k, 0)
+		var cx := _ct[k]
+		var sy := -_st[k]
+		verts[base] = Vector2(r * cx, r * sy)
 		for j in rows:
-			var base := verts.size()
-			var corners := [[ra[j + 1], ta, j + 1, i], [ra[j], ta, j, i], [rb[j], tb, j, i + 1], [rb[j + 1], tb, j + 1, i + 1]]
-			for c in corners:
-				verts.append(Vector2(c[0] * cos(c[1]), -c[0] * sin(c[1])))
-				uvs.append(Vector2(1.0 - float(c[2]) / float(rows) - scroll, float(c[3]) / float(n)))
-				cols.append(ca.lerp(cb, float(c[2]) / float(rows)))
-			idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+			r += step * (1.2 + _cp[j] * cw - _sp[j] * sw)   # cos(phase_j + w) without a trig call per vertex
+			verts[base + j + 1] = Vector2(r * cx, r * sy)
+	var uvs := _uv0
+	if mat == null and scroll != 0.0:
+		uvs = _uv0.duplicate()
+		for v in uvs.size():
+			uvs[v].x -= scroll
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_TEX_UV] = uvs
-	arr[Mesh.ARRAY_COLOR] = cols
-	arr[Mesh.ARRAY_INDEX] = idx
+	arr[Mesh.ARRAY_COLOR] = _cols
+	arr[Mesh.ARRAY_INDEX] = _idx
 	return arr
 
 func _draw() -> void:
@@ -132,6 +185,8 @@ func _draw() -> void:
 	var arr := build_arrays()
 	if arr.is_empty():
 		return
+	if mat != null:
+		mat.set_shader_parameter("scroll", scroll)
 	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	draw_mesh(mesh, tex)
@@ -148,6 +203,7 @@ func _physics_process(dt: float) -> void:
 			clock += dt
 			if mat != null:
 				mat.set_shader_parameter("light_dir", light_vec())
+			queue_redraw()   # Draw 0x823bd910 rebuilds the disc every frame (scroll + wobble); without this the disc stood still (V 2026-12-04)
 
 # Light axis (0x823bd540, batch 5 read): a = (pi/6) cos(pi t / 2), b = -(pi/6) sin^2(pi t / 2), t = clock; direction = (0, 0, 1) turned by a, b
 # (lane order INFERRED as cellController). The n . L shader body stays a stand-in (Xenos microcode unread).

@@ -29,15 +29,30 @@ func _run() -> void:
 	var verts: PackedVector2Array = arr[Mesh.ARRAY_VERTEX]
 	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	th.check("mesh: 32 x 24 quads x 4 vertices, 6 indices each", verts.size() == 32 * 24 * 4 and (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() == 32 * 24 * 6)
+	th.check("mesh: shared grid 33 x 25 vertices, 32 x 24 quads x 6 indices", verts.size() == 33 * 25 and (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() == 32 * 24 * 6)
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	th.check("quad (segment 0, ring 0) corners = (0, 1), (0, 0), (1, 0), (1, 1)", idx[0] == g.vert_index(0, 1) and idx[1] == g.vert_index(0, 0) and idx[2] == g.vert_index(1, 0) and idx[5] == g.vert_index(1, 1))
+	th.check("positions follow edge_radii exactly (edge 3 and 0, every ring)", (func():
+		for k in [0, 3, 32]:
+			var rr := g.edge_radii(k)
+			for j in 25:
+				if absf(verts[g.vert_index(k, j)].length() - rr[j]) > 1e-2:
+					return false
+		return true).call())
+	g.wobble = 1.3
+	var arr2 := g.build_arrays()
+	th.check("the wobble moves the inner rings (disc animates; the rim radius is wobble-free: full phase cycles)", (arr2[Mesh.ARRAY_VERTEX] as PackedVector2Array)[g.vert_index(5, 6)] != verts[g.vert_index(5, 6)] and absf((arr2[Mesh.ARRAY_VERTEX] as PackedVector2Array)[g.vert_index(5, 6)].length() - g.edge_radii(5)[6]) < 1e-2)
+	g.wobble = 0.0
 	var r := g.edge_radii(3)
 	th.check("edge radii start at p1 = 1 and grow (step 49.96)", r.size() == 25 and r[0] == 1.0 and r[24] > r[0] + 24 * 49.96 * 0.2 and r[24] < 1.0 + 24 * 49.96 * 2.2 + 1.0, str(r[24]))
 	th.check("edge 0 and edge 32 reuse the wave of edge 1", g.edge_radii(0) == g.edge_radii(1) and g.edge_radii(32) == g.edge_radii(1))
 	# quad 0 (segment 0, ring 0): corner 1 = (r(0, 0), theta 0) = (1, 0); corner 0 = (r(0, 1), 0) on +x
-	th.check("quad 0 corner 1 is (p1, 0), corner 0 lies on +x", verts[1].is_equal_approx(Vector2(1, 0)) and absf(verts[0].y) < 1e-4 and verts[0].x > 1.0)
-	th.check("u = 1 - row / 24 - scroll, v = i / 32", absf(uvs[1].x - (1.0 - 0.25)) < 1e-5 and absf(uvs[0].x - (1.0 - 1.0 / 24.0 - 0.25)) < 1e-5 and uvs[1].y == 0.0 and absf(uvs[2].y - 1.0 / 32.0) < 1e-6)
-	th.check("colour: white at ring 0, 0x333333 at the rim ring", cols[1].is_equal_approx(Color.WHITE) and cols[0].r < 1.0 and absf(cols[0].r - (1.0 - (1.0 - 0.2) / 24.0)) < 1e-3)
-	var last := (23 * 4)
-	th.check("last ring colour reaches 0x333333", absf(cols[last].r - 0.2) < 1e-3, str(cols[last]))
+	var v00 := g.vert_index(0, 0)
+	var v01 := g.vert_index(0, 1)
+	th.check("vertex (edge 0, ring 0) is (p1, 0), (edge 0, ring 1) lies on +x", verts[v00].is_equal_approx(Vector2(1, 0)) and absf(verts[v01].y) < 1e-4 and verts[v01].x > 1.0)
+	th.check("u = 1 - row / 24 (scroll in the shader), v = k / 32", absf(uvs[v00].x - 1.0) < 1e-5 and absf(uvs[v01].x - (1.0 - 1.0 / 24.0)) < 1e-5 and uvs[v00].y == 0.0 and absf(uvs[g.vert_index(1, 0)].y - 1.0 / 32.0) < 1e-6)
+	th.check("the shader subtracts the scroll from u", g.mat != null and g.mat.shader.code.contains("UV - vec2(scroll, 0.0)"))
+	th.check("colour: white at ring 0, 0x333333 at the rim ring", cols[v00].is_equal_approx(Color.WHITE) and absf(cols[v01].r - (1.0 - (1.0 - 0.2) / 24.0)) < 1e-3)
+	th.check("last ring colour reaches 0x333333", absf(cols[g.vert_index(0, 24)].r - 0.2) < 1e-3, str(cols[g.vert_index(0, 24)]))
 	th.check("layer 2 depth 5000: behind the bg picture (depth 10000) and the room tiles", g.z_index < DrawOrder.STAGE_BG and g.z_index > DrawOrder.BG2 and g.z_index == DrawOrder.layer_depth(2, 5000.0))
 	th.finish()

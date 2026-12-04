@@ -136,7 +136,7 @@ func setup(p_hit: StageHit, stage_id: String, p_players: Array, p_hard := false)
 			"Rock":_index(o, GimmickRock.add_to(self, o))   # gimmick_rock.gd; boulder spawner (rock_boulder.gd)
 			"light": _index(o, GimmickLight.add_to(self, o))   # gimmick_light.gd; the swinging lamp of the paintings
 			"warpFrame": _index(o, GimmickWarpFrame.add_to(self, o))   # gimmick_warp_frame.gd; the painting warp (draw open)
-			"viscera": _index(o, GimmickViscera.add_to(self, o))   # gimmick_viscera.gd; state built, draw NOT built (mesh formula open)
+			"viscera": _index(o, GimmickViscera.add_to(self, o))   # gimmick_viscera.gd (disc redrawn every frame)
 			"snow": _index(o, GimmickSnow.add_to(self, o))   # gimmick_snow.gd; weather flakes (flake step INFERRED)
 			"diffusionFloor": _index(o, GimmickDiffusionFloor.add_to(self, o))   # gimmick_diffusion_floor.gd; debris kicked up in floor zones (cosmetic)
 			"ceilingGuillotine": _index(o, GimmickCeilingGuillotine.add_to(self, o))   # gimmick_ceiling_guillotine.gd; base gimmick_ceiling.gd
