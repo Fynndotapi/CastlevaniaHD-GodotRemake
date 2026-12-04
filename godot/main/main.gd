@@ -92,8 +92,7 @@ func _load_stage() -> void:
 		if get_parent() is SceneFlow and LevelRegistry.has_records(SaveData.sel_chapter):
 			SaveData.current().record_result(SaveData.sel_chapter, SaveData.sel_hard, code, session.total(), int(round(maxf(session.clear_time, 0.0) * 100.0))))
 	session.ending.connect(_stage_ending)
-	session.restart.connect(func():   # Results "Next" = the results save point (0x8241e600); back to the lobby, or restart in dev mode
-		_stage_done())   # the results save point runs on the Results page before `next` (SaveMessage)
+	session.restart.connect(_stage_done)   # Results "Next" (its save point 0x8241e600 ran on the page): back to the lobby, or restart in dev mode
 	var smenu := StageMenu.new()   # Start = pause menu, Back = phrase wheel, give-up combo (stage_menu.gd)
 	add_child(smenu)
 	smenu.setup(player, hud)

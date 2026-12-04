@@ -25,6 +25,9 @@ var _blink := true
 var _key := "host_wait"            # LobbyLayout page key
 var _starting := false             # Start the Game pressed: the rows show as not ready until the page leaves
 var _blink_t := 0.0
+var _left_cursor := 0
+var _mesframe: Texture2D = null
+var _was_ready := false
 const NOTICE_TIME := 1.5           # DAT_821c67c8
 const BLINK := 0.5                 # "Seeking additional members..." 0.5 s on / 0.5 s off (0x82103838)
 const PAGE_ID := {"host_wait": 0xe, "client_wait": 0xf, "host_prep": 0xc, "client_prep": 0xd}   # session +0 of the page
@@ -208,10 +211,6 @@ func _update_rows(rebuild := false) -> void:
 	cards.set_roster(net.roster, net.local_slot)
 	left.queue_redraw()
 	_set_legend()
-
-var _left_cursor := 0
-var _mesframe: Texture2D = null
-var _was_ready := false
 
 func _left_moved(i: int) -> void:
 	_hint_of(left_list, i)

@@ -213,11 +213,11 @@ func my_id() -> int:
 	return mp.get_unique_id()
 
 func kick(id: int) -> void:
+	if not mp.get_peers().has(id):
+		return   # a peer that already left is not an error
 	if mp.multiplayer_peer is WebRTCMultiplayerPeer:
-		if mp.get_peers().has(id):
-			(mp.multiplayer_peer as WebRTCMultiplayerPeer).disconnect_peer(id)
-		return
-	if mp.multiplayer_peer is ENetMultiplayerPeer and mp.get_peers().has(id):   # a peer that already left is not an error
+		(mp.multiplayer_peer as WebRTCMultiplayerPeer).disconnect_peer(id)
+	elif mp.multiplayer_peer is ENetMultiplayerPeer:
 		(mp.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(id)
 
 # `to` = peer id (1 = host), 0 = everyone. Unreliable = the 30 Hz state streams (a lost one is replaced by the next); reliable = events.

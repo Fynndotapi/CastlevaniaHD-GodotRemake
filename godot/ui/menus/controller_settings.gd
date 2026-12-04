@@ -1,13 +1,12 @@
 # Controller Settings (page 0x17, ctor 0x823e6af8, update 0x823e6eb0; docs/menus/controller-settings.md, roadmap M3/17).
 # Rows (CONFIRMED): 0-8 the actions Attack 1, Attack 2, Personal Skill, Hunter Skills, Jump, Use item, Back-dash, Confirm action, Display phrases;
-# Vibration (left / right toggle, test rumble when switched on); Defaults (the 9 bytes only, SE 4 + pen check); Done. 12 rows, wrap, SE 1 on move.
+# Vibration (left / right toggle, test rumble when switched on); Defaults (the 9 bytes only, SE 4 + pen check); Done. 12 exe rows + ours, wrap, SE 1 on move.
 # Ours (DECISIONS.md 2026-11-28): a "Keyboard Settings" row between Defaults and Done opens KeyboardSettings.
 # The exe has no slot for it: our bottom rows are tighter, Defaults 912, Keyboard Settings 960, Done 1008 (DECISIONS.md 2026-12-04).
 # Input (CONFIRMED, 0x823e6eb0 / 0x823e7c60): on an action row A, B, X, Y, LB, RB, LT, RT or Back assigns that button (swap with the row that had it,
 # SE 2); A on Defaults / Done acts, B leaves only from Done (SE 0); B is ignored on Vibration / Defaults. The map lives in the save block and is applied
 # at once (Controls.assign_pad); leaving saves only when the 9 bytes or vibration changed, never in a stage (S+0xfc7).
 # Right page: controller01.png with the highlight controller01_<button> of the cursor row's button (exe icons 0x3a..0x42 indexed by the map, 0x823e75a8).
-# INFERRED (no Opus layout pass yet): every position and size, the action / Vibration / Defaults hints (only Done's text is from a capture).
 # Layout (MN-controller-settings-1..5, assets/json/menus/controller_settings.json via MenuWidgetTable): title (816, 231), rows at x 544 (actions y 336 + 56 k, Vibration 840, Defaults 928 at x 640,
 # Done 992), arrab 1.5, tracking -100 x 36, red copy at (-1, -1) on the cursor row; Off / On centred at (976, 840) with a left / right marker pair at (848, 809) / (1072, 809) on the Vibration row;
 # the button icon of each action = the equipment slot OPD frame of its mapped button at (944, y - 40); `controller01` at (1264, 448) own size; the cursor starts on Done; hints 12/45 / 181 / 180.

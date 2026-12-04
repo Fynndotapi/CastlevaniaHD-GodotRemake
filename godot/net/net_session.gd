@@ -1060,7 +1060,7 @@ func _on_peer_left(id: int) -> void:
 	if StageSession.survival() and is_host() and net != null:
 		_send_members([GONE, slot_of(id)])
 	for i in roster.size():
-		if int(roster[i][0]) == id and i < players.size() and is_instance_valid(players[i]):
+		if int(roster[i][R_PEER]) == id and i < players.size() and is_instance_valid(players[i]):
 			players[i].visible = false   # host: the copy stays out of the way (gap: slot freeing, -4 rule for the host side)
 			print("net: peer %d (slot %d) left" % [id, i])
 
@@ -1579,10 +1579,10 @@ func _send_vis(to: int, msg: Array) -> void:
 
 func _relay(from: int, m: Array) -> void:   # host: a PLAYER / VIS message on to the other clients (a client only talks to the host)
 	for r in roster:
-		if int(r[0]) != 1 and int(r[0]) != from:
+		if int(r[R_PEER]) != 1 and int(r[R_PEER]) != from:
 			if int(m[0]) == VIS:
-				_send_vis(int(r[0]), m)
+				_send_vis(int(r[R_PEER]), m)
 			elif int(m[0]) == ATK or int(m[0]) == STAGE_END:
-				net.send(int(r[0]), m)   # attack records and stage-end reports are reliable
+				net.send(int(r[R_PEER]), m)   # attack records and stage-end reports are reliable
 			else:
-				net.send(int(r[0]), m, false)
+				net.send(int(r[R_PEER]), m, false)

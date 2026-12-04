@@ -339,6 +339,7 @@ var _remote_end := false
 # Online Results [fan]: at the stage end every console sends its own total to the others (Unity `PlayerController.SendScore` -> `ReciveScore`, called from
 # `PlayerSpwan.SaveDateAddScore`); the Results screen lists them. slot -> {name, total}; `local_slot` (above) = this console's slot (set by NetSession.attach).
 var other_scores := {}
+var player_names: Array = []
 # Survival (SURVIVAL.md "Scoring"): the live Total table of every player (exe save +0x4bd0), filled by the player-state packets (net/net_session.gd).
 var scores := ScoreTable.new()
 
@@ -363,7 +364,6 @@ func pvp_scored(damage: int, victim_dead: bool) -> void:
 # The Survival Total of the local player enters the table (the exe stores it when it sends its own packet, 0x8243f738).
 func publish_total() -> void:
 	scores.set_score(net_id(local_slot), total())
-var player_names: Array = []
 
 # Online client: the host decided the result (clear, time up, all dead, abort). Scores are per player (each console's own counters, V 2026-11-08);
 # the time bonus comes from this console's clock, which the host keeps in sync.
