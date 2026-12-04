@@ -28,13 +28,16 @@ func build(host: Node2D, stage_id: String, specs: Array, local := 0, hard := fal
 	var dir := stage_dir(stage_id)
 	hit = StageHit.load_bin(dir + "_hit.bin")
 	if ResourceLoader.exists(dir + "_far.png"):   # static backdrop (layer 0 SRN2D_STATICBG, 0x82593360): sky, moon, silhouettes; V 2026-10-24
-		# Screen-fixed backdrop, the read rule (0x82593788 + 0x824739e8, CONFIRMED, docs/stages/00_00.md step 8): the WHOLE texture (UV 0..1, half-texel inset) on one
-		# screen-sized quad centred on the screen (size from the render width / height globals 0x8291cfac / 0x8291cfb8), built once and re-submitted to layer 0 every frame:
-		# no scroll, no parallax. Not stretched over the atlas (that left grey below y = picture height, 00_09's far is 1920 x 1080).
+		# Screen-fixed backdrop, the read rule (0x82593788 + 0x824739e8, CONFIRMED): the WHOLE texture inset by half a texel (u0 = 1 / (2 w), z = 1) on one
+		# screen-sized quad, no scroll, no parallax. Full read: docs/STAGES.md "Far backdrop". Test: tests/stage/far_backdrop_test.gd.
 		var far_layer := CanvasLayer.new()
 		far_layer.layer = -10   # behind the world canvas (layer 0), above the clear colour
 		var far := TextureRect.new()
-		far.texture = load(dir + "_far.png")
+		var far_tex := load(dir + "_far.png") as Texture2D
+		var inset := AtlasTexture.new()   # the half-texel inset of the UV window (F1)
+		inset.atlas = far_tex
+		inset.region = Rect2(0.5, 0.5, far_tex.get_width() - 1, far_tex.get_height() - 1)
+		far.texture = inset
 		far.set_anchors_preset(Control.PRESET_FULL_RECT)
 		far.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		far.stretch_mode = TextureRect.STRETCH_SCALE
