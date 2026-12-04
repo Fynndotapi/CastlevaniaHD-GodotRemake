@@ -16,7 +16,7 @@ const DIR := "res://assets/gimmicks/wmirror00/"
 const W := 102.0
 const H := 87.0
 const LIFT := 8.0       # 0x823af7f0 / 0x823aebf8: rect and pictures sit 8 px above the set.dat point (0x821c0328)
-const PROMPT := "Enter mirror"   # text cat 12 idx 26 = global 1136 (FACTS contextual action labels); RT prompt like warpFrame
+const PROMPT := "Enter mirror"   # text cat 12 idx 26 = global 1136 (FACTS contextual action labels); action prompt like warpFrame
 const SE_WARP := 0x209           # SE_GM_WARP_MIRROR
 const REFL_OFF := Vector2(4, -4)
 const WALK_TIME := 3.0           # state 4 give-up

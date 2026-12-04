@@ -295,9 +295,9 @@ func _draw_rings() -> void:
 			var rect := Rect2(centre + Vector2(p.x, p.y) - Vector2(LETTER, LETTER) * 0.5, Vector2(LETTER, LETTER))
 			ring_node.draw_texture_rect_region(words_tex, rect, Rect2(cell, 0, 8, 8), Color8(cb, cb, cb, ab))
 
-func _spark_step(sp: Spark, dt: float, _k: float) -> void:     # 0x8239a828
+func _spark_step(sp: Spark, dt: float, k: float) -> void:     # 0x8239a828
 	if fx_state >= 2 and fx_state <= 7:
-		sp.disp += sp.vel * _k
+		sp.disp += sp.vel * k
 	match sp.fade:
 		0:
 			sp.alpha += dt * 5.0

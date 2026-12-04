@@ -37,7 +37,7 @@ var graves: Array = []             # {"player": slot, "grave": Grave}, never shr
 var starts: Array = []             # start points by slot % count (objects.start_point when empty)
 var recs := {}                     # slot -> {"grave": bool (+0xa74), "t": float (+0xa78), "penalized": bool}
 var prompt_target := -1            # slot shown by the Water of Life prompt (-1 none)
-var prompt: ActionPrompt = null   # RT bubble over the target (icon only: 0x82454750 takes the player id, no text; same window and placement as the action prompts, INFERRED)
+var prompt: ActionPrompt = null   # action window over the target (icon only: 0x82454750 takes the player id, no text; same window and placement as the action prompts, INFERRED)
 var dlc_flag: Callable = Callable() # slot -> bool, DLL vt+0x248 (INFERRED: the grave look 1)
 var char_id_of: Callable = Callable()   # slot -> character id (vt+0x240), for the grave look
 

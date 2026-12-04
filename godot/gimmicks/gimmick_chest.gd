@@ -100,7 +100,7 @@ static func add_to(so: Node, o: Dictionary) -> GimmickChest:
 
 func build() -> void:
 	add_to_group("chests")
-	prompt = ActionPrompt.new(PROMPT)            # "Open chest" (text cat 12 idx 1141): framed bubble + RT icon like "Open book"; shown on the press target only
+	prompt = ActionPrompt.new(PROMPT)            # "Open chest" (text cat 12 idx 1141): the action window like "Open book"; shown on the press target only
 	prompt.visible = false
 	add_child(prompt)
 	var dir := "res://assets/gimmicks/coffer"

@@ -75,7 +75,7 @@ func _frame_sprite(i: int, mat: Material, parent: Node) -> Sprite2D:
 	return s
 
 func _set_frame(s: Sprite2D, i: int) -> void:
-	var f = _sf.frames[i]
+	var f: Dictionary = _sf.frames[i]
 	s.texture = load(DIR + "/" + f.png)
 	s.position = Vector2(f.ox, f.oy)
 
