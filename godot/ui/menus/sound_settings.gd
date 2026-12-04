@@ -23,11 +23,10 @@ const K := 2.0 / 3.0
 const ARRAB := "res://assets/ui/fonts/arrab.fnt"
 const GUID := "res://assets/ui/opd_menu/ui_guid00"
 const EQUIP := "res://assets/ui/opd_menu/p_ui_equip0"
-const ROW_Y := [270.0, 323.0, 376.0, 429.0, 507.0, 951.0, 1014.0]
-const ROW_X := 528.0
+const PAGE := "sound_settings"                   # exe table of page 0x15 (MN-sound-settings-9): positions / scales / tracking of the static widgets
+const ROW_W := [4, 5, 6, 2, 3, 7, 8]             # row k -> widget (red copies 11, 12, 13, 9, 10, 14, 15)
+const VALUE_W := [16, 17, 18]                    # volume values; 19 = the Play All SFX value
 const PX := 32                                   # arrab x 1.5 x 2/3
-const VALUE_X := 1120.0
-const TOGGLE_AT := Vector2(912.0, 468.0)
 const BAR_X := 786.0
 const BAR_LEN := 242.0
 const BAR_COLOR := Color8(255, 105, 0)
@@ -36,21 +35,16 @@ const MARK_L := 753.0
 const MARK_R := 1031.0
 const MARK_DY := 29.0
 const DEFAULT_VOLUME := 100                     # 0x821d4774
-const INK := Color(0.1, 0.07, 0.05)
-const RED := Color8(255, 0, 0)
 const GREY := Color8(96, 96, 96)
 const PICTURES := [[155, Vector2(464, 144)], [156, Vector2(1168, 144)]]   # "sound00" / "sound01" (0x823dae00 frames 0x9b / 0x9c) at these points + the frame's OPD origin (69, 390) / (69, 111), applied in _picture
 # jukebox (1080p)
-const SLOT_AT := Vector2(548.0, 610.0)           # widgets 20..22, pitch 100
-const SLOT_SONG_AT := Vector2(560.0, 650.0)      # widgets 23..25, pitch 100
-const SLOT_PITCH := 100.0
+const SLOT_W := 20                               # widgets 20..22 slot rows, 23..25 their songs, 27..38 song list (positions from the table)
+const SLOT_SONG_W := 23
+const SONG_W := 27
 const SLOT_VISIBLE := 3
-const SONG_AT := Vector2(1300.0, 348.0)          # widgets 27..38, pitch 48
-const SONG_PITCH := 48.0
 const SONG_VISIBLE := 12
 const SLOT_PEN := Vector2(30.0, 12.0)
 const SONG_PEN := Vector2(20.0, 12.0)
-const PLAY_AT := Vector2(1392.0, 928.0)          # widget 40
 const SLOT_BAR := [Vector2(1040.0, 575.0), 300.0]
 const SONG_BAR := [Vector2(1758.0, 309.0), 580.0]
 const SLOT_MARKS := [Vector2(794.0, 550.0), Vector2(794.0, 855.0)]
@@ -75,6 +69,7 @@ const ROWS := [
 var save: SaveData
 var in_stage := false
 var arrab: Font = null
+var table: MenuWidgetTable
 var deco := Control.new()
 var gauges := Control.new()
 var markers: Array = []                          # [left, right] per row 0..3; [4] slot list up / down; [5] song list up / down
@@ -114,6 +109,7 @@ func _ready() -> void:
 		save = SaveData.current()
 	if ResourceLoader.exists(ARRAB):
 		arrab = load(ARRAB)
+	table = MenuWidgetTable.load_page(PAGE)
 	_build_slots()
 	usable = not in_stage and not slots.is_empty()
 	validate(false)
@@ -135,20 +131,20 @@ func _ready() -> void:
 	if arrab != null:
 		list.font = arrab
 	list.font_size = PX
-	list.row_h = (ROW_Y[1] - ROW_Y[0]) * K
+	list.row_h = (row_y(1) - row_y(0)) * K
 	list.visible_rows = ROWS.size()
-	list.position = Vector2(ROW_X * K - list.text_x, ROW_Y[0] * K - 0.35 * PX - list.row_h * 0.5)
-	list.pen_x = (ROW_X - 20.0) * K - list.position.x
+	list.position = Vector2(table.pos(ROW_W[0]).x - list.text_x, row_y(0) * K - 0.35 * PX - list.row_h * 0.5)
+	list.pen_x = table.pos(ROW_W[0]).x - 20.0 * K - list.position.x
 	list.pen_dy = 0.35 * PX - 12.0 * K
-	list.red_offset = Vector2(-K, -K)
+	list.red_offset = table.pos(ROW_W[0] + 7) - table.pos(ROW_W[0])
 	var rows: Array = []
 	for i in ROWS.size():
 		var r: Dictionary = ROWS[i].duplicate()
 		r["track"] = float(r.track) * 0.001 * 24.0 * K
 		if i > 0:
-			r["gap"] = (ROW_Y[i] - ROW_Y[i - 1]) * K - list.row_h
+			r["gap"] = (row_y(i) - row_y(i - 1)) * K - list.row_h
 		if i >= 5:
-			r["dx"] = (640.0 - ROW_X) * K
+			r["dx"] = table.pos(ROW_W[i]).x - table.pos(ROW_W[0]).x
 		if r.id == "jukebox":
 			r["enabled"] = usable
 		rows.append(r)
@@ -157,7 +153,7 @@ func _ready() -> void:
 	list._place_pen()
 	_on_moved(0)
 	for i in 4:
-		var y: float = (ROW_Y[i] if i < 3 else TOGGLE_AT.y) - MARK_DY
+		var y: float = (row_y(i) if i < 3 else w1080(19).y) - MARK_DY
 		markers.append(MenuMarker.pair(Vector2(MARK_L, y) * K, Vector2(MARK_R, y) * K, root, true))
 	markers.append(MenuMarker.pair(SLOT_MARKS[0] * K, SLOT_MARKS[1] * K, root))
 	markers.append(MenuMarker.pair(SONG_MARKS[0] * K, SONG_MARKS[1] * K, root))
@@ -508,18 +504,18 @@ func play_label() -> String:
 	return GameText.get_text(12, 84, "Play Music")
 
 func _update_legend() -> void:
-	var l: Array = [["A", "OK", Vector2(1354.0 * K - 24.0, 1016.0 * K - 10.0)], ["B", "Back", Vector2(1594.0 * K - 24.0, 1016.0 * K - 10.0)]]
+	var l: Array = [["A", "OK", table.pos(41) - Vector2(24.0, 10.0)], ["B", "Back", table.pos(42) - Vector2(24.0, 10.0)]]
 	if play_shown():
-		l.append(["X", play_label(), PLAY_AT * K - Vector2(24.0, 10.0)])
+		l.append(["X", play_label(), table.pos(40) - Vector2(24.0, 10.0)])
 	set_buttons(l)
 
 func _refresh_jukebox() -> void:
 	if slot_pen != null:
 		slot_pen.visible = mode >= 1 and not slots.is_empty()
-		slot_pen.position = (SLOT_AT + Vector2(0, SLOT_PITCH * (slot_cur - slot_top)) - SLOT_PEN) * K
+		slot_pen.position = (w1080(SLOT_W + slot_cur - slot_top) - SLOT_PEN) * K
 	if song_pen != null:
 		song_pen.visible = mode == 2
-		song_pen.position = (SONG_AT + Vector2(0, SONG_PITCH * (song_cur - song_top)) - SONG_PEN) * K
+		song_pen.position = (w1080(SONG_W + song_cur - song_top) - SONG_PEN) * K
 	if markers.size() > 5:
 		markers[4][0].enabled = usable and slot_top > 0
 		markers[4][1].enabled = usable and slot_top < slots.size() - SLOT_VISIBLE
@@ -602,53 +598,54 @@ func _cached(p: String) -> Texture2D:
 		_gtex[p] = load(p) if ResourceLoader.exists(p) else null
 	return _gtex[p]
 
+func row_y(k: int) -> float:   # text bottom of cursor row k (1080p)
+	return float(table.at(ROW_W[k]).y)
+
+func w1080(i: int) -> Vector2:   # table position of widget i (1080p)
+	return Vector2(float(table.at(i).x), float(table.at(i).y))
+
 func _draw_deco() -> void:
 	if font != null:
-		MenuList.draw_text(deco, font, Vector2(816.0, 208.0) * K, "Sound Settings", 38, INK, Vector2.ONE, -100 * 0.001 * 36.0 * K, true)
+		table.draw(deco, 1, table.text(1))
 	for i in 3:   # bar end ticks (0x824714e0)
 		for x in TICK_X:
-			deco.draw_line(Vector2(x, ROW_Y[i] - 17.5) * K, Vector2(x, ROW_Y[i] - 9.5) * K, Color.BLACK, 1.0)
+			deco.draw_line(Vector2(x, row_y(i) - 17.5) * K, Vector2(x, row_y(i) - 9.5) * K, Color.BLACK, 1.0)
 	if arrab == null:
 		return
 	for i in 3:
-		var t := str(volume(i))
-		var w := MenuList.text_width(arrab, t, PX, 1.0, -0.8)
-		MenuList.draw_text(deco, arrab, Vector2(VALUE_X * K - w, ROW_Y[i] * K), t, PX, INK, Vector2.ONE, -0.8)
-	MenuList.draw_text(deco, arrab, TOGGLE_AT * K, "On" if play_all() else "Off", PX, INK, Vector2.ONE, -0.8, true)
+		table.draw(deco, VALUE_W[i], str(volume(i)))
+	table.draw(deco, 19, "On" if play_all() else "Off")
 	for i in 3:   # the orange fill (no palette: drawn on the plain layer)
 		var f := volume(i) / 100.0
 		if f > 0.0:
-			var at := Vector2(BAR_X, ROW_Y[i] - 12.0)
+			var at := Vector2(BAR_X, row_y(i) - 12.0)
 			deco.draw_rect(Rect2((at + Vector2(2, -10)) * K, Vector2(BAR_LEN * f - 2.0, 9.0) * K), BAR_COLOR)
 	_draw_jukebox()
 
 func _draw_jukebox() -> void:   # widgets 20..39 (0x823f1ae0 / 0x823f1d60 / 0x823f1e58 / 0x823f26b0)
-	var col := INK if usable else GREY
-	var trk := -50 * 0.001 * 24.0 * K
+	var col := MenuWidgetTable.INK if usable else GREY
+	var red := Vector2(-K, -K)   # the red copies 26 / 39 share the black widget's table position; the code shifts them by (-1, -1)
 	for k in SLOT_VISIBLE:
 		var i := slot_top + k
 		if i >= slots.size():
 			break
-		var at := SLOT_AT + Vector2(0, SLOT_PITCH * k)
-		var sat := SLOT_SONG_AT + Vector2(0, SLOT_PITCH * k)
-		MenuList.draw_text(deco, arrab, at * K, slot_text(i), PX, col, Vector2.ONE, trk)
-		MenuList.draw_text(deco, arrab, sat * K, slot_song_text(i), PX, col, Vector2.ONE, trk)
-		if mode == 1 and i == slot_cur:   # widget 26: red copy of the cursor slot's song row (its table position = widget 23)
-			MenuList.draw_text(deco, arrab, sat * K - Vector2(K, K), slot_song_text(i), PX, RED, Vector2.ONE, trk)
+		table.draw(deco, SLOT_W + k, slot_text(i), col)
+		table.draw(deco, SLOT_SONG_W + k, slot_song_text(i), col)
+		if mode == 1 and i == slot_cur:   # widget 26
+			table.draw(deco, 26, slot_song_text(i), MenuWidgetTable.RED, table.pos(SLOT_SONG_W + k).x + red.x, table.pos(SLOT_SONG_W + k).y + red.y)
 	for k in SONG_VISIBLE:
 		var i := song_top + k
 		if i >= MusicList.count():
 			break
-		var at := SONG_AT + Vector2(0, SONG_PITCH * k)
-		MenuList.draw_text(deco, arrab, at * K, song_text(i), PX, col, Vector2.ONE, trk)
+		table.draw(deco, SONG_W + k, song_text(i), col)
 		if mode == 2 and i == song_cur:   # widget 39
-			MenuList.draw_text(deco, arrab, at * K - Vector2(K, K), song_text(i), PX, RED, Vector2.ONE, trk)
+			table.draw(deco, 39, song_text(i), MenuWidgetTable.RED, table.pos(SONG_W + k).x + red.x, table.pos(SONG_W + k).y + red.y)
 
 func _draw_gauges() -> void:   # track (frame 8 turned -90 deg, scaled to the bar length) and head (frame 12) per bar, INFERRED as the save gauge
 	var track := _cached(GUID + "/frames/008.png")
 	var head := _cached(GUID + "/frames/012.png")
 	for i in 3:
-		var at := Vector2(BAR_X, ROW_Y[i] - 12.0)
+		var at := Vector2(BAR_X, row_y(i) - 12.0)
 		if track != null:
 			gauges.draw_set_transform(at * K, -PI * 0.5, Vector2(1.2142857 * K, BAR_LEN / track.get_height() * K))
 			gauges.draw_texture(track, Vector2.ZERO)

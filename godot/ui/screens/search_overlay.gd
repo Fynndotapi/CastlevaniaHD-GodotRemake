@@ -25,6 +25,7 @@ var _done := false
 func _ready() -> void:
 	page = RifflePage.new()
 	page.factor = 0.8   # period 0.1 s
+	page.leave_forward = true   # the page below shows by a forward turn whatever the target (pages 4, 5, 8, 0xa, 0xb; MN-team-search-select-9)
 	page.ready_test = Callable(self, "ready")
 	page.done.connect(_riffle_done)
 	add_child(page)

@@ -2,7 +2,8 @@
 # slots in the exe; the cursor card shifts 40 px right, the pointer (ui_obj00 anim 0) stands at (472, 261 + 144 (cursor - top)). One card (`mem_card` sheet): strip (0, 144)-(336, 288)
 # for a record, (0, 0)-(336, 144) for an empty crest; host name from (x + 12, y + 8); digit cells (n mod 5 x 64, n < 5 ? 656 : 720), 64 x 64, filled at (x + 128, y + 56) and max at
 # (x + 256, y + 56); info bubble (0, 576)-(208, 640) at (x + 230, y + 84) with the text centred at (x + 330, y + 128) scale 1.5, stepping every 1.0 s: nothing, difficulty, chapter
-# (Survival: nothing, difficulty). Slide in from -512: each frame offset x 0.9, card i only while card i - 1 is past -256 (the first always); slide out: (offset + 512) x 0.9 - 512.
+# (Survival: nothing, difficulty). Slide (0x8240dfb8, MN-team-search-select-10, CONFIRMED): one pass per frame over 7 offsets with a gate g (in: starts 0, row moves when g > -256, offset x 0.9; out: starts -512, row
+# moves when g < -256, (offset + 512) x 0.9 - 512); a row that moves sets g to its offset as it was before the step, so row k + 1 starts the frame after row k crossed -256; no latch, no snap.
 # Selection shift s -> 40 - (40 - s) x 0.75 per frame on the cursor card (snaps at 39), other cards s x 0.75 (snaps to 0 below 1).
 # NOT BUILT (Q8): country flag (our server has no country), signal bars (no round-trip time in the server rows). INFERRED: the host name is drawn in the text font (mlscv, the exe's
 # `gamertag0` bitmap font has no glyphs for our nicknames' full range), the bubble text in arrab.
@@ -15,6 +16,7 @@ const Y0 := 192.0
 const PITCH := 144.0
 const SIZE := Vector2(336, 144)
 const VISIBLE := 6
+const RING := 7                 # offsets walked per frame (the seventh = the hidden ring slot)
 const START_OFF := -512.0
 const NEXT_AT := -256.0
 const BUBBLE_STEP := 1.0
@@ -29,16 +31,15 @@ var slide_out := false
 var picked := -1              # modes 1 / 3: the card drawn a second time at (1376, 496)
 var offsets: Array = []
 var shifts: Array = []
-var _started: Array = []
 var _t := 0.0
 var _tex: Texture2D = null
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in VISIBLE:
+	for i in RING:
 		offsets.append(START_OFF)
+	for i in VISIBLE:
 		shifts.append(0.0)
-		_started.append(i == 0)
 
 func _ready() -> void:
 	if ResourceLoader.exists(SHEET):
@@ -77,22 +78,27 @@ func slide_done() -> bool:
 			return false
 	return true
 
-# one frame of the slide and the selection shift (dt x 60 frames, exe per-frame factors). Slide out: card i moves once card i - 1 is below -256 (INFERRED reading of "same stagger")
+# one frame of the slide and the selection shift (dt x 60 frames, exe per-frame factors)
 func step(dt: float) -> void:
 	var f := dt * 60.0
+	_slide(f)
 	for i in VISIBLE:
-		if slide_out:
-			if i == 0 or float(offsets[i - 1]) < NEXT_AT:
-				offsets[i] = (float(offsets[i]) + 512.0) * pow(0.9, f) - 512.0
-		elif _started[i]:
-			offsets[i] = float(offsets[i]) * pow(0.9, f)
-			if offsets[i] > -0.5:
-				offsets[i] = 0.0
-		if i + 1 < VISIBLE and _started[i] and float(offsets[i]) > NEXT_AT:
-			_started[i + 1] = true
 		_shift_card(i, f)
 	_t += dt
 	queue_redraw()
+
+func _slide(f: float) -> void:
+	var g := START_OFF if slide_out else 0.0
+	var k := pow(0.9, f)
+	for i in RING:
+		var o := float(offsets[i])
+		if slide_out:
+			if g < NEXT_AT:
+				offsets[i] = (o + 512.0) * k - 512.0
+				g = o
+		elif g > NEXT_AT:
+			offsets[i] = o * k
+			g = o
 
 func _shift_card(i: int, f: float) -> void:
 	var want := SHIFT_MAX if (selected and top + i == cursor) else 0.0

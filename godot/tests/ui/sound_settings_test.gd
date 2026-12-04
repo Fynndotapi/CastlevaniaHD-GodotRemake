@@ -16,6 +16,7 @@ func _init() -> void:
 	var y4 := s.list.position.y + s.list.row_y(4) + s.list.row_h * 0.5 + 0.35 * 32
 	var y6 := s.list.position.y + s.list.row_y(6) + s.list.row_h * 0.5 + 0.35 * 32
 	th.check_eq("row bottoms 507 / 1014 x 2/3", [snappedf(y4, 0.01), snappedf(y6, 0.01)], [338.0, 676.0])
+	th.check_eq("static widgets from the exe table `sound_settings`: 43, title (816, 208), volume value x 1120 right-aligned, Play All value centred at (912, 468), list text x 528 x 2/3", [s.table.count(), s.table.at(1).x, s.table.at(1).y, s.table.at(16).x, s.table.at(16).align, s.table.at(19).x, s.table.at(19).y, snappedf(s.list.position.x + s.list.text_x, 0.01)], [43, 816.0, 208.0, 1120.0, 2.0, 912.0, 468.0, 352.0])
 	s.list.index = 0
 	s.step(-1)
 	th.check_eq("left: Music 99, the bus follows (-0.087 dB)", [s.volume(0), roundi(SoundVolume.offset_db(0) * 1000.0)], [99, -87])

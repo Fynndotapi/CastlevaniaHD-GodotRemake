@@ -60,10 +60,13 @@ func _cards() -> void:
 	th.check_eq("cards start at -512", c.offsets[0], -512.0)
 	c.step(1.0 / 60.0)
 	th.check_near("first card x 0.9 per frame", float(c.offsets[0]), -460.8, 0.01)
-	th.check_eq("card 2 waits until card 1 is past -256", [c._started[1], c.offsets[1]], [false, -512.0])
-	for _k in 8:
+	th.check_eq("card 2 waits until card 1 is past -256", c.offsets[1], -512.0)
+	for _k in 6:
 		c.step(1.0 / 60.0)
-	th.check_eq("card 2 started after card 1 passed -256", c._started[1], true)
+	th.check_eq("row 0 crossed -256 during frame 7 (-244.9): row 1 has not moved yet (gate = pre-step offset, MN-team-search-select-10)", c.offsets[1], -512.0)
+	c.step(1.0 / 60.0)
+	th.check_near("row 1 starts moving exactly one frame after row 0 crossed (frame 8)", float(c.offsets[1]), -460.8, 0.01)
+	th.check_eq("7 offsets walked, no snap", [c.offsets.size(), c.offsets[0] < 0.0], [7, true])
 	for _k in 200:
 		c.step(1.0 / 60.0)
 	th.check_eq("all cards in", c.slide_done(), true)
@@ -92,6 +95,15 @@ func _cards() -> void:
 	for _k in 300:
 		c.step(1.0 / 60.0)
 	th.check_eq("slide out ends at -512", [c.slide_done(), c.offsets[0] < -511.0], [true, true])
+	c.slide_out = false
+	for i in 7:
+		c.offsets[i] = 0.0
+	c.slide_out = true
+	for _k in 7:
+		c.step(1.0 / 60.0)
+	th.check_eq("out: row 1 waits while row 0's pre-step offset is >= -256 (7 frames)", c.offsets[1], 0.0)
+	c.step(1.0 / 60.0)
+	th.check_near("out: row 1 starts at frame 8 ((0 + 512) x 0.9 - 512)", float(c.offsets[1]), -51.2, 0.01)
 	c.queue_free()
 
 func _team_select() -> void:
@@ -99,7 +111,7 @@ func _team_select() -> void:
 	root.add_child(t)
 	await process_frame
 	t.setup([{"name": "A", "players": 2, "max": 4, "hard": false, "chapter": 1}, {"name": "B", "players": 1, "max": 6, "hard": true, "chapter": 2}], false, "Co-op Mode")
-	t.cards.step(10.0)
+	_run(t.cards)
 	th.check_eq("widget table: title x 816 from the static init, Yes / No at x 1328 / 1600", [t.table.at(1).x, t.table.at(6).x, t.table.at(7).x], [816.0, 1328.0, 1600.0])
 	th.check_eq("hint = 16/113", t.hint_text(), "Select a team.")
 	MenuList.record = true
@@ -127,7 +139,7 @@ func _team_select() -> void:
 	t.handle("menu_ok")
 	t.handle("menu_ok")
 	th.check_eq("Yes: joining, cards slide out", [t.mode, t.cards.slide_out], [TeamSelect.Mode.JOINING, true])
-	t.cards.step(10.0)
+	_run(t.cards)
 	t._process(0.5)
 	th.check_eq("the join request follows the pen check and the slide (index 1)", picked, [1])
 	var back := []
@@ -136,11 +148,11 @@ func _team_select() -> void:
 	await process_frame
 	t2.setup([{"name": "A"}], false, "Co-op Mode")
 	t2.back_requested.connect(func(): back.append(1))
-	t2.cards.step(10.0)
+	_run(t2.cards)
 	MenuList.recorded.clear()
 	t2.handle("menu_cancel")
 	th.check_eq("B in the list: SE 0, cards slide out", [t2.mode, MenuList.recorded], [TeamSelect.Mode.LEAVING, [0]])
-	t2.cards.step(10.0)
+	_run(t2.cards)
 	t2._process(0.1)
 	th.check_eq("then SE 6 and Custom Match", [back, MenuList.recorded], [[1], [0, 6]])
 	MenuList.record = false
@@ -161,7 +173,11 @@ func _menu_flow() -> void:
 	m.overlay.popup.press("menu_cancel", true)
 	th.check_eq("B cancels the search and goes back to Match Setup", [cancelled, m.page], [[1], OnlineMenu.Page.MATCH])
 	m.overlay.age = 1.0
+	var leaves_forward: bool = m.overlay.page.leave_forward
 	await th.wait_until(func() -> bool: return m.overlay == null, 600, "search page ends")
+	th.check_eq("the search page leaves with a forward turn (MN-team-search-select-9)", leaves_forward, true)
+	var cur: Dictionary = m.book.pages[m.book.pages.size() - 2]
+	th.check_eq("the page below showed by a forward turn: the leaving leaves turn direction 0", [cur.l.dir, cur.r.dir], [0, 0])
 	m.set_busy("Connecting to the team...")
 	th.check_eq("a join shows the page without a popup", [m.overlay.kind, m.overlay.popup], [SearchOverlay.Kind.JOIN, null])
 	m.show_notice("Unable to find any teams.")
@@ -169,3 +185,8 @@ func _menu_flow() -> void:
 	m.overlay.popup.press("menu_cancel", true)
 	th.check_eq("B on it: Match Setup", m.page, OnlineMenu.Page.MATCH)
 	m.queue_free()
+
+# the cards' per-frame stagger (MN-team-search-select-10) needs real frames: 7 rows one after another
+func _run(c: ResultCards) -> void:
+	for _k in 400:
+		c.step(1.0 / 60.0)

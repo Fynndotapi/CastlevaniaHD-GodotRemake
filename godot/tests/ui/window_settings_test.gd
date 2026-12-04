@@ -20,6 +20,7 @@ func _init() -> void:
 			a.append(w.value_of(col, l))
 		shown.append(a)
 	th.check_eq("defaults shown (capture menus_window_01)", shown, [[100, 70, 0, 0, 20, 100, 60], [0, 40, 100, 100, 100, 100, 100]])
+	th.check_eq("static widgets from the exe table: 74, title scale 1.5 (MN-window-settings-8), tracking -100, centred at (816, 202)", [w.table.count(), w.table.at(1).sx, w.table.at(1).tracking, w.table.at(1).x, w.table.at(1).y], [74, 1.5, -100.0, 816.0, 202.0])
 	th.check_eq("hint row 0", w.hint_label.text, "Adjust the window frame color.")
 	w.handle("menu_up")
 	th.check_eq("up from row 0 wraps to Done", [w.row, w.hint_label.text], [8, "Accept these settings and exit."])

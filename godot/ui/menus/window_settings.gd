@@ -1,8 +1,8 @@
 # Window Settings (page 0x16; ctor 0x823f4c50, input 0x823f5108, update 0x823f5988, draw 0x823f5b00; docs/menus/window-settings.md
 # MN-window-settings-1..7, CONFIRMED unless tagged). From the Settings list (page 0x38) and the Grimoire's settings row.
-#   - pictures p_ui_equip0 153 / 154 at (464, 144) / (1168, 144); title "Window Settings" 12/36 mlscv 1.4 centred at (816, 202)
+#   - pictures p_ui_equip0 153 / 154 at (464, 144) / (1168, 144); title "Window Settings" 12/36 mlscv 1.5 (table `window_settings`) centred at (816, 202)
 #   - two columns (Selection Windows 16/327 at x 496, Display Windows 16/328 at x 1232): Window Frame Color R / G / B, Window BG Color R / G / B,
-#     Window Transparency (values 0..100 right-aligned at x 1080 / 1810), Defaults; Done only on the left. arrab 1.5, red copies at - (1, 1) on the
+#     Window Transparency (values 0..100 right-aligned at x 1080 / 1810), Defaults; Done only on the left. arrab 1.5, red copies at - (1, 1) (table) on the
 #     cursor row (label + value)
 #   - bars x 606 / 1342, length 354 (R orange, G green, B light blue, transparency purple); marker pairs at x 575 / 981 and 1310 / 1716, animated on
 #     the row being edited, a change pulses the side of its direction
@@ -15,18 +15,10 @@
 class_name WindowSettings extends MenuFrame
 signal closed(changed: bool)
 const K := 2.0 / 3.0
-const ARRAB := "res://assets/ui/fonts/arrab.fnt"
 const GUID := "res://assets/ui/opd_menu/ui_guid00"
 const EQUIP := "res://assets/ui/opd_menu/p_ui_equip0"
 const WIN := "res://assets/fx/surface/ui_win0"
-const PX := 32                                   # arrab x 1.5 x 2/3
-const INK := Color(0.1, 0.07, 0.05)
-const RED := Color8(255, 0, 0)
 const EDIT_RATE_MS := 50.0                       # repeat object +0x1c in edit mode
-const COL_X := [0.0, 736.0]                      # column offset: 496 -> 1232, 540 -> 1276
-const VALUE_X := [1080.0, 1810.0]
-const ROW_LABEL_X := 540.0
-const LABEL_Y := [366.0, 414.0, 462.0, 647.0, 695.0, 743.0, 854.0]   # R G B (frame), R G B (BG), transparency (blank anchor)
 const BAR_Y := [353.0, 401.0, 449.0, 634.0, 682.0, 730.0, 841.0]
 const MARK_Y := [337.0, 385.0, 433.0, 618.0, 666.0, 714.0, 825.0]
 const BAR_X := [606.0, 1342.0]
@@ -52,7 +44,7 @@ var gauges := Control.new()
 var preview := Control.new()
 var pen: AnimatedSprite2D = null
 var markers: Array = []                            # 14 [left, right] MenuMarker pairs: column 0 rows 0..6, column 1 rows 0..6
-var arrab: Font = null
+var table: MenuWidgetTable
 var _gtex := {}
 var _leaving := false
 
@@ -66,8 +58,7 @@ func _ready() -> void:
 	super()
 	if save == null:
 		save = SaveData.current()
-	if ResourceLoader.exists(ARRAB):
-		arrab = load(ARRAB)
+	table = MenuWidgetTable.load_page("window_settings")
 	words = options_words()
 	_open_copy = words.duplicate()
 	list.visible = false
@@ -304,39 +295,41 @@ func _cached(p: String) -> Texture2D:
 		_gtex[p] = load(p) if ResourceLoader.exists(p) else null
 	return _gtex[p]
 
-# ---- drawing
-func _t(f: Font, at: Vector2, txt: String, col: Color, sc: float, track: float, align := 0) -> void:
-	if f == null:
-		return
-	var px := 38 if f == font else PX
-	var gs := Vector2.ONE * sc
-	var tr := track * 0.001 * (36.0 if f == font else 24.0) * K
-	var x := at.x * K
-	if align == 2:
-		x -= MenuList.text_width(f, txt, px, sc, tr) - tr
-	MenuList.draw_text(deco, f, Vector2(x, at.y * K), txt, px, col, gs, tr, align == 1)
-
-func _row_text(at: Vector2, txt: String, red: bool, track := -100.0, align := 0) -> void:
-	_t(arrab, at, txt, INK, 1.0, track, align)
+# ---- drawing (every static widget from the exe table `window_settings`, MN-window-settings-8; column 1 = column 0 + 36 widgets)
+const COL_W := 36
+func _w(col: int, i: int, s: String, red := false) -> void:   # widget i of column col (black) + its red copy (table order: 3 on, 1 on for the transparency pair, Defaults 2 / 1, Done 2)
+	table.draw(deco, i + COL_W * col, s)
 	if red:
-		_t(arrab, at - Vector2.ONE, txt, RED, 1.0, track, align)
+		var d := 3
+		if i == 29 or i == 32:
+			d = 1
+		elif i == 34:
+			d = 2 - col
+		elif i == 35:
+			d = 2
+		table.draw(deco, i + COL_W * col + d, s, MenuWidgetTable.RED)
+
+static func label_widget(l: int) -> int:   # colour row 0..5 -> label widget (column 0)
+	return 4 + l if l < 3 else 17 + l - 3
+
+static func value_widget(l: int) -> int:   # row 0..6 -> value widget (column 0)
+	return 10 + l if l < 3 else (23 + l - 3 if l < 6 else 32)
 
 func _draw_deco() -> void:
-	_t(font, Vector2(816, 202), GameText.get_text(12, 36, "Window Settings"), INK, 1.4 * K, -100.0, 1)
-	var rgb := [GameText.get_text(12, 1, "R"), GameText.get_text(12, 2, "G"), GameText.get_text(12, 0, "B")]
+	table.draw(deco, 1, table.text(1))
 	for col in 2:
-		var dx: float = COL_X[col]
 		var cur := local_of(row) if column_of(row) == col else -1
-		_row_text(Vector2(496 + dx, 254), GameText.get_text(16, 327 + col, "Selection Windows" if col == 0 else "Display Windows"), false)
-		_row_text(Vector2(496 + dx, 318), GameText.get_text(12, 8, "Window Frame Color"), false)
-		_row_text(Vector2(496 + dx, 599), GameText.get_text(12, 6, "Window BG Color"), false)
-		_row_text(Vector2(496 + dx, 806), GameText.get_text(12, 5, "Window Transparency"), cur == 6)
+		var b := 2 + COL_W * col   # the column's first widget (2 / 38)
+		table.draw(deco, b, table.text(b))
+		table.draw(deco, 3 + COL_W * col, table.text(3))
+		table.draw(deco, 16 + COL_W * col, table.text(16))
+		_w(col, 29, table.text(29), cur == 6)
 		for l in 7:
 			if l < 6:
-				_row_text(Vector2(ROW_LABEL_X + dx, LABEL_Y[l]), rgb[l % 3], cur == l)
-			_row_text(Vector2(VALUE_X[col], LABEL_Y[l]), str(value_of(col, l)), cur == l, -50.0, 2)
-		_row_text(Vector2(640 + dx, 919), GameText.get_text(12, 17, "Defaults"), cur == 7)
-	_row_text(Vector2(640, 1000), GameText.get_text(16, 425, "Done"), row == DONE_ROW)
+				_w(col, label_widget(l), table.text(label_widget(l)), cur == l)
+			_w(col, value_widget(l), str(value_of(col, l)), cur == l)
+		_w(col, 34, table.text(34), cur == 7)
+	_w(0, 35, table.text(35), row == DONE_ROW)
 	for col in 2:   # the bar fills (fill = value x 0.01)
 		for l in 7:
 			var f := value_of(col, l) / 100.0

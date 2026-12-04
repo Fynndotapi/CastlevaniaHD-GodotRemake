@@ -33,7 +33,9 @@ class Ctx extends RefCounted:
 		c.gambler = int(fold.get(STAT_GAMBLER, 0)) != 0
 		return c
 
-# Bestiary records (EnemyParam rec `+0x4c` != 0) in index order (the list order, not the No.)
+# Bestiary records (EnemyParam rec `+0x4c` != 0) in index order (the list order, not the No.): the base set, then the DLC packages' records
+# (MN-monster-compendium-7: file EnemyParamNN.dat record k -> index (NN - 1) x 10 + k + 0x38, name / description from the package's textresNN, tools/dlc_enemyparam.mjs)
+const DLC_FIRST := 0x38
 static func bestiary() -> Array:
 	var out := []
 	var d: Variant = ItemCatalog._read_json("EnemyParam_named")
@@ -42,6 +44,29 @@ static func bestiary() -> Array:
 			if int(r.o4c) != 0:
 				out.append(r)
 	out.sort_custom(func(a, b): return int(a.index) < int(b.index))
+	out.append_array(dlc_records())
+	return out
+
+static func dlc_records() -> Array:
+	var out := []
+	var dir := ItemCatalog.default_json_dir()
+	var files := DirAccess.get_files_at(dir)
+	files.sort()
+	for f in files:
+		if f.begins_with("EnemyParam_dlc") and f.ends_with(".json"):
+			out.append_array(_dlc_file(dir.path_join(f), int(f.get_basename().trim_prefix("EnemyParam_dlc"))))
+	out.sort_custom(func(a, b): return int(a.index) < int(b.index))
+	return out
+
+static func _dlc_file(path: String, nn: int) -> Array:   # the listed records of EnemyParamNN.dat with their bestiary index
+	var out := []
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var recs: Array = d.records if d is Dictionary else []
+	for r in recs:
+		var rec: Dictionary = r.duplicate()
+		rec["index"] = (nn - 1) * 10 + int(r.index) + DLC_FIRST
+		if int(r.o4c) != 0 and r.has("display_name"):
+			out.append(rec)
 	return out
 
 static func known(save: SaveData, rec: Dictionary) -> bool:   # kill counter B + 0x3700 + 4 index > 0

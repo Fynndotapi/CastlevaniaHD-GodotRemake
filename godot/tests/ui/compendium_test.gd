@@ -54,13 +54,16 @@ func _monster_pages() -> void:
 	s.add_monster_kill(0)
 	var entries := MonsterEntry.bestiary()
 	var rec := _zombie()
-	th.check_eq("51 bestiary entries", entries.size(), 51)
+	var n_all := entries.size()
+	th.check_eq("51 base bestiary entries (index < 0x38), the DLC rows after them", entries.filter(func(r): return int(r.index) < MonsterEntry.DLC_FIRST).size(), 51)
+	var mum := entries.filter(func(r): return r.name == "mum")
+	th.check_eq("DLC 01 Mummy listed after the base rows: index (1 - 1) x 10 + 1 + 0x38, textres01 name / description", [mum.size(), int(mum[0].index) if mum.size() > 0 else -1, mum[0].display_name if mum.size() > 0 else "", str(mum[0].get("desc", "")).begins_with("A mummified warrior") if mum.size() > 0 else false, entries.find(mum[0]) >= 51 if mum.size() > 0 else false], [1, 57, "Mummy", true, true])
 	th.check_eq("zombie record index 0, No. 1", [int(rec.index), int(rec.o4e)], [0, 1])
 	th.check_eq("list order = EnemyParam index order", entries.map(func(r): return int(r.index)), _sorted_idx(entries))
 	var c := MonsterCompendium.create(s)
 	root.add_child(c)
 	await process_frame
-	th.check_eq("51 rows", c.list.rows.size(), 51)
+	th.check_eq("one row per entry", c.list.rows.size(), n_all)
 	th.check_eq("Zombie row shown after a kill", c.list.rows[0].text, "Zombie")
 	th.check_eq("others are ???", c.list.rows.slice(1).all(func(r): return r.text == "???"), true)
 	th.check_eq("11 visible rows, wrap on a fresh press only", [c.list.visible_rows, c.list.wrap_fresh_only], [11, true])
@@ -69,7 +72,7 @@ func _monster_pages() -> void:
 	th.check_eq("list table: 15 widgets, title mlscv, rows arrab tracking -150", [ls.count(), int(ls.at(1).style), int(ls.at(2).style), int(ls.at(2).tracking)], [15, 0, 1, -150])
 	th.check_near("rows: first text bottom 189.33 (list top + half row + 0.35 px)", c.list.position.y + c.list.row_h * 0.5 + c.list.font_size * 0.35, 189.33, 0.05)
 	th.check_near("Back centre widget y 643.33", ls.pos(14).y, 643.33, 0.01)
-	th.check_eq("up marker off at top, down on (51 > 11)", [c.mk_up.enabled, c.mk_down.enabled], [false, true])
+	th.check_eq("up marker off at top, down on (> 11 rows)", [c.mk_up.enabled, c.mk_down.enabled], [false, true])
 	# LT / RT
 	c.list.index = 5
 	c._on_button("menu_rt")
@@ -82,7 +85,7 @@ func _monster_pages() -> void:
 	c.list.handle("menu_up", false)
 	th.check_eq("held repeat does not wrap", c.list.index, 0)
 	c.list.handle("menu_up", true)
-	th.check_eq("fresh press wraps to the last row", [c.list.index, c.list.top], [50, 40])
+	th.check_eq("fresh press wraps to the last row", [c.list.index, c.list.top], [n_all - 1, n_all - 11])
 	c._on_button("menu_lt")
 	c.list.index = 0
 	c.list.top = 0
@@ -115,7 +118,7 @@ func _monster_pages() -> void:
 	sp.list.handle("menu_cancel")
 	th.check_eq("spread B: kind 0 then 6", MenuList.recorded.slice(0, 2), [MenuList.SE_CANCEL, MenuList.SE_PAGE])
 	await th.wait_until(func(): return c.spread == null and c.list.active, 1200, "back on the list")
-	th.check_eq("list kept: same rows, cursor on the zombie", [c.list.rows.size(), c.list.index], [51, 0])
+	th.check_eq("list kept: same rows, cursor on the zombie", [c.list.rows.size(), c.list.index], [n_all, 0])
 	MenuList.record = false
 	c.queue_free()
 	await process_frame

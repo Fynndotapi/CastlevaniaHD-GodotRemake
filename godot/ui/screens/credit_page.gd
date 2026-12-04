@@ -1,7 +1,7 @@
 # Staff roll entry page 0x3f (ctor 0x8241c560, flow 0x8241c798, layout 0x8241cc48 / 0x8241caf8; docs/menus/ending.md "0x3f layout", CONFIRMED unless tagged): one book page per
 # credit entry. Left picture top-left (464, 144) 1080p own size, right picture (1168, 144) when the file exists (both = MenuFrame.set_page_pictures), the role text (mlscv, scale
 # 1.5, centred on (816, 336)) and the names (mlscv, scale 1.3, centred on (1520, 632), one line per "\n"), black, tracking -50 (-1.2 px at 720p), line gap +10 (pitch =
-# (38 + 10) x scale). The text shows while the page is current: not leaving, not (left leaf turning left and t >= 0.2), not (right leaf turning right and t <= 0.8) (0x8241c898).
+# (43 + 10) x scale). The text shows while the page is current: not leaving, not (left leaf turning left and t >= 0.2), not (right leaf turning right and t <= 0.8) (0x8241c898).
 # The page stays CreditList.duration(count, index) seconds, then `finished`; Start (fresh press) = `skipped` (the exe sets the entry index to the count and opens 0x3e end).
 # INFERRED: the vertical centring of the text block (the exe centres on y with the +0x7c flag; here the block of n lines is centred about the point, baseline = + 0.35 px).
 class_name CreditPage extends MenuFrame
@@ -12,7 +12,8 @@ const ROLE_AT := Vector2(816, 336) * K
 const NAMES_AT := Vector2(1520, 632) * K
 const ROLE_SCALE := 1.5 * K
 const NAMES_SCALE := 1.3 * K
-const PX := 38
+const PX := 38              # glyph cell
+const LINE_METRIC := 43.0   # mlscv line metric (kbf byte 0x0c, font vt+0x14; MN-ending-7): the pitch uses it, the glyph cell stays 38
 const TRACK := -1.2         # -50 x 0.001 x 36 x 2/3
 const LINE_GAP := 10.0      # +0x48 (1080p units, x scale)
 var entry: Dictionary = {}
@@ -79,7 +80,7 @@ func _block(f: Font, txt: String, at: Vector2, sc: float) -> void:
 	if txt == "":
 		return
 	var lines := txt.split("\n")
-	var pitch := (PX + LINE_GAP) * sc
+	var pitch := (LINE_METRIC + LINE_GAP) * sc
 	for k in lines.size():
 		var y := at.y + (k - (lines.size() - 1) * 0.5) * pitch + 0.35 * PX * sc
 		MenuList.draw_text(sheet, f, Vector2(at.x, y), lines[k], PX, Color.BLACK, Vector2(sc, sc), TRACK, true)

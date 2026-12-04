@@ -55,6 +55,7 @@ var vp := SubViewport.new()
 var backdrop := Control.new()
 var book := BookView.new()
 var turn_back := false           # opened by a backward turn (default forward)
+var leave_forward := false          # the page below shows by a forward turn when this one ends (the search / join / create riffle pages, MN-team-search-select-9); default backward
 var _linked_from := false        # a newer frame took this page's picture and leaves (its exit then turns nothing back)
 
 func _ready() -> void:
@@ -170,7 +171,7 @@ func _leave_book() -> void:
 	if below.is_queued_for_deletion():
 		return
 	below._linked_from = false
-	below.book.open(below.vp.get_texture(), book.snapshot(_grab()), true)
+	below.book.open(below.vp.get_texture(), book.snapshot(_grab()), not leave_forward)
 
 # An in-place page change (the exe makes a new page object linked to the old one, factory 0x82417e48): `begin_turn` takes the picture of the old content,
 # the owner swaps the content, `end_turn` turns the book from the old picture to the new one (forward or backward).

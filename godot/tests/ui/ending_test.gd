@@ -65,6 +65,7 @@ func _roll_tests() -> void:
 	th.check("still on entry 0 at 6.0 s", er.page == cp and not cp.leaving)
 	cp.advance(1.0)
 	await th.wait_until(func(): return er.index == 1 and er.page is CreditPage and er.page != cp, 60, "entry 1")
+	th.check_near("line pitch (43 + 10) x 1.5 x 2/3 = 53 px (MN-ending-7)", (CreditPage.LINE_METRIC + CreditPage.LINE_GAP) * 1.5 * CreditPage.K, 53.0, 0.001)
 	th.check_eq("after the duration: the next entry page", (er.page as CreditPage).entry.role, "Producer")
 	# Start skips to the end page
 	var ev := InputEventAction.new()

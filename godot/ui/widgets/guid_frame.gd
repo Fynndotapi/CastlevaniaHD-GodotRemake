@@ -1,5 +1,5 @@
 # One frame of an OPD menu sheet (ui_guid00 / p_ui_equip0) placed at an exe point: the frame's own size x 2/3, its OPD origin (ox, oy) added, flip bit 1 = vertical
-# (CONFIRMED `0x823da9f8`), bit 2 = horizontal (INFERRED): a flipped frame extends away from the point on the mirrored side (the corner vines at the page edges).
+# (CONFIRMED `0x823da9f8`), bit 2 = horizontal (CONFIRMED `0x823da9f8`, mirror about the anchor as bit 1): a flipped frame extends away from the point on the mirrored side (the corner vines at the page edges).
 # Palette row = the exe's `+0x54` (resist icon rows 5 / 6, tab dimming 0 / 1). Points are 1080p; the rects are 720p.
 class_name GuidFrame extends RefCounted
 const GUID := "res://assets/ui/opd_menu/ui_guid00"

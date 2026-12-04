@@ -3,7 +3,7 @@
 # Page 0x34 (layout 0x82427790, widget table 0x821cc364.. / 0x828fc598.., 1080p x 2/3 here):
 #   - page pictures play_L0 / play_R0 (book +0x1c4 / +0x1c8) at (464, 144) / (1168, 144) (0x82427590)
 #   - title "Help & Options" (16/273) on the left page scroll: scale 1.5, centred, tracking -100 (-2.4 px), text bottom y 575; the table x is 0
-#     with the widget's +0x7c = 1, the routine that places it is unread: x 816 = the centre of play_L0 (MEASURED on menus_help_01.jpg)
+#     and the static init 0x82811db0 sets it to 816 (the centre of play_L0); the whole table is `help_options` of MenuWidgetTable (MN-help-options-1)
 #   - rows (black widgets 2..6, red cursor copies 7..11 at (-1, -1)): x 1300, text bottoms 470 + 64 k, scale 1.2 x 1.4, no tracking
 #   - pen nib at the row widget - (20, 20) (0x824279e0); hints 16/537, 16/193, 16/538, 16/573, 16/574 in the frame hint
 #   - legend: A / B cells (ranktex_0 (0, 32)-(48, 80) / (48, 32)-(96, 80)) at (1300, 803) / (1540, 803), "OK" / "Back" scale 1.0 at (1354, 840) / (1594, 840)
@@ -33,18 +33,14 @@ const SETTINGS_ROWS := [   # texts / hints as the Grimoire's settings rows (grim
 	{"id": "camera", "text": "Camera Settings", "hint": "Customize zoom and transition time."},
 ]
 const K := 2.0 / 3.0
-const ROW_X := 1300.0 * K                 # 866.67
-const ROW_BOTTOM0 := 470.0 * K            # 313.33
-const ROW_PITCH := 64.0 * K               # 42.67
-const ROW_SCALE := Vector2(1.2, 1.4) * K  # x mlscv 38 px
-const PEN_X := (1300.0 - 20.0) * K        # 853.33 (nib)
+const PAGE := "help_options"              # exe table of page 0x34: title 1, rows 2..6, red copies 7..11, OK / Back 12 / 13
+const PEN_DX := -20.0 * K                 # nib at the row widget - (20, 20)
 const TITLE_TEXT := ["Help & Options", "Settings"]                       # 16/273 (page 0x34), 16/236 (page 0x38)
-const TITLE_AT := [Vector2(816.0, 575.0) * K, Vector2(816.0, 570.0) * K]    # table y 575 / 570, x MEASURED (see above)
+const SETTINGS_TITLE_AT := Vector2(816.0, 570.0) * K                       # page 0x38 (settings-list.md): y 570, x as 0x34
 const PICTURES := [["play_L0", "play_R0"], ["play1_L0", "play1_R0"]]        # book +0x1c4 / +0x1c8 (0x34), +0x2b0 / +0x2b4 (0x38)
-const TITLE_SCALE := 1.5 * K
-const TITLE_TRACK := -100 * 0.001 * 36.0 * K   # -2.4 px
 const BASE_TO_CENTER := 13.3              # MenuList: text baseline = row centre + 0.35 x 38 px
 var mode := Mode.TOP
+var table: MenuWidgetTable
 var save: SaveData
 var in_stage := false
 var sub: MenuFrame = null   # open page on top (compendium / Controller Settings)
@@ -63,17 +59,19 @@ func _ready() -> void:
 	if save == null:
 		save = SaveData.current()
 	set_page_pictures(PICTURES[mode][0], PICTURES[mode][1])
-	set_buttons([["A", "OK", Vector2(1354.0 * K - 24.0, 840.0 * K - 10.0)], ["B", "Back", Vector2(1594.0 * K - 24.0, 840.0 * K - 10.0)]])
+	table = MenuWidgetTable.load_page(PAGE)
+	set_buttons([["A", "OK", table.pos(12) - Vector2(24.0, 10.0)], ["B", "Back", table.pos(13) - Vector2(24.0, 10.0)]])
 	legend_size = 25   # scale 1.0: 38 x 2/3
 	title.set_anchors_preset(Control.PRESET_FULL_RECT)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.draw.connect(_draw_title)
 	root.add_child(title)
-	list.row_h = ROW_PITCH
-	list.position = Vector2(ROW_X - list.text_x, ROW_BOTTOM0 - BASE_TO_CENTER - ROW_PITCH * 0.5)
-	list.pen_x = PEN_X - list.position.x
-	list.text_scale = ROW_SCALE
-	list.red_offset = Vector2(-K, -K)
+	var pitch := table.pos(3).y - table.pos(2).y
+	list.row_h = pitch
+	list.position = Vector2(table.pos(2).x - list.text_x, table.pos(2).y - BASE_TO_CENTER - pitch * 0.5)
+	list.pen_x = table.pos(2).x + PEN_DX - list.position.x
+	list.text_scale = table.scale_of(2)
+	list.red_offset = table.pos(7) - table.pos(2)
 	list.visible_rows = 5
 	_enter(mode)
 	list.confirmed.connect(_on_confirm)
@@ -82,7 +80,8 @@ func _ready() -> void:
 func _draw_title() -> void:
 	if font == null:
 		return
-	MenuList.draw_text(title, font, TITLE_AT[mode], TITLE_TEXT[mode], 38, Color(0.1, 0.07, 0.05), Vector2.ONE * TITLE_SCALE, TITLE_TRACK, true)
+	var y := NAN if mode == Mode.TOP else SETTINGS_TITLE_AT.y
+	table.draw(title, 1, TITLE_TEXT[mode], MenuWidgetTable.INK, NAN, y)
 
 func _enter(m: Mode, row := 0) -> void:
 	mode = m
