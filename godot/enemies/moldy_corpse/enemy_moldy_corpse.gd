@@ -39,11 +39,14 @@ var part_flip := false       # Init 0x8232e910: every +0xf8 part mirrored (vt+0x
 var threads_on := false      # thread records armed (0x8232fa00 first call; t only grows, so once per enemy object)
 var parts: Array = []        # live MoldPart nodes (threads 0..3, caps 4 / 5)
 var walk_dir := 1            # +0xf4d0
-var on_ground: Callable = Callable()
 var floor_below: Callable = Callable()   # stage hook (pos, len) -> bool floor within len below
 var spawn_shot: Callable = Callable()
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame); the exe point is the feet (pivot (0, 0))
+
 func _init_state() -> void:
+	register_frame_box(0)   # Init 0x8232e910 -> 0x82243b08(this, 0)
 	state = S_SETUP
 	sub = 0
 	part_flip = facing > 0
@@ -187,11 +190,9 @@ func _think(dt: float) -> void:
 					removed = true
 				else:
 					modulate.a = (255.0 - fade) / 255.0
-	if on_ground.is_valid():   # Think tail: airborne -> vel.y += 5 per frame (0x82240348)
-		if on_ground.call():
-			vel.y = 0.0
-		else:
-			vel.y += GRAVITY_STEP * dt * 60.0
+	exe_terrain.gravity_on = true   # Think 0x8232eed4: +0x11d = 1
+	if exe_terrain.in_air:   # Think tail: airborne (0x82240348) -> vel.y += 5 per frame, on top of the base fall
+		vel.y += GRAVITY_STEP * dt * 60.0
 
 # 0x82330b90 (listing + vmx128 overlay 0x82330bc0..0x82330d78): floor within 5 px below (x + dir * 15, y) (0x8224e7c0(p, 5)) and the line test
 # 0x8224eaf8 from (x, y - 25) (0x821f9310) along (dir, 0) over 15 px (f1 = 0x821c4528) clear. Ray sampled every 1 px (INFERRED sampling).

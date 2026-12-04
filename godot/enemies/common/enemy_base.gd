@@ -574,6 +574,15 @@ func ensure_frame_anim(frame: int) -> String:
 		sf.get_meta("steps")[n] = [frame]
 	return n
 
+# Init probes from a part frame box (0x82243b08(this, n): box 0 of frame n, relative to the exe point) through EnemyTerrain.register_rect; dy_top / dy_bottom are
+# the class adjustments before the 0x82243b90 call (minotaur / yorick +3 down, creature -44 ...). Needs exe_terrain and exe_pt.
+func register_frame_box(n: int, dy_top := 0, dy_bottom := 0) -> void:
+	var bs: Array = sf.get_meta("frames")[n].boxes
+	if bs.is_empty():
+		return
+	var b: Dictionary = bs[0]
+	exe_terrain.register_frame_box({"x": b.x + origin_shift.x - exe_pt.x, "y": b.y + origin_shift.y - exe_pt.y, "w": b.w, "h": b.h}, dy_top, dy_bottom)
+
 func show_frame(frame: int) -> void:
 	var n := ensure_frame_anim(frame)
 	if spr.animation != n:

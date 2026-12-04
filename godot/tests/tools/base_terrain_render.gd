@@ -12,6 +12,7 @@ static func _kinds() -> Dictionary:
 	return {
 		"skeleton": [EnemySkeleton, "ya_skl", 110.0],
 		"axe_knight": [EnemyAxeKnight, "axe_am", 600.0],
+		"moldy_corpse": [EnemyMoldyCorpse, "matan0", 150.0],
 	}
 var out := "user://render"
 var key := ""
@@ -77,7 +78,7 @@ func _spawn(key: String, hit: StageHit, at: Vector2, face: int) -> Array:
 	if "spawn_bone" in e:
 		e.spawn_bone = func(b) -> void: b.queue_free()
 	if "floor_below" in e:
-		e.floor_below = func(p: Vector2) -> float: return 0.0 if hit.solid(int(p.x), int(p.y) + 1) else 999.0
+		e.floor_below = func(p: Vector2, length: float) -> bool: return hit.solid(int(p.x), int(p.y) + 1) or hit.solid(int(p.x), int(p.y) + int(length))
 	stage.add_child(e)
 	var dir: String = "res://assets/enemies/" + kind[1]
 	e.setup(dir, JSON.parse_string(FileAccess.get_file_as_string(dir + "/enemy.json")), t)
