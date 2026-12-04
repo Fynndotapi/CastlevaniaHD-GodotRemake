@@ -778,9 +778,7 @@ func _add_static_enemy(en: Dictionary) -> void:
 		e.fafni_floors = fafni_floors
 	if "beam_row" in e and hit != null:   # Gergoth's state 6 beam traces its band like Soma's Gergoth soul
 		e.beam_row = hit.beam_row
-	if e is EnemyMinotaur:   # its walk probe covers walking only; thrust / leap moved it into walls (V 2026-10-24)
-		e.wall_stop = true
-		e.wall_hw = 16.0
+	if e is EnemyMinotaur:   # walls / ground are the base terrain probes of Init (BT-2); Init runs on the set.dat point, before the first-frame drop
 		e.init_pos = e.position   # Init (anim 1 start time) runs on the set.dat point, before the first-frame drop
 	if e is EnemyAxeKnight:   # Init 0x822f28d8: y = set.dat y - 24 (0x821f8ee0) before the drop; the exe point is part 0 (Godot position - PART0)
 		e.init_pos = Vector2(int(en.x), int(en.y) - 24)

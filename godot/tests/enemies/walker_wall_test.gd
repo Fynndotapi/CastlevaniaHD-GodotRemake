@@ -48,14 +48,12 @@ func _init() -> void:
 		s.throw_dist = 4.0   # keep walking toward the target (no throw / retreat)
 		max_x = maxf(max_x, s.position.x)
 	th.check("skeleton walks up to the wall and stops (exe wall probes)", max_x <= 400.0 - 4.0 + 0.01 and max_x > 385.0, "max x %.1f" % max_x)
-	# Minotaur: thrust / leap used to carry it into walls (V 2026-10-24); wall_stop with a 16 px probe half width
+	# Minotaur: thrust / leap used to carry it into walls (V 2026-10-24); the exe wall probes (BT-2)
 	var m := EnemyMinotaur.new()
 	m.position = Vector2(330, 320)
 	m.facing = 1
 	m.hit = h
 	m.is_solid = h.point
-	m.wall_stop = true
-	m.wall_hw = 16.0
 	root.add_child(m)
 	m.setup("res://assets/enemies/minoHD" if DirAccess.dir_exists_absolute("res://assets/enemies/minoHD") else "res://assets/enemies/mino_hd", JSON.parse_string(FileAccess.get_file_as_string(("res://assets/enemies/minoHD" if DirAccess.dir_exists_absolute("res://assets/enemies/minoHD") else "res://assets/enemies/mino_hd") + "/enemy.json")), target)
 	max_x = 0.0

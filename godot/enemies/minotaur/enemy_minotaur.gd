@@ -12,6 +12,8 @@ class_name EnemyMinotaur extends EnemyBase
 # mino_hd frames use a canvas origin: Godot feet = canvas (64, 128) (lowest art row 127); the exe object position is the frame pivot (64, 88).
 func _init() -> void:
 	origin_shift = Vector2(-64, -128)
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame) on the exe point = part 0 (pivot (64, 88), 40 px above the feet)
+	exe_pt = PART0
 const S_SETUP := 0
 const S_DORMANT := 1
 const S_WALK := 2
@@ -78,7 +80,6 @@ var init_pos := Vector2.INF   # set.dat position (Init runs before the first-fra
 var ramp := 0.0               # +0xf3f0
 var base_speed := BASE_SPEED  # +0xf3ec
 var walk_dir := Vector2.ZERO  # +0xf3e0 (state 0 writes (0, 0))
-var air_t := 0.0              # +0x120
 var timer := 0                # death / fade sound dedupe
 var ft := 0.0                 # +0xf3f4 (breath s then frames, guard s, death frames)
 var no_damage := false        # +0x221
@@ -107,6 +108,7 @@ var puff_n := 0               # smoke puffs made (tests)
 var flame_n := 0              # death flames made (tests)
 
 func _init_state() -> void:   # Init 0x82336fb8 (the drop itself is the base first-frame drop, StageObjects.EXE_DROP)
+	register_frame_box(0, 3, 3)   # Init 0x82336fb8: frame 0 box 0 moved 3 px down -> 0x82243b90 (vt+0xe4 fails: 0x82243b08(this, 0))
 	param_flag = 1
 	var p := init_pos if init_pos != Vector2.INF else position
 	_play_from(1, float(int((p.x + p.y) * 0.1) % 12 + 1) * 0.1)
@@ -147,7 +149,7 @@ func _se(id: int) -> void:
 	SePlayer.play(id, position)
 
 func _on_floor() -> bool:   # 0x82240348(this, +-1, 0) = +0x126 (the base collision's airborne flag; +0x125 is set by the Init probes)
-	return BodyProbe.on_floor(_solid, position)
+	return not exe_terrain.in_air
 
 func part0() -> Vector2:
 	return position + PART0
@@ -174,14 +176,10 @@ func anim_tick() -> int:
 	return int(t + spr.frame_progress * sf.get_frame_duration(spr.animation, spr.frame))
 
 func _think(dt: float) -> void:
-	# Think start: in the air vy += 50 dt (0x821c4524), plus the base fall gravity (+0x11d = 1: vy += 600 dt + pi T^2, ENEMY_AI.md).
+	# Think start: in the air vy += 50 dt (0x821c4524), on top of the base fall gravity (+0x11d = 1, EnemyTerrain.resolve).
 	var air := not _on_floor() and state < S_DEATH   # V 2026-10-25: a dormant minotaur falls too (the floor under the 00_00 shaft pair collapses)
 	if air:
-		air_t += dt
-		vel.y += AIR_EXTRA * dt + (600.0 * dt + PI * air_t * air_t)
-	elif vel.y > 0.0:
-		vel.y = 0.0
-		air_t = 0.0
+		vel.y += AIR_EXTRA * dt
 	match state:
 		S_SETUP:
 			walk_dir = Vector2.ZERO   # vt+0x6c state 0: +0xf3e0 = (0, 0)
@@ -314,8 +312,6 @@ func _think(dt: float) -> void:
 				spr.modulate = Color(v, v, v, v)
 			ft += 60.0 * dt
 			fade_n += 240.0 * dt
-	if (state == S_JUMP and sub >= 2) or air:
-		_air_move(dt)
 	if trail != null and trail.shown:   # the trail object follows part 0 (vt+0x18) and records a sample each frame
 		trail.record(global_position + origin_shift, facing != art_dir, _pivot_x() - origin_shift.x)
 
@@ -338,14 +334,11 @@ func _leap_state(air: bool) -> void:
 			trail.start(TRAIL.x, TRAIL.y, TRAIL.z)
 		_se(SE_JUMP)
 		vel = Vector2(LEAP.x * facing, LEAP.y)
-		position.y -= 1.0   # leave the floor so the air step runs
-		air_t = 0.0
 		sub = 2
 		return
 	if sub == 2:
 		if not air and vel.y >= 0.0:
 			vel = Vector2.ZERO
-			air_t = 0.0
 			sub = 3
 		if not anim_finished():
 			return
@@ -360,7 +353,6 @@ func _leap_state(air: bool) -> void:
 			_se(SE_CHAKUTI)
 			se_latch = true
 		vel = Vector2.ZERO
-		air_t = 0.0
 		if trail != null:
 			trail.hide_trail()
 	if vel.y < 0.0 and _head_bump():
@@ -398,12 +390,6 @@ func _flame() -> void:   # 0x8233b450: one flame per frame at part 0 + (0, 30), 
 	count += 1
 	if MinoFlame.spawn(get_parent(), part0() + FLAME_AT, anim) != null:
 		flame_n += 1
-
-func _air_move(dt: float) -> void:
-	var np := position + vel * dt
-	np.y = BodyProbe.fall_y(_solid, Vector2(np.x, position.y), vel.y, dt)
-	position = np
-	position -= vel * dt   # base adds vel*dt after _think; integrated here
 
 func _wake() -> void:
 	_play(0)

@@ -1,7 +1,7 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/minotaur_test.gd   (docs/roadmap/M1/42)
 extends SceneTree
 var th := TestHarness.new(self)
-const FLOOR := 300.0
+const FLOOR := 304.0   # a floor row top: the base terrain step (BT-2) lands on tile rows, within 2 px of it
 const DIR := "res://assets/enemies/mino_hd"
 
 func _wait(s: float) -> void:
@@ -11,6 +11,7 @@ func _make(target: Node2D, x := 200.0) -> EnemyMinotaur:
 	var e := EnemyMinotaur.new()
 	e.position = Vector2(x, FLOOR - 50.0)
 	e.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
+	e.hit = TestHarness.flat_floor(int(FLOOR))
 	root.add_child(e)
 	e.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target)
 	return e
@@ -22,7 +23,7 @@ func _init() -> void:
 	var e := _make(target)
 	th.check("EnemyParam HP 30 ATK 12 DEF 1", e.max_hp == 30.0 and e.atk == 12.0 and e.def == 1.0, "%s %s %s" % [e.max_hp, e.atk, e.def])
 	await _wait(0.5)
-	th.check("falls to the floor, dormant, anim 1", e.state == EnemyMinotaur.S_DORMANT and e.position.y == FLOOR and e.spr.animation == "a001", "state=%d y=%.1f %s" % [e.state, e.position.y, e.spr.animation])
+	th.check("falls to the floor, dormant, anim 1", e.state == EnemyMinotaur.S_DORMANT and absf(e.position.y - FLOOR) < 2.5 and e.spr.animation == "a001", "state=%d y=%.1f %s" % [e.state, e.position.y, e.spr.animation])
 	# Init 0x82336fb8: anim 1 starts at (int((x + y) x 0.1) % 12 + 1) x 0.1 s; (200 + 250) -> 1.0 s = 60 ticks, wrapped by the 52-tick loop -> frame 0 at 8/10
 	var a1 := EnemyMinotaur.new()
 	a1.init_pos = Vector2(200, 250)
@@ -90,7 +91,7 @@ func _init() -> void:
 	th.check("axe box on from the take-off", hit_seen)
 	th.check("anim 2 (crouch) first, anim 3 (swing) after it", jump_anim == "a002" and swing_seen, "%s %s" % [jump_anim, swing_seen])
 	th.check("leap vy -400 (minus 1 frame gravity)", vy_min <= -380.0 and vy_min > -400.1, str(vy_min))
-	th.check("leap rises and lands on floor", top < FLOOR - 50.0 and l.position.y == FLOOR and l.position.x > 300.0, "top=%.1f x=%.1f" % [top, l.position.x])
+	th.check("leap rises and lands on floor", top < FLOOR - 50.0 and absf(l.position.y - FLOOR) < 2.5 and l.position.x > 300.0, "top=%.1f x=%.1f" % [top, l.position.x])
 	th.check("leap afterimage trail (0.4 s, every 0.1 s) + 8 landing puffs (2 per frame x 4)", ghosts >= 3 and l.puff_n == 8 and not l.trail.shown, "ghosts=%d puffs=%d" % [ghosts, l.puff_n])
 	th.check("trail colour 0x0000ff80", l.trail.colour == Color8(0, 0, 0xff, 0x80))
 
@@ -144,6 +145,7 @@ func _init() -> void:
 		await _wait(1.0 / 60.0)
 	th.check("walk turns toward the player (frames 5..20)", w.facing == -1 and w.walk_dir.x < 0.0, "f=%d dir=%.1f" % [w.facing, w.walk_dir.x])
 	w.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR and p.x < 520.0   # floor ends 20 px right of it
+	w.hit = null   # the point probe path of _ledge_ok (the stage ray needs a map)
 	w.walk_dir = Vector2(-1, 0)
 	w.vel.x = -10.0
 	var left_ok := w._ledge_ok()   # probe at x + 15 = 515: floor
