@@ -850,7 +850,7 @@ func _on_packet(from: int, m: Array) -> void:
 
 const STATUS_WATER := 4   # status bit 2 of +0x1c
 const STATUS_GROUND := 0x100   # not an exe bit: the sender stands on ground. A copy runs no physics, so without it its on_ground stays false and
-                               # footBreakFloor / footSwitch / moveFloor riders never count it (_riding, stage_mover.gd)
+							   # footBreakFloor / footSwitch / moveFloor riders never count it (_riding, stage_mover.gd)
 const STATUS_SKELETON := 0x200 # not an exe bit: the sender is in skeleton form; the copy swaps to / from the skl_pl sprite (CoopDeath runs local slots only)
 
 const STATUS_DOWN := 0x400     # not an exe bit: Player.down (the death hop landed). The copy's console spawns the same grave (CoopDeath.remote_step)
