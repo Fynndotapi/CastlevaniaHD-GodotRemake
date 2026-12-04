@@ -55,7 +55,6 @@ static func add_to(so: Node, o: Dictionary) -> GimmickWarpMirror:
 	so.add_child(m)
 	m.prompt = ActionPrompt.new(PROMPT)
 	m.prompt.visible = false
-	m.prompt.z_index = DrawOrder.EFFECT
 	m.add_child(m.prompt)
 	m.build()
 	return m
@@ -207,10 +206,11 @@ func _physics_process(dt: float) -> void:
 						chosen = i
 						player = p
 			if prompt != null:
-				prompt.visible = chosen >= 0
 				if chosen >= 0:
-					prompt.position = to_local(player.position) + Vector2(-4, -47)
-			if chosen >= 0 and _pressed():
+					prompt.show_to(player)
+				else:
+					prompt.visible = false
+			if chosen >= 0 and (prompt == null or prompt.can_confirm()) and _pressed():
 				if prompt != null:
 					prompt.visible = false
 				if player.get("possessed_by") != null:

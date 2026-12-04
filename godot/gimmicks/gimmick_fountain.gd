@@ -20,7 +20,6 @@ const OPEN_TIME := 0.6
 static var time_left_fn: Callable = Callable()   # () -> seconds left in the stage (main/main.gd sets it from Hud.remaining)
 const DIR := "res://assets/gimmicks/menu00"
 const PROMPT := "Open book"                 # text cat 12 idx 1145
-const PROMPT_OFF := Vector2(-4, -47)       # bubble origin from the player position: tail tip at the head (INFERRED from V's Xenia crop)
 const DEFAULT_HALF_W := 0x30
 const DEFAULT_H := 0x50
 var half_w := DEFAULT_HALF_W
@@ -94,10 +93,8 @@ static func add_to(so: Node, o: Dictionary) -> GimmickFountain:
 	return f
 
 func build() -> void:
-	prompt = ActionPrompt.new(PROMPT)                  # bubble + RT icon (V's Xenia crop); placement INFERRED from the crop
+	prompt = ActionPrompt.new(PROMPT)                  # the selection window + confirm button (ActionPrompt)
 	prompt.visible = false
-	prompt.z_index = DrawOrder.EFFECT
-	prompt.position = Vector2(6, -58)
 	add_child(prompt)
 	if FileAccess.file_exists(DIR + "/object.json"):
 		var sf := OpdLoader.load_object(DIR)
@@ -386,16 +383,17 @@ func _physics_process(dt: float) -> void:
 			if is_instance_valid(p) and p.get("dead") != true and _inside(p):
 				in_range = p
 				break
-	prompt.visible = in_range != null and not menu_open
-	if in_range != null:
-		prompt.position = to_local(in_range.position) + PROMPT_OFF      # the player shows it (0x108 -> 0x82461918): tail tip at his head
+	if in_range != null and not menu_open:
+		prompt.show_to(in_range)                       # the player shows it (0x108 -> 0x82461918): tail tip at his head
+	else:
+		prompt.visible = false
 	if book != null:
 		book.visible = not menu_open   # drawn all the time (0x82399b10), not only near the player
 	if _open_t > 0.0:
 		_open_t -= dt
 		if _open_t <= 0.0:
 			_show_grimoire()
-	elif not menu_open and in_range != null and GameInput.menu_mode == 0 and _pressed():
+	elif not menu_open and in_range != null and GameInput.menu_mode == 0 and prompt.can_confirm() and _pressed():
 		open_menu(in_range)
 
 func open_menu(p: Node2D) -> void:

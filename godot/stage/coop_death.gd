@@ -37,8 +37,7 @@ var graves: Array = []             # {"player": slot, "grave": Grave}, never shr
 var starts: Array = []             # start points by slot % count (objects.start_point when empty)
 var recs := {}                     # slot -> {"grave": bool (+0xa74), "t": float (+0xa78), "penalized": bool}
 var prompt_target := -1            # slot shown by the Water of Life prompt (-1 none)
-var prompt: ActionPrompt = null   # RT bubble over the target (icon only: 0x82454750 takes the player id, no text; look and place INFERRED)
-const PROMPT_HEAD := Vector2(-4, -64)   # INFERRED: above the target's head
+var prompt: ActionPrompt = null   # RT bubble over the target (icon only: 0x82454750 takes the player id, no text; same window and placement as the action prompts, INFERRED)
 var dlc_flag: Callable = Callable() # slot -> bool, DLL vt+0x248 (INFERRED: the grave look 1)
 var char_id_of: Callable = Callable()   # slot -> character id (vt+0x240), for the grave look
 
@@ -194,7 +193,7 @@ func _water_step(slot: int, p: Node2D) -> void:
 	var t := water_target(slot)
 	prompt_target = t
 	_show_prompt(t)
-	if t >= 0 and InputMap.has_action("interact") and GameInput.just("interact"):
+	if t >= 0 and prompt.can_confirm() and InputMap.has_action("interact") and GameInput.just("interact"):
 		use_water(slot, t)
 
 func _show_prompt(t: int) -> void:
@@ -204,11 +203,8 @@ func _show_prompt(t: int) -> void:
 		return
 	if prompt == null:
 		prompt = ActionPrompt.new("")
-		prompt.z_index = DrawOrder.EFFECT
 		(world if world != null else self).add_child(prompt)
-	var tp = player(t)
-	prompt.position = tp.position + PROMPT_HEAD if tp != null else prompt.position
-	prompt.visible = true
+	prompt.show_to(player(t))
 
 # The press: flag cleared, effect 0x61 + SE 0x187 at the user, the use goes to every console; the target's own console revives it.
 func use_water(user_slot: int, target_slot: int) -> void:

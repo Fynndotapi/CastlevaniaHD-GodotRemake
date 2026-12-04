@@ -55,6 +55,7 @@ func _init() -> void:
 	# RT refused while possessed (0x82449450 refused: back to state 2)
 	var other := Node.new()
 	p.possessed_by = other
+	await th.wait_until(func(): return m.prompt.can_confirm(), 60, "mirror prompt open")
 	press = true
 	await physics_frame
 	await physics_frame
@@ -67,6 +68,7 @@ func _init() -> void:
 	m.focus_hook = func(pt, mode, time): focus.append([pt, mode, time])
 	m.release_hook = func(mode, time): rel.append([mode, time])
 	SePlayer.played.clear()
+	await th.wait_until(func(): return m.prompt.can_confirm(), 60, "mirror prompt open again")
 	press = true
 	await physics_frame
 	await physics_frame

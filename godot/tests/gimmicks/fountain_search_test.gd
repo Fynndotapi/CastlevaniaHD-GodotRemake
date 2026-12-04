@@ -50,6 +50,7 @@ func _init() -> void:
 	th.check("no prompt above the box", not f.prompt.visible)
 	p.position = f.position + Vector2(0, -70)
 	SePlayer.played.clear()
+	await th.wait_until(func(): return f.prompt.can_confirm(), 60, "book prompt open")
 	pressed[0] = true
 	await physics_frame
 	pressed[0] = false

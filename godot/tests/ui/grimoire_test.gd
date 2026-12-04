@@ -399,8 +399,10 @@ var dead := false
 	f.active = true
 	f.use_pressed = func() -> bool: return true
 	p.position = f.position + Vector2(0, -10)
-	await physics_frame
-	await physics_frame
+	for i in 30:   # the book prompt window opens in 0.2 s, the held test press then acts
+		await physics_frame
+		if f.menu_open:
+			break
 	_eq("fountain open: mode 1, no book yet", [GameInput.menu_mode, f.grimoire], [1, null])
 	f.use_pressed = func() -> bool: return false
 	for i in 40:
@@ -410,7 +412,9 @@ var dead := false
 	await process_frame
 	_eq("B closes: mode 0, fountain idle", [GameInput.menu_mode, f.menu_open, f.grimoire], [0, false, null])
 	f.use_pressed = func() -> bool: return true
-	await physics_frame
-	await physics_frame
+	for i in 30:
+		await physics_frame
+		if f.menu_open:
+			break
 	_eq("reopen any time", [GameInput.menu_mode, f.menu_open], [1, true])
 	f.close_menu()

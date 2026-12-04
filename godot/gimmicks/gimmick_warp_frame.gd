@@ -145,7 +145,6 @@ static func add_to(so_: Node, o: Dictionary) -> GimmickWarpFrame:
 func build() -> void:
 	prompt = ActionPrompt.new(PROMPT)
 	prompt.visible = false
-	prompt.z_index = DrawOrder.EFFECT
 	add_child(prompt)
 	if ResourceLoader.exists(TEX):
 		tex = load(TEX)
@@ -421,10 +420,11 @@ func _physics_process(dt: float) -> void:
 		1:   # idle (prompt slot 0x823aba00 + state 1)
 			var np := _near_player() if (active and not busy) else null
 			if prompt != null:
-				prompt.visible = np != null
 				if np != null:
-					prompt.position = to_local(np.position) + Vector2(-4, -47)
-			if np != null and _pressed():
+					prompt.show_to(np)
+				else:
+					prompt.visible = false
+			if np != null and (prompt == null or prompt.can_confirm()) and _pressed():
 				use(np)
 			if busy:
 				if user == null or not is_instance_valid(user) or user.get("dead") or user.get("held_by") != null:

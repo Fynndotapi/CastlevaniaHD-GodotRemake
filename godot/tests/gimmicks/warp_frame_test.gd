@@ -94,6 +94,7 @@ func _run() -> void:
 	pl.position = Vector2(f0.floor_pt.x - 10.0, f0.floor_pt.y)
 	await _frames(3)
 	th.check("prompt shown near the active frame", f0.prompt.visible, str([f0.state, f0.busy, f0.active, f0.in_range(pl), pl.position, f0.floor_pt]))
+	await th.wait_until(func(): return f0.prompt.can_confirm(), 60, "painting prompt open")
 	held[0] = true
 	await _frames(1)
 	held[0] = false

@@ -66,7 +66,6 @@ var _loop_t := 0.0
 var _pending: Array = []                         # [[player, item id]] delivered when the open anim has ended (state 6)
 var spr: AnimatedSprite2D
 var prompt: ActionPrompt
-const PROMPT_OFF := Vector2(-4, -47)         # bubble origin from the player position (same as the book fountain, V Xenia crop)
 const PROMPT := "Open chest"
 var players: Array = []
 var rng := RandomNumberGenerator.new()
@@ -103,7 +102,6 @@ func build() -> void:
 	add_to_group("chests")
 	prompt = ActionPrompt.new(PROMPT)            # "Open chest" (text cat 12 idx 1141): framed bubble + RT icon like "Open book"; shown on the press target only
 	prompt.visible = false
-	prompt.z_index = DrawOrder.EFFECT
 	add_child(prompt)
 	var dir := "res://assets/gimmicks/coffer"
 	if not FileAccess.file_exists(dir + "/object.json"):
@@ -268,15 +266,16 @@ func _physics_process(dt: float) -> void:
 		prompt.visible = false
 		return
 	var best := press_target_cached(get_tree()) if not opened else []
-	prompt.visible = not best.is_empty() and best[0] == self
-	if prompt.visible:
-		prompt.position = to_local(best[1].position) + PROMPT_OFF
+	if not best.is_empty() and best[0] == self:
+		prompt.show_to(best[1])
+	else:
+		prompt.visible = false
 	if not InputMap.has_action("interact"):
 		return
 	if not GameInput.held("interact"):
 		_press_latched = false
 		return
-	if _press_latched or not prompt.visible or not GameInput.just("interact"):
+	if _press_latched or not prompt.can_confirm() or not GameInput.just("interact"):
 		return
 	_press_latched = true
 	try_open(best[1])

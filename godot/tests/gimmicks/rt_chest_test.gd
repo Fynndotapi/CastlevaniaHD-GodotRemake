@@ -55,6 +55,7 @@ func _run() -> void:
 	p.position = a.position + Vector2(10, -1)
 	await physics_frame
 	th.check("prompt shows in range", a.prompt.visible and a.prompt.text == "Open chest", str(a.prompt.visible))
+	await th.wait_until(func(): return a.prompt.can_confirm(), 60, "prompt open")
 	await _press()
 	th.check("RT opens the chest in range", a.opened)
 	await physics_frame                          # the prompt hides on the chest's next physics tick
@@ -78,6 +79,7 @@ func _run() -> void:
 	await physics_frame
 	th.check("one prompt: the closest chest", c1.prompt.visible and not c2.prompt.visible)
 	th.check("both chests in range", c1.area().has_point(p.position) and c2.area().has_point(p.position))
+	await th.wait_until(func(): return c1.prompt.can_confirm(), 60, "closest prompt open")
 	await _press()
 	th.check("closest chest opens", c1.opened)
 	await physics_frame
@@ -86,5 +88,6 @@ func _run() -> void:
 
 	# 4. Next press: the other chest is now the closest one
 	p.position = c2.position + Vector2(-2, -1)
+	await th.wait_until(func(): return c2.prompt.can_confirm(), 60, "second prompt open")
 	await _press()
 	th.check("second press opens the other chest", c2.opened)

@@ -78,6 +78,7 @@ func _init() -> void:
 	p2.position = lv.position + Vector2(0, 0)
 	p2.fx = p2.position.x
 	p2.fy = p2.position.y
+	await th.wait_until(func(): return lv.prompt.can_confirm(), 120, "lever prompt open")
 	lv.use_pressed = func(): return true   # this console's player presses interact
 	await th.wait_seconds(0.1)
 	lv.use_pressed = Callable()

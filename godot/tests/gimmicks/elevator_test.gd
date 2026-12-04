@@ -19,12 +19,15 @@ func _init() -> void:
 	th.check("elevator type 0 starts at the top of shaft x 2616", el.position == Vector2(2616, 224), str(el.position))
 	lever.use_pressed = func() -> bool: return press
 	p.fx = lever.position.x; p.fy = lever.position.y; p.position = Vector2(p.fx, p.fy)
+	p.process_mode = Node.PROCESS_MODE_DISABLED   # held in the use box while the prompt window opens (0.2 s)
+	await th.wait_until(func(): return lever.prompt.can_confirm(), 60, "lever prompt open")
 	press = true
 	await physics_frame
 	await physics_frame
 	press = false
+	p.process_mode = Node.PROCESS_MODE_INHERIT
 	th.check("RT in the box starts the 0.2 s throw", lever.state == 3, "state=%d" % lever.state)
-	for i in 14: await physics_frame
+	for i in 13: await physics_frame   # one physics step already passed in the press: lever flips, the doors have not moved yet
 	th.check("after 0.2 s lever flipped and the car rides", lever.current and el.riding, "cur=%s ride=%s" % [lever.current, el.riding])
 	var tl: GimmickElevator.Door = el.doors[0]
 	th.check("lock 0x20b sent when the car starts: lever locked", lever.locks == 1, "locks=%d" % lever.locks)

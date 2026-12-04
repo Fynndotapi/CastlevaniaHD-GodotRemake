@@ -31,7 +31,6 @@ var lever_spr: Sprite2D = null
 var _sf: Dictionary = {}
 var prompt: ActionPrompt = null
 const PROMPT := "Move lever"                  # text cat 12 idx 33
-const PROMPT_OFF := Vector2(-4, -47)          # as the chest / book prompts
 const SE_THROW := 0xe6                        # SE_GM_SWITCH_KIRIKAE
 var lever_pivot: Node2D = null                # the lever rotates about the object origin (x, y)
 
@@ -55,7 +54,6 @@ static func add_to(so: Node, o: Dictionary) -> LeverSwitch:
 func build() -> void:
 	prompt = ActionPrompt.new(PROMPT)
 	prompt.visible = false
-	prompt.z_index = DrawOrder.EFFECT
 	add_child(prompt)
 	if not FileAccess.file_exists(DIR + "/object.json"):
 		return
@@ -138,9 +136,10 @@ func _update_prompt() -> void:
 	if prompt == null:
 		return
 	var p: Node2D = _prompt_player() if (usable and state == 2 and locks == 0) else null
-	prompt.visible = p != null
 	if p != null:
-		prompt.position = to_local(p.position) + PROMPT_OFF
+		prompt.show_to(p)
+	else:
+		prompt.visible = false
 
 func _act() -> void:
 	if _net_on():
@@ -158,7 +157,7 @@ func _physics_process(dt: float) -> void:
 	_update_prompt()
 	match state:
 		2:
-			if usable and locks == 0 and _local_in_box() and _pressed():
+			if usable and locks == 0 and _local_in_box() and (prompt == null or prompt.can_confirm()) and _pressed():
 				_act()
 			if requested != current:
 				if one_shot:

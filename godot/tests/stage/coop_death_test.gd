@@ -160,7 +160,7 @@ func _go() -> void:
 	_place(p0, Vector2(1000, 1000) + Vector2(24, 8))
 	th.check("range 24 / 8: target slot 0", cd.water_target(1) == 0)
 	cd._show_prompt(0)
-	th.check("prompt: RT bubble over the target", cd.prompt != null and cd.prompt.visible and cd.prompt.position == p0.position + CoopDeath.PROMPT_HEAD)
+	th.check("prompt: RT bubble over the target", cd.prompt != null and cd.prompt.visible and cd.prompt.target == p0)
 	_place(p0, Vector2(1000, 1000) + Vector2(24, 9))
 	th.check("dy 9: no target", cd.water_target(1) == -1)
 	cd._show_prompt(-1)
