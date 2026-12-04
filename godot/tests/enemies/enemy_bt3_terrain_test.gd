@@ -49,6 +49,17 @@ func _lerajie(hit: StageHit, target: Node2D) -> void:
 	th.check("snip0: the wall cling clears +0x11d", not l.exe_terrain.gravity_on)
 	l._enter(EnemyLerajie.S_JUMP_FWD)
 	th.check("snip0: a jump sets +0x11d again", l.exe_terrain.gravity_on)
+	l.kill()
+	await th.wait_until(func(): return l.state == EnemyLerajie.S_DEATH and l.sub >= 4 and l.anim == 17, 300, "lerajie death landing")
+	var y_land := l.position.y
+	await physics_frame
+	th.check("snip0: after the death landing gravity stays on and the body stays on the floor", l.exe_terrain.gravity_on and absf(l.position.y - y_land) < 1.0 and l.exe_terrain.air_t == 0.0, "%s %.2f" % [l.exe_terrain.gravity_on, l.position.y - y_land])
+	for tx in hit.w:
+		hit.data[((FLOOR >> 4) * hit.w + tx) * 2 + 1] = 0
+	await physics_frame
+	for i in 20:
+		await physics_frame
+	th.check("snip0: the floor removed under the dead body -> it falls", l.position.y > y_land + 4.0, "%.2f" % (l.position.y - y_land))
 	l.queue_free()
 
 func _warrior(hit: StageHit, target: Node2D) -> void:

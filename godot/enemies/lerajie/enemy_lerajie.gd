@@ -288,8 +288,8 @@ func _death(dt: float) -> void:
 					shot.stop()
 				shot = null
 			if sub == 4:   # on the ground: timer reset, anim 17, velocity 0 (the sub stays 4 until the tail below)
-				if not exe_terrain.in_air:   # 0x82240348: on the ground -> gravity off (+0x11d = 0), velocity 0, anim 17
-					exe_terrain.gravity_on = false
+				if not exe_terrain.in_air:   # 0x82240348: on the ground -> velocity 0, +0x120 = 0, anim 17; +0x11d stays 1 (0x822e5428..0x822e5474 writes none)
+					exe_terrain.air_t = 0.0
 					vel = Vector2.ZERO
 					_play(17)
 			_rifle_life -= dt
