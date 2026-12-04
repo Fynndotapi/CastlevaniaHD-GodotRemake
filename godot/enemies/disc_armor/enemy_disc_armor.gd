@@ -54,12 +54,12 @@ var seen := false                      # +0xf3b0
 var ty_pos := Vector2.ZERO             # +0xf3b8 / +0xf3bc target point
 var disc: DiscArmorDisc = null         # +0xf3c0
 var dying := false                     # +0x1d2
-var grounded := false
 var pieces: Array = []                 # {pos, vy, landed, node}
 var landed_seen := 0
 
 func _init() -> void:
 	art_dir = -1
+	exe_terrain = EnemyTerrain.new()   # BT-3: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (frame origin at the feet)
 
 func _pivot_x() -> float:
 	return 0.0
@@ -83,6 +83,9 @@ func _init_state() -> void:
 	facing = 1 if rng.randi_range(-10, 9) <= 0 else -1
 	if not staged:
 		position.y = BodyProbe.drop_to_floor(_solid, position + Vector2(0, FEET)) - FEET
+	exe_terrain.clear()
+	exe_terrain.add_head(Vector2(0.0, -59.0))   # inline head (0, box top + 1)
+	exe_terrain.add_foot(Vector2(0.0, 0.0))   # 0x82243ac0 (0, box bottom - 1); +0x11d = 1 at the state entry 0x822daef0
 	state = S_IDLE
 	next = S_IDLE
 	sub = -1
@@ -181,8 +184,6 @@ func _think(dt: float) -> void:
 		S_WALK, S_BACK: _walk(dt)
 		S_THROW: _throw()
 		S_DEATH: _dying(dt)
-	_move(dt)
-	position -= vel * dt   # the base adds vel x dt after _think; _move did it
 
 # ---- sensor 0x822dc150: target point, same room, 1 px line from 16 px above the object point to the target (any tile stops it), within 256 px
 func _sense() -> void:
@@ -412,28 +413,6 @@ func _landing_spark(at: Vector2) -> void:
 		f.vel = Vector2(0.0, -5.0)
 		f.accel = Vector2(0.0, -rng.randf_range(100.0, 400.0))
 
-# ---- body: gravity and floor (probe (0, 0)), no wall probe (the walk checks walls itself)
-func _move(dt: float) -> void:
-	if not (grounded and vel.y >= 0.0):
-		fall_t += dt
-		vel.y = EnemyBase.fall_step(vel.y, fall_t, dt)
-	var np := position + vel * dt
-	if vel.y >= 0.0:
-		var r := BodyProbe.land_row(_solid, np.x, int(floor(position.y + FEET)), int(floor(np.y + FEET)))
-		if r >= 0:
-			np.y = float(r) - FEET
-			vel.y = 0.0
-			fall_t = 0.0
-	position = np
-	if _solid(position):   # walked into a slope: step up (INFERRED, the base slope response is not read)
-		var up := BodyProbe.lift_out(_solid, position, 4)
-		if up > 0:
-			position.y -= float(up)
-	grounded = BodyProbe.on_floor(_solid, position + Vector2(0, FEET))
-	if grounded and vel.y > 0.0:
-		vel.y = 0.0
-		fall_t = 0.0
-
 # OnDeath 0x822dbea8: base OnDeath, then next state 6 unless one is pending.
 func _on_death() -> void:
 	dying = true
@@ -442,6 +421,9 @@ func _on_death() -> void:
 
 func _reset() -> void:
 	dying = false
+	exe_terrain.clear()
+	exe_terrain.add_head(Vector2(0.0, -59.0))   # inline head (0, box top + 1)
+	exe_terrain.add_foot(Vector2(0.0, 0.0))   # 0x82243ac0 (0, box bottom - 1); +0x11d = 1 at the state entry 0x822daef0
 	state = S_IDLE
 	next = S_IDLE
 	sub = -1
