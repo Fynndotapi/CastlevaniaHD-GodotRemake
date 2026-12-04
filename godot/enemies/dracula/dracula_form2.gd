@@ -29,8 +29,6 @@ var clock_b := 0.0
 var last1 := -1                 # +0xf4b0 / b4
 var last2 := -1
 var room0 := 0
-var g_on := true
-var on_floor := false
 var landed_flag := false
 var landing_anim := false
 var ray_t := 0.0
@@ -56,7 +54,7 @@ var ghosts: Array = []
 func _init() -> void:
 	art_dir = -1
 	boss = true
-	own_move = true
+	exe_terrain = EnemyTerrain.new()   # BT-6: the base terrain step (EnemyBase._terrain_frame); the exe point P = the position (the hip pivot)
 
 func _pivot_x() -> float:
 	return 0.0
@@ -165,39 +163,27 @@ func activate() -> void:
 	active = true
 	visible = true
 
+# Init 0x8227a778: floor probe (0, 70), wall probes (48, 0) (48, 16) (48, -16); +0x11d = 1 (host gravity; S5 switches it off / on).
+func _register_probes() -> void:
+	exe_terrain.clear()
+	exe_terrain.gravity_on = true
+	exe_terrain.add_foot(Vector2(0.0, FEET))
+	for wy in [0.0, 16.0, -16.0]:
+		exe_terrain.add_wall(Vector2(48.0, wy))
+
 func start_from(pos: Vector2, face: int) -> void:   # 0x8227a110
 	position = pos
 	facing = 1 if face > 0 else -1
 	visible = true
 	spr.visible = true
 	_snap(FEET)
+	_register_probes()
 	room0 = _room(position)
 
 func _to(s: int) -> void:   # 0x82279ff0
 	state = s
 	sub = 0
 	t = 0.0
-
-# ---- movement: host gravity + a floor landing
-func _move(dt: float) -> void:
-	if g_on:
-		var floor_below := _solid(position + Vector2(0, FEET + 1.0))
-		if floor_below and vel.y >= 0.0:
-			on_floor = true
-			vel.y = 0.0
-			fall_t = 0.0
-		else:
-			on_floor = false
-			fall_t += dt
-			vel.y = fall_step(vel.y, fall_t, dt)
-	position += vel * dt
-	if g_on and vel.y >= 0.0:
-		var guard := 0
-		while _solid(position + Vector2(0, FEET)) and guard < 64:
-			position.y -= 1.0
-			guard += 1
-			on_floor = true
-			vel.y = 0.0
 
 # ---- picker 0x8227e198 / choose 0x822808f8
 func _roll() -> int:
@@ -277,7 +263,6 @@ func _think(dt: float) -> void:
 		S_BEAM: _s_beam(dt)
 		S_GHOST: _s_ghost(dt)
 		S_DEATH: _s_death(dt)
-	_move(dt)
 	if beam != null and is_instance_valid(beam):
 		beam.position = position + Vector2(30.0 * _d(), 0.0)
 	_aux()
@@ -423,21 +408,21 @@ func _s_beam(dt: float) -> void:
 				spr.visible = false
 				part0.visible = true
 				part0.mirror = facing == art_dir   # the hover pose (frame 7) is drawn facing right: seen in the render, INFERRED
-				g_on = true
+				exe_terrain.gravity_on = true
 				vel = Vector2(-200.0 * _d(), -200.0)
 				t = 0.0
 				sub = 3
 		3:
 			t += dt
-			if vel.y > 0.0 and g_on:
-				g_on = false
+			if vel.y > 0.0 and exe_terrain.gravity_on:
+				exe_terrain.gravity_on = false
 				vel.y = 0.0
-			if not g_on:
+			if not exe_terrain.gravity_on:
 				vel.x = move_toward(vel.x, 0.0, 150.0 * dt)
 			if t > 2.0:
 				if beam != null and is_instance_valid(beam):
 					beam.stop()   # 0x824e16e0 at 2.0 s (RE pass 7 B): the 1.0 s fade; cancel only on death / removal (the beam keeps following until it ends)
-				g_on = true
+				exe_terrain.gravity_on = true
 				spr.visible = true
 				part0.visible = false
 				_anim(2, false, true)
@@ -560,7 +545,7 @@ func _s_death(dt: float) -> void:
 			beam = null
 			_cue("VX_DRA_CHANGE2")
 			voice_t = 4.14
-			g_on = false
+			exe_terrain.gravity_on = false
 			vel = Vector2.ZERO
 			sub = 1
 		1:

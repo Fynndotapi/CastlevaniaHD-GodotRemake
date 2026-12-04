@@ -75,12 +75,14 @@ func _make(pos: Vector2, face: int) -> void:
 	m.position = pos
 	m.facing = face
 	stage.add_child(m)
-	m.is_solid = func(p: Vector2) -> bool: return p.y >= 700.0 or p.x < 0.0 or p.x > 800.0
+	m.hit = TestHarness.flat_floor(704, 60)   # BT-6: the base terrain step needs the map
+	m.is_solid = func(p: Vector2) -> bool: return p.y >= 704.0 or p.x < 0.0 or p.x > 800.0
 	m.players = [pl]
 	m.spawn_shot = func(n: Node) -> void: stage.add_child(n)
 	m.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), pl)
 	m._ensure_init()
 	m.active = true
+	m.start_from(pos, face)   # Init: probes registered, P at floor - 70
 	m.phase = 9   # keep the picker out of the way
 
 func _snap(n: String) -> void:

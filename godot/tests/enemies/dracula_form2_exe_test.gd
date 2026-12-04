@@ -21,12 +21,13 @@ func _stub(pos: Vector2) -> Node2D:
 	root.add_child(p)
 	return p
 
-func _make(tg: Node2D, pos := Vector2(320, 630), hard := false) -> DraculaForm2:
+func _make(tg: Node2D, pos := Vector2(320, 634), hard := false) -> DraculaForm2:
 	var f := DraculaForm2.new()
 	f.position = pos
 	f.facing = 1
 	root.add_child(f)
-	f.is_solid = func(p: Vector2) -> bool: return p.y >= 700.0 or p.x < 0.0 or p.x > 800.0
+	f.hit = TestHarness.flat_floor(704, 60)   # BT-6: the base terrain step needs the stage map (floor row 44 = the is_solid line below)
+	f.is_solid = func(p: Vector2) -> bool: return p.y >= 704.0 or p.x < 0.0 or p.x > 800.0
 	f.players = [tg]
 	f.spawn_shot = func(n: Node) -> void:
 		shots.append(n)
@@ -57,12 +58,12 @@ func _init() -> void:
 func _run() -> void:
 	get_root().get_tree().create_timer(400.0, true, false, true).timeout.connect(func(): print("WATCHDOG"); quit(2))
 	Engine.time_scale = 2.0   # = DT_MAX per tick: the enemies run 2 / 60 s per physics tick
-	var tg := _stub(Vector2(500, 700))
+	var tg := _stub(Vector2(500, 704))
 	var f := _make(tg)
 	th.check("form 2 stats: row 51 HP 1500 with the boss multiplier", f.boss and f.max_hp >= 1500.0 and f.atk > 0.0, str(f.max_hp))
-	th.check("Init: floor - 70", absf(f.position.y - 630.0) <= 1.0, str(f.position.y))
+	th.check("Init: floor - 70", absf(f.position.y - 634.0) <= 1.0, str(f.position.y))
 	f.start_from(Vector2(300, 500), -1)
-	th.check("start: facing from form 1, y = floor - 70", f.facing == -1 and absf(f.position.y - 630.0) <= 1.0)
+	th.check("start: facing from form 1, y = floor - 70", f.facing == -1 and absf(f.position.y - 634.0) <= 1.0)
 	# choose() bands
 	f.position.x = 150.0
 	f.last1 = -1
@@ -97,9 +98,9 @@ func _run() -> void:
 		rep[f.choose(100.0)] = true
 	th.check("repeat rule: a repeated 3 / 6 becomes 6 / 3, 4 or 1", true, str(rep.keys()))
 	# turn: facing away from the target after the 1 s gate
-	f.position = Vector2(300, 630)
+	f.position = Vector2(300, 634)
 	f.facing = -1
-	tg.position = Vector2(500, 700)
+	tg.position = Vector2(500, 704)
 	f._to(DraculaForm2.S_IDLE)
 	f.phase = 0
 	await _frames(100)
@@ -107,8 +108,8 @@ func _run() -> void:
 	# S1 leap
 	f.vel = Vector2.ZERO
 	f.facing = 1
-	f.position = Vector2(300, 630)
-	tg.position = Vector2(700, 700)
+	f.position = Vector2(300, 634)
+	tg.position = Vector2(704, 704)
 	f._to(DraculaForm2.S_LEAP)
 	var vmax := 0.0
 	var vy0 := 0.0
@@ -123,7 +124,7 @@ func _run() -> void:
 	# S4 big leap + RAY
 	_clear()
 	f.vel = Vector2.ZERO
-	f.position = Vector2(500, 630)
+	f.position = Vector2(500, 634)
 	f.facing = 1
 	f._to(DraculaForm2.S_BIG)
 	var vx4 := 0.0
@@ -150,7 +151,7 @@ func _run() -> void:
 	# S3 cast fireball -> chain
 	_clear()
 	f.vel = Vector2.ZERO
-	f.position = Vector2(300, 630)
+	f.position = Vector2(300, 634)
 	f.facing = 1
 	f._to(DraculaForm2.S_CAST)
 	for i in 400:
@@ -165,7 +166,7 @@ func _run() -> void:
 	# S5 beam
 	_clear()
 	f.vel = Vector2.ZERO
-	f.position = Vector2(300, 630)
+	f.position = Vector2(300, 634)
 	f.facing = 1
 	f._to(DraculaForm2.S_BEAM)
 	var charge_t := 0
@@ -186,7 +187,7 @@ func _run() -> void:
 	# S6 ghost heads
 	_clear()
 	f.vel = Vector2.ZERO
-	f.position = Vector2(300, 630)
+	f.position = Vector2(300, 634)
 	f.facing = 1
 	var gh0 := int(made.get("EnemyGhostChaser", 0))   # made is cumulative (heads from the idle time after S5 count too)
 	f._to(DraculaForm2.S_GHOST)

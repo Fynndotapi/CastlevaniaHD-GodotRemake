@@ -80,6 +80,32 @@ func _brauner(hit: StageHit) -> void:
 	th.check("brau: back in state 0 it registers again", t.registered and t.gravity_on and t.n_feet == 3)
 	b.queue_free()
 
+# Dracula form 2 (x1dr01, Init 0x8227a778): foot (0, 70), walls (48, 0) (48, 16) (48, -16), gravity on; S5 switches +0x11d off while it hovers.
+func _form2(hit: StageHit, target: Node2D) -> void:
+	var f := DraculaForm2.new()
+	f.position = Vector2(300, FLOOR - 200)
+	f.facing = 1
+	f.hit = hit
+	f.is_solid = hit.point
+	root.add_child(f)
+	f.players = [target]
+	var dir := "res://assets/enemies/boss_x1dr01"
+	f.setup(dir, JSON.parse_string(FileAccess.get_file_as_string(dir + "/enemy.json")), target, false)
+	f._ensure_init()
+	f.active = true
+	f.start_from(Vector2(300, FLOOR - 200), 1)   # 0x8227a110 puts P at floor - 70 (tile ray), then Init registers the probes
+	var t: EnemyTerrain = f.exe_terrain
+	th.check("x1dr01: Init probes: foot (0, 70), walls (48, 0) (48, 16) (48, -16), gravity on", t.registered and t.n_feet == 1 and t.feet[0] == Vector2(0.0, 70.0) and t.n_walls == 3 and t.walls[1] == Vector2(48.0, 16.0) and t.walls[2] == Vector2(48.0, -16.0) and t.gravity_on, "%d %d" % [t.n_feet, t.n_walls])
+	f.position.y -= 80.0
+	var air := 0
+	for i in 240:
+		await physics_frame
+		air += 1 if t.in_air else 0
+		if not t.in_air and air > 3:
+			break
+	th.check("x1dr01: falls under the base gravity and lands with the feet on the floor row (P = floor - 70)", air > 3 and absf(f.position.y - float(FLOOR - 70)) < 3.0 and f.vel.y == 0.0, "air %d y %.2f" % [air, f.position.y])
+	f.queue_free()
+
 func _init() -> void:
 	SePlayer.enabled = false
 	var hit := TestHarness.flat_floor(FLOOR, 60)
@@ -88,4 +114,5 @@ func _init() -> void:
 	root.add_child(target)
 	await _merman(hit, target)
 	await _brauner(hit)
+	await _form2(hit, target)
 	th.finish()
