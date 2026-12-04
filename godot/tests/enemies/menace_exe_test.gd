@@ -3,13 +3,21 @@
 # elsewhere, jump smash (clamped vx toward the player, vy -1000, landing on a ray), combos count their hits, knock-back -> down -> get-up, death.
 extends SceneTree
 var th := TestHarness.new(self)
-const FLOOR := 400.0
+const FLOOR := 1904.0
 const DIR := "res://assets/enemies/last"
 
 func _make(target: Node2D, x := 2400.0) -> EnemyMenace:
 	var e := EnemyMenace.new()
 	e.position = Vector2(x, FLOOR)
-	e.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
+	var w := StageHit.new()   # floor from row 119 (y 1904: the arena floor band): the ray landing lies in the cell, the base collision lifts it
+	w.w = 200
+	w.h = 130
+	w.data.resize(w.w * w.h * 2)
+	for tx in w.w:
+		for ty in range(int(FLOOR) >> 4, w.h):
+			w.data[(ty * w.w + tx) * 2 + 1] = 3
+	e.hit = w
+	e.is_solid = w.point
 	root.add_child(e)
 	e.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target)
 	e.facing = -1   # set.dat flip 0
@@ -86,7 +94,7 @@ func _init() -> void:
 	e._to(EnemyMenace.S_JUMP)
 	var launched := _until(e, func(): return e.sub == 2, 900)
 	th.check("jump smash launches after the crouch, SE 0x15c", launched and e.sounds.has(EnemyMenace.SE_JUMP))
-	th.check("vx = clamp(dx, +-400) x 0.625 x facing toward the player, vy -1000", is_equal_approx(e.vel.x, -400.0 * 0.625 * -1.0 * -1.0) or e.vel.x < 0.0 and e.vel.y <= -990.0, str(e.vel))
+	th.check("vx = clamp(dx, +-400) x 0.625 x facing toward the player, vy -1000", is_equal_approx(e.jv.x, -400.0 * 0.625 * -1.0 * -1.0) or e.jv.x < 0.0 and e.jv.y <= -990.0, str(e.jv))
 	var x0 := e.position.x
 	th.check("lands on the ray, anim 6, 30 debris, shake cue 0x15e", _until(e, func(): return e.sub == 4, 600) and e.debris_n >= 30 and e.sounds.has(EnemyMenace.SE_LAND), str(e.sub, " ", e.position))
 	th.check("landing shakes the camera (1.02 s, amp (10, 3), N 4..9)", not shakes.is_empty() and shakes[0] == [1.02, Vector2(10, 3), 4, 9], str(shakes))
@@ -102,13 +110,15 @@ func _init() -> void:
 			left += 1
 	th.check("the puffs free themselves (life <= 1.2 s)", left == 0, str(left))
 	th.check("flew toward the player (left)", e.position.x < x0 - 50.0, str(e.position.x - x0))
-	th.check("back on the floor line", is_equal_approx(e.position.y, FLOOR), str(e.position.y))
+	_run(e, 4)   # the landing is inside the floor cell (ray cells of 16 px); the base collision lifts it over the next updates (BT-6m)
+	th.check("back on the floor line (lifted by the base collision, 0..2 px into the row)", e.position.y >= FLOOR - 0.5 and e.position.y < FLOOR + 2.5, str(e.position.y))
 	# combo of 2 hits
 	e.forced_pick = -1
 	e._to(2)
 	th.check("combo n = 1 reaches its wind-down anim (anim 1 is 1210 ticks, the hit event is step 4)", _until(e, func(): return e.sub == 2, 1500) and e.hits >= 1 and (e.jp.anim == EnemyMenace.A_COMBO_END_EVEN or e.jp.anim == EnemyMenace.A_COMBO_END_ODD), str(e.hits, " ", e.jp.anim))
 	# picker leaves the state afterwards
 	e.script_done = true
+	e.position = Vector2(2400, FLOOR)   # the landing spot of the jump above changed with the base collision; the pick depends on the zone
 	th.check("after the combo the picker picks another state", _until(e, func(): return e.state != 2 and e.state != EnemyMenace.S_READY, 600), str(e.state))
 	# picker (0x822a67d0, listing): near the left wall (zone 2) and left of 1875 -> combo band x 2 + 1; zone 3 with the target away from 1875 -> jump smash
 	e.script_done = true

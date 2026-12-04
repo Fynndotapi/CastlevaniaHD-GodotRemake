@@ -175,9 +175,14 @@ var room_at: Callable = Callable()
 var _ev := -1                  # step event of this update (-1 none): the step index just entered, 0 -> the step count
 var _last_step := 0
 var _foot_anchor := 0
+var jv := Vector2.ZERO         # +0xf3fc / +0xf400: the jump / knock-back flight velocity (apart from the base +0x80 / +0x84 = vel)
+var probes_off := false        # +0xf4fc: the knock-back flight registers no probes
+var _post := Vector2.INF       # position at the end of the last Think (the base step's start for the whole-pixel rule)
 
 func _init() -> void:
 	boss = true   # +0xec
+	exe_terrain = EnemyTerrain.new()   # BT-6m: the exe point is position + anchor_off (exe_pt 0 = the ground contact); Init +0xe8 = 3.0
+	exe_terrain.g = 3.0
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
@@ -207,6 +212,11 @@ func _init_state() -> void:   # 0x8229e148 / 0x8229df28: state 0xc, parts at hal
 	woke = false
 	script_done = false
 	script_n = 0
+	jv = Vector2.ZERO
+	probes_off = false
+	_post = Vector2.INF
+	exe_terrain.clear()
+	exe_terrain.gravity_on = true
 	_enter(S_ASLEEP)
 
 func _enter(s: int) -> void:
@@ -257,19 +267,16 @@ func _debris(j: int) -> void:   # 15 x 0x822a7f40 -> 0x822a8068: a p_com00 smoke
 		debris_n += 1
 		FxSprite.smoke(get_parent(), c + Vector2(float(dx), 58.0), rng.randf_range(0.2, 1.2), rng.randf_range(0.1, 1.5), rng.randf_range(2.0, 4.0), rng.randf_range(15.0, 25.0), rng.randi_range(0x30, 0x7f))   # colour 0xffffff30..7f = alpha byte
 
-func _ray_down(p: Vector2, length: float) -> float:   # 0x823c37d0: y of the first solid point under p, NAN none
-	if not is_solid.is_valid():
-		return NAN
-	var y := int(p.y)
-	for d in int(length) + 1:
-		if _solid(Vector2(p.x, y + d)):
-			return float(y + d)
-	return NAN
+func _ray(p: Vector2, length: float) -> Vector2:   # 0x823c37d0 mode 3: 16 px cell steps, the whole cell counts; INF none (the ground point may be inside the floor)
+	if hit == null:
+		return Vector2.INF
+	return hit.ray_cast(p, p + Vector2(0.0, length), 3)
 
 func _anchor_joint() -> int:   # 0x823cf6f8: the anchored foot of the current pose
 	return int(jp.sk.poses[jp.from_pose].anchor)
 
 func _think(dt: float) -> void:
+	_trunc_base_step()
 	timer += dt
 	_ev = -1
 	if jp.step != _last_step:
@@ -297,6 +304,38 @@ func _think(dt: float) -> void:
 			if state >= 2 and state <= 9:
 				_combo_step()
 	_bombs()
+	_register_probes()
+	_post = position
+
+# 0x822a6688 (Think, before the skeleton tick; Godot's JntPlayer ticks after this node, so jp still holds that pose): while +0xf4fc is 0 and the pose has
+# an anchor, 3 feet at the anchor contact (world int) - 1, x 0 / +16 / -16, relative to the position (= the ground contact); no anchor (jump flight,
+# knock-back flight anims): the last set stays; +0xf4fc: cleared. No walls, no heads.
+func _register_probes() -> void:
+	if probes_off:
+		exe_terrain.clear()
+		return
+	if jp.wx.is_empty():
+		return
+	var a := _anchor_joint()
+	if a < 0:
+		return
+	var anchor_y := float(jp.sk.poses[jp.from_pose].anchorY)
+	var ax := float(int(position.x + jp.joint_pos(a).x) - int(position.x))
+	var ay := float(int(position.y + jp.joint_pos(a).y + anchor_y * jp.body_scale) - 1 - int(position.y))
+	exe_terrain.clear()
+	for dx in [0.0, 16.0, -16.0]:
+		exe_terrain.add_foot(Vector2(ax + dx, ay))
+
+# 0x823cef60 (first line of Think): while the pose is anchored the ground point takes the whole-pixel part of the base step (mover + base collision since
+# the last Think); the origin is rebuilt from it (0x823d0e48). INFERRED placement: the exe truncates at the next Think's first line. Unanchored: float.
+func _anchored() -> bool:
+	return not jp.wx.is_empty() and _anchor_joint() >= 0
+
+func _trunc_base_step() -> void:
+	if _post == Vector2.INF or not _anchored():
+		return
+	var d := position - _post
+	position = _post + Vector2(float(int(d.x)), float(int(d.y)))
 
 # Target (aux 0x8229eba8 -> 0x822ab0c0). Offline (mode F off) 0x822ab0c0 only returns the target player's body middle (0x8224f358); the switch / hammer
 # rects, the rand rolls on +0xf75d / e / f and the fixed aim points are the online (2+ players) branch, so zone 4 never happens solo.
@@ -429,7 +468,9 @@ func _jump_step() -> void:   # 0x822a3680 / 0x822a4070
 	match sub:
 		0:
 			_play(A_CROUCH, false, 0, JUMP2_SLOW if slow else 1.0)
-			vel = Vector2.ZERO
+			vel.x = 0.0   # +0x80
+			jv = Vector2.ZERO
+			exe_terrain.gravity_on = false   # +0x11d
 			apex_y = 0.0
 			sub = 1
 		1:
@@ -439,36 +480,37 @@ func _jump_step() -> void:   # 0x822a3680 / 0x822a4070
 				jp.speed = 1.0
 				_sound(SE_JUMP, _jw(J_FOOT_A))
 				var dx := clampf(_root().x - target_pt.x, -clampv, clampv)
-				vel = Vector2(dx * JUMP_VX_K * float(facing), jvy)
+				jv = Vector2(dx * JUMP_VX_K * float(facing), jvy)
 				_play(A_RISE)
 				apex_y = 0.0
 				sub = 2
 		2:
 			var gf := 1.0
-			if vel.y > APEX_VY and apex_y <= 0.0:
+			if jv.y > APEX_VY and apex_y <= 0.0:
 				gf = 0.5
 				apex_y = position.y
-			vel.y += gf * dt * G
-			position += vel * dt
-			if vel.y > 0.0:
+			jv.y += gf * dt * G
+			position += jv * dt
+			if jv.y > 0.0:
 				_play(A_FALL)
 				sub = 3
 		3:
 			var gf := 0.5 if apex_y >= position.y else 1.0
-			vel.y += gf * dt * G
-			position += vel * dt
-			var j := _jw(35)
-			var gy := _ray_down(j, LAND_RAY)
-			if not is_nan(gy) and vel.y >= 0.0:
-				_land(gy)
+			jv.y += gf * dt * G
+			position += jv * dt
+			var h := _ray(_jw(35), LAND_RAY)
+			if h != Vector2.INF and jv.y >= 0.0:
+				_land(h)
 		_:
-			vel = Vector2.ZERO
+			exe_terrain.gravity_on = true
 			if _fin():
 				_pick()
 
-func _land(gy: float) -> void:
-	position = Vector2(_jw(35).x, gy)   # +0x18 / +0x1c = the ray hit under joint 35
+func _land(h: Vector2) -> void:
+	position = Vector2(int(h.x), int(h.y))   # +0x18 / +0x1c = the ray hit under joint 35: up to 15 px inside the floor cell, the base collision lifts it
 	vel = Vector2.ZERO
+	jv = Vector2.ZERO
+	exe_terrain.air_t = 0.0   # +0x120
 	_play(A_LAND)
 	sub = 4
 	_debris(J_FOOT_A)
@@ -544,29 +586,35 @@ func _back_step(dt: float) -> void:   # 0x822a53d8 / 0x822a5af8
 		0:
 			_play(A_BACK_HEAD if head else A_BACK_BODY)
 			var bv := BACK_HEAD_V if head else BACK_BODY_V
-			vel = Vector2(float(facing) * bv.x, bv.y)   # +0xf4c4 x the constant
+			jv = Vector2(float(facing) * bv.x, bv.y)   # +0xf4c4 x the constant
+			probes_off = true   # +0xf4fc
+			exe_terrain.gravity_on = false   # +0x11d
 			sub = 1
 		1:
-			vel.y += dt * BACK_G
-			position += vel * dt
-			if head and vel.y > 0.0 and jp.anim == A_BACK_HEAD:
+			jv.y += dt * BACK_G
+			position += jv * dt
+			if head and jv.y > 0.0 and jp.anim == A_BACK_HEAD:
 				_play(A_BACK_HEAD2)
 			if _root().x > BACK_SLOW_X:
-				vel.x *= 0.9
-			var gy := _ray_down(_jw(0), BACK_RAY)   # 0x822a53d8: ray from joint 0 down 120 (DAT_821c3110), no velocity test
-			if not is_nan(gy):
-				position = Vector2(_jw(0).x, gy)
+				jv.x *= 0.9
+			var h := _ray(_jw(0), BACK_RAY)   # 0x822a53d8: ray from joint 0 down 120 (DAT_821c3110), no velocity test
+			if h != Vector2.INF:
+				position = Vector2(int(h.x), int(h.y))   # no snap: the base collision lifts the landing (sub 2: feet back, gravity still off)
 				_play(A_BACK_LAND)
 				_sound(SE_LAND, _jw(J_FOOT_A))
 				_shake(SHAKE_AMP)
 				_debris(J_FOOT_A)
 				sub = 2
 		_:
-			vel.x *= 0.985
-			vel.y = 0.0
-			position.x += vel.x * dt
+			probes_off = false
+			jv.x *= 0.985
+			jv.y = 0.0
+			position.x += float(int(jv.x * dt)) if _anchored() else jv.x * dt   # 0x823cef60: whole pixels while anchored
 			if _fin():
 				vel = Vector2.ZERO
+				jv = Vector2.ZERO
+				exe_terrain.air_t = 0.0
+				exe_terrain.gravity_on = true
 				_to(S_DOWN)
 
 func _down_step(dt: float) -> void:   # 0x822a6188
@@ -591,9 +639,11 @@ func _on_death() -> void:   # vt+0x88 0x822a2878 -> state 0x16 (except while kno
 	_bombs_die()
 	window = 0
 	vel = Vector2.ZERO
+	jv = Vector2.ZERO
 	_enter(S_DEATH)
 
 func _death_step() -> void:   # 0x822a6320
+	exe_terrain.gravity_on = false   # +0x11d: entry and every update
 	match sub:
 		0:
 			_foot_anchor = _anchor_joint()
@@ -1010,6 +1060,7 @@ func _reset() -> void:
 	sounds.clear()
 	bombs.clear()
 	vel = Vector2.ZERO
+	jv = Vector2.ZERO
 	_init_state()
 
 # EnemyAimPoint (AIM-2, aux 0x8229eba8): the first intact weak part, knee -> face -> chest: P + joint record (x, y) + L (cos(theta + A), sin(theta + A)), theta = the

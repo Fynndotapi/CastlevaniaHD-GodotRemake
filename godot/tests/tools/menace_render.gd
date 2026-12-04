@@ -7,7 +7,7 @@ func target_point() -> Vector2: return position + Vector2(0, -20.5)
 func _draw() -> void:
 	draw_rect(Rect2(-8, -40, 16, 40), Color(0.2, 0.5, 1.0, 0.8))
 """
-const FLOOR_Y := 400.0
+const FLOOR_Y := 1904.0   # the arena floor band; a StageHit floor under him (BT-6m: ray landings + base collision)
 const GX := 2400.0
 const K := 0.55    # stage scale (he is 2x size)
 const DIR := "res://assets/enemies/last"
@@ -35,7 +35,7 @@ func _init() -> void:
 	var bg := ColorRect.new()
 	bg.color = Color(0.4, 0.4, 0.4)
 	bg.size = Vector2(9000, 4000)
-	bg.position = Vector2(0, -2000)
+	bg.position = Vector2(0, -400)
 	bg.z_index = -4000
 	stage.add_child(bg)
 	var fl := ColorRect.new()
@@ -61,7 +61,8 @@ func _spawn(f: int) -> void:
 	m = EnemyMenace.new()
 	m.position = Vector2(GX, FLOOR_Y)
 	m.facing = f
-	m.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR_Y
+	m.hit = TestHarness.flat_floor(int(FLOOR_Y), 400)
+	m.is_solid = m.hit.point
 	stage.add_child(m)
 	m.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), pl)
 	m._ensure_init()
@@ -121,6 +122,7 @@ func _physics_process(_d: float) -> bool:
 			else:
 				t = 0
 				m.vel = Vector2.ZERO
+				m.jv = Vector2.ZERO
 				_force()
 		return false
 	if phase == "death":
