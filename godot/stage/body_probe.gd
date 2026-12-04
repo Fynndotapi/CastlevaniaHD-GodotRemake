@@ -75,7 +75,7 @@ static func _floor_surface(hit: StageHit, h: Vector2, origin: Vector2) -> float:
 		ty -= 1   # the origin starts inside the ground: surface = top of the stack of ground cells (INFERRED, 0x823c2d80 lifts out)
 	var top := ty << 4
 	var surf := float(top)
-	if hit.type_at(x >> 4, ty) & 0x40:   # slope cell: first solid row of the column
+	if hit.type_at(x >> 4, ty) & 0xc0:   # all slope kinds, including 1:2 (0x80); native floor probe 0x823c2d80
 		for ly in 16:
 			if hit.solid(x, top + ly):
 				surf = float(top + ly)
