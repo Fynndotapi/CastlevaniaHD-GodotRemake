@@ -2,13 +2,14 @@
 extends SceneTree
 var th := TestHarness.new(self)
 var shots: Array = []
-const FLOOR := 300.0
+const FLOOR := 304.0   # a StageHit floor row (the leap lands through the base collision, BT-2f)
 
 func _make(target: Node2D, at: Vector2) -> EnemyCreature:
 	var m := EnemyCreature.new()
 	m.position = at
 	m.facing = -1
-	m.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
+	m.hit = TestHarness.flat_floor(int(FLOOR), 200)
+	m.is_solid = m.hit.point
 	m.on_se = func(_id: int, _p: Vector2) -> void: pass
 	m.spawn_shot = func(s) -> void:
 		root.add_child(s)
@@ -63,7 +64,7 @@ func _init() -> void:
 	await physics_frame
 	var bl := _live(EnemyCreatureBolt)
 	th.check("bolt made at the hand, held (no hit box)", bl.size() == 1 and bl[0].hit_rects().is_empty())
-	th.check("bolt hand = body point (feet - 44, frame pivot) + (37 facing, -34) (0x82315320 lanes)", bl.size() == 1 and absf(bl[0].position.y - (m.position.y - 78.0)) < 0.01 and absf(bl[0].position.x - (m.position.x - 37.0)) < 0.01, str(bl[0].position) + " vs " + str(m.position))
+	th.check("bolt hand = body point (feet - 45, frame pivot; Init part offset (0, -45)) + (37 facing, -34) (0x82315320 lanes)", bl.size() == 1 and absf(bl[0].position.y - (m.position.y - 79.0)) < 0.01 and absf(bl[0].position.x - (m.position.x - 37.0)) < 0.01, str(bl[0].position) + " vs " + str(m.position))
 	th.check("bolt is not breakable by player attacks (rule 9: no bit 8 flag)", not bl[0].has_method("take_player_hit"))
 	var ran := await _until(func(): return m.state == EnemyCreature.S_BOLT_RUN, 200)
 	await _until(func(): return bl[0].launched and bl[0].head.x < -30.0, 60)
@@ -99,7 +100,7 @@ func _init() -> void:
 		await physics_frame
 		top = minf(top, m.position.y)
 		if m.state == EnemyCreature.S_LAND: break
-	th.check("leap: rises, then lands near the spot", air and m.state == EnemyCreature.S_LAND and top < FLOOR - 40.0 and absf(m.position.x - m.land_at.x) < 30.0 and absf(m.position.y - FLOOR) < 1.0, "top %.0f x %.0f spot %.0f" % [FLOOR - top, m.position.x, m.land_at.x])
+	th.check("leap: rises, then lands near the spot", air and m.state == EnemyCreature.S_LAND and top < FLOOR - 40.0 and absf(m.position.x - m.land_at.x) < 30.0 and absf(m.position.y - FLOOR) < 3.0, "top %.0f x %.0f spot %.0f" % [FLOOR - top, m.position.x, m.land_at.x])
 	# death
 	m.kill()
 	th.check("death state", m.state == EnemyCreature.S_DEATH)

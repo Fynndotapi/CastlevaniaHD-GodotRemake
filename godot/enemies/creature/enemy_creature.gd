@@ -47,10 +47,10 @@ const BOLT_RAISE := 1.0             # 0x82102fdc
 const BOLT_SHOT := 2.48             # 0x821dfb5c
 const BOLT_HOLD := 4.5              # 0x821da284
 const BOLT_HAND := Vector2(37.0, -34.0)   # 0x82315320: hand x 37 (0x821da28c) by facing, y + -34 (0x821f9870..7c, four equal lanes), from BODY_POINT
-# Part 0's point (vt+0x48) = the frame pivot (73, 67) of every body frame (the OPD header pivot), 44 px above the Godot position (canvas
-# (73, 111), the feet). The hand offsets are from it: the bolt hand (37, -34) lands on the raised hand's ball of frames 24..30 and the grab
+# Part 0's point (vt+0x48) = the frame pivot (73, 67) of every body frame (the OPD header pivot), 45 px above the Godot position (canvas
+# (73, 112), the feet; Init part offset (0, -45), BT-2f). The hand offsets are from it: the bolt hand (37, -34) lands on the raised hand's ball of frames 24..30 and the grab
 # rect on the reaching arm of frames 7..10 (checked against the art 2026-11-09); from the feet they were 44 px too low.
-const BODY_POINT := Vector2(0.0, -44.0)
+const BODY_POINT := Vector2(0.0, -45.0)
 const GRAB_BOX := Vector2(54.0, 45.0)     # 0x823180e8: the 0x40000000 query = box record 0x821e10c0 kind 1 from the body point to + (54 x facing (0x821da240), 45 (0x821f8a80))
 const SLAM_HALF := 16.0                   # 0x82316720: +-16 (0x821f89f0) around the body point while the hold timer is in [0.8, 1.1) s
 const SLAM_POWER := 1.3                   # 0x821da27c (x ATK)
@@ -79,6 +79,8 @@ const FADE_T := 0.3                 # 0x821df7c8 = 1 / 0.3
 const CHUNK_T := 1.0                # 0x8231a298: timer +0xf3e8 >= 1.0 (0x82102fdc) -> scatter 0x8231a520
 const SHOT_POWER := 1.25            # 0x821c866c
 const CHUNK_FRAME := 95
+
+const TRAIL := Vector3(0.2, 1.0, 0.04)   # 0x82233d28(life 0x82103d38, scale0 0x82102fdc, interval 0x821d5368)
 
 const SE_GRAB := 0x8a
 const SE_BOLT := 0x88
@@ -115,9 +117,9 @@ var next_state := S_IDLE     # +0xf404
 var last_attack := -1        # +0xf400
 var aim := 0.0               # +0xf424 cannon angle (Godot: radians from the facing direction, up negative)
 var unwind := 0.0            # +0xf428
-var jump_v := Vector2.ZERO
-var land_at := Vector2.ZERO  # +0xf43c
-var land_t := -1.0           # +0xf438
+var land_at := Vector2.ZERO  # +0xf43c (only its x is used by the leap)
+var land_t := 0.0            # +0xf438
+var trail: AfterimageTrail = null   # +0xf450
 var _se_once := false        # +0xf460
 var _grab_done := false
 var grabbed: Node2D = null   # +0xf410
@@ -138,10 +140,10 @@ var head_hits := 0           # +0xf444
 var head_done := false       # +0xf448
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
-	origin_shift = Vector2(-73, -111)   # body box (61..85, 23..111) of frame 0: centre x 73, feet y 111 = Godot position (Init 0x82314f70 drops it)
+	origin_shift = Vector2(-73, -112)   # Init part offset (0, -45): the body box bottom sits at the Godot position - 1 (BT-2f, frank.md "Leap mover and terrain")
+	exe_terrain = EnemyTerrain.new()   # the base terrain step on the exe point = the Godot position; the mover 0x82316cc8 is uncapped (BT-0)
+	exe_terrain.uncapped = true
 	super.setup(dir, enemy_json, p_target, is_hard)
-	wall_stop = true
-	wall_hw = 12.0
 	_opd = JSON.parse_string(FileAccess.get_file_as_string(dir + "/object.json"))
 	arm = Sprite2D.new()
 	arm.centered = false
@@ -155,8 +157,8 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	chunk.visible = false
 	add_child(chunk)
 
-func _init_state() -> void:
-	_snap_floor()
+func _init_state() -> void:   # Init 0x82314f70: frame 0 box 0 -> 0x82243b90 (rect (-12, -88, 12, 0)); the drop is the base first-frame drop (EXE_DROP)
+	register_frame_box(0, 1, 1)   # the Godot frame box is canvas + origin_shift (-112); the exe rect is the pivot-relative box - 44 = (-88, 0): +1 on both edges
 	_go(S_IDLE)
 
 func _go(s: int) -> void:   # +0xf3f8 = fn, timer 0, enter flag (only on a change)
@@ -331,10 +333,10 @@ func _think(dt: float) -> void:
 			if first:
 				play(3, false)
 				# voice cue VX_FRANKEN_ATK (0x825993b0 by name, not in the SE id table): not played (GAP)
-				vel = Vector2.ZERO
+				vel.x = 0.0   # 0x823196f8: vx = 0, vy untouched
 			if t >= JUMP_T:
-				jump_v = Vector2((land_at.x - position.x) * JUMP_VX_K, -JUMP_VY)
-				land_t = -1.0
+				vel = Vector2((land_at.x - position.x) * JUMP_VX_K, -JUMP_VY)
+				exe_terrain.gravity_on = false   # +0x11d = 0 from the take-off to the timed landing
 				_se(SE_JUMP)
 				_go(S_AIR)
 		S_AIR: _air(dt, first)
@@ -342,13 +344,16 @@ func _think(dt: float) -> void:
 			if first:
 				play(4, false)
 				_se(SE_LAND)
-				vel = Vector2.ZERO
+				vel.x = 0.0   # 0x82319e08: vx = 0, vy left to the base collision
+				_end_trail()
 			if t >= LAND_T:
 				_go(S_IDLE)
 		S_DEATH:
 			if first:
 				play(10, false)
 				vel = Vector2.ZERO
+				exe_terrain.gravity_on = true   # 0x82319ff4
+				_end_trail()
 				arm.visible = false
 				_release_grab()
 				if bolt != null:
@@ -358,6 +363,8 @@ func _think(dt: float) -> void:
 				_go(S_FADE)
 		S_FADE:   # 0x8231a0f0: the frame part (frame 95, the fallen body) shows, the body part fades out over 0.3 s
 			if first:
+				exe_terrain.gravity_on = true   # 0x8231a140
+				_end_trail()
 				_show_chunk()
 			spr.modulate.a = clampf(1.0 - t / FADE_T, 0.0, 1.0)
 			if t >= FADE_T:
@@ -378,6 +385,7 @@ func _think(dt: float) -> void:
 			_move_pieces(dt)   # the base part integrator 0x82247fd0 (runs every update)
 			if head_done:   # +0xf448: +0x15 = 0, vt+0x44(0)
 				_clear_pieces()
+				_end_trail()
 				state = S_GONE
 				visible = false
 				removed = true
@@ -569,31 +577,55 @@ func _show_chunk() -> void:
 	chunk.offset = Vector2(-o.x - f.w if right else o.x, o.y)
 	chunk.visible = true
 
-# ---- leap 0x823198e8: up 240 px/s, +480/s^2 for 0.5 s, +240/s^2 to 0.9 s, then +3000/s^2 onto the spot (time from the quadratic) -------
+# ---- leap 0x823198e8: the state only writes vel (the uncapped mover 0x82316cc8 moves, the base collision handles the contacts) -----------
+# up 240 px/s, +480/s^2 for 0.5 s, +240/s^2 to 0.9 s, then +3000/s^2; the clock ends it at 0.9 s + the time to fall the probed distance.
 func _air(dt: float, first: bool) -> void:
 	if first:
-		vel = Vector2.ZERO
+		land_t = 0.0   # +0xf438
+		_make_trail()
 	if t < 0.5:
-		jump_v.y += JUMP_G1 * dt
+		vel.y += JUMP_G1 * dt
 	elif t < 0.9:
-		jump_v.y += JUMP_G2 * dt
-		jump_v.x -= jump_v.x * RECOIL_DAMP * dt
+		vel.y += JUMP_G2 * dt
+		vel.x -= vel.x * RECOIL_DAMP * dt
 	else:
-		if land_t < 0.0:
-			var dist := land_at.y - position.y
-			land_t = (sqrt(maxf(jump_v.y * jump_v.y + 2.0 * JUMP_G3 * dist, 0.0)) - jump_v.y) / JUMP_G3
-		jump_v.y += JUMP_G3 * dt
-		jump_v.x -= jump_v.x * RECOIL_DAMP * dt
-	var nx := position.x + jump_v.x * dt
-	if _solid(Vector2(nx + signf(jump_v.x) * 12.0, position.y - 40.0)):
-		nx = position.x
-		jump_v.x = 0.0
-	position = Vector2(nx, position.y + jump_v.y * dt)
-	if land_t >= 0.0 and t >= 0.9 + land_t:
-		position.y = land_at.y
-		if is_solid.is_valid():
-			position.y = BodyProbe.drop_to_floor(is_solid, Vector2(position.x, land_at.y - 16.0), 64)
-		_go(S_LAND)   # 0x8231b218 landing debris (cosmetic, not drawn)
+		if land_t == 0.0:   # exe test `== 0`: recomputed while it is 0
+			var d := _floor_dist()
+			land_t = (sqrt(vel.y * vel.y + 2.0 * JUMP_G3 * d) - vel.y) / JUMP_G3
+		vel.y += JUMP_G3 * dt
+		vel.x -= vel.x * RECOIL_DAMP * dt
+	_trail_follow()
+	if t >= land_t + 0.9:
+		exe_terrain.gravity_on = true   # +0x11d = 1; landing debris 0x8231b218 (cosmetic, not drawn)
+		_go(S_LAND)
+
+# 0x8224e890(point, (0, 1)): distance from the float point to the hit point of the axis line probe 0x823c37d0 mode 3, 4096 px down (0 when nothing is hit;
+# the walk samples every 16 px, so the hit lies 0..15 px inside the floor cell).
+func _floor_dist() -> float:
+	if hit == null:
+		return 0.0
+	var a := Vector2(int(position.x), int(position.y))
+	var h := hit.ray_cast(a, a + Vector2(0.0, 4096.0), 3)
+	return 0.0 if h == Vector2.INF else h.distance_to(position)
+
+# 0x82250a78 + 0x82233d28(0.2, 1.0, 0.04) on part 0, colour 0xff808080 (RGBA), just behind the body.
+func _make_trail() -> void:
+	_end_trail()
+	trail = AfterimageTrail.new()
+	trail.setup(sf, 3, spr.material)
+	trail.colour = Color8(0xff, 0x80, 0x80, 0x80)
+	trail.z_index = -1
+	add_child(trail)
+	trail.start(TRAIL.x, TRAIL.y, TRAIL.z)
+
+func _trail_follow() -> void:   # vt+0x18 = part 0's point every update
+	if trail != null:
+		trail.record(global_position + origin_shift, facing != art_dir, _pivot_x() - origin_shift.x)
+
+func _end_trail() -> void:   # stopped and deleted (0x822329c8)
+	if trail != null:
+		trail.queue_free()
+		trail = null
 
 # 0x82317540: the player's floor within 200 px (same room): first non-slope solid cell below the player, 20 x 8 px.
 func landing_spot() -> bool:
@@ -789,6 +821,8 @@ func _reset() -> void:
 	spr.visible = true
 	spr.modulate.a = 1.0
 	sounds.clear()
+	_end_trail()
+	exe_terrain.gravity_on = true
 	position = spawn_pos
 	_init_state()
 

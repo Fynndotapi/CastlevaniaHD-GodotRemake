@@ -8,7 +8,7 @@ var ms: Array = []
 var ps: Array = []
 var stage := Node2D.new()
 var pre := "user://frank"
-const FLOOR := 330.0
+const FLOOR := 336.0   # a StageHit floor row: the Creature is on the base terrain (BT-2f)
 const XS := [300.0, 820.0]
 var _t_gone := -1
 
@@ -19,7 +19,8 @@ func _make(pos: Vector2, facing: int, target: Node2D) -> EnemyCreature:
 	var e := EnemyCreature.new()
 	e.position = pos
 	e.facing = facing
-	e.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR or q.x <= -400.0 or q.x >= 1500.0
+	e.hit = TestHarness.flat_floor(int(FLOOR), 100)
+	e.is_solid = e.hit.point
 	e.on_se = func(_id: int, _p: Vector2) -> void: pass
 	stage.add_child(e)
 	e.setup("res://assets/enemies/frank", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/frank/enemy.json")), target)
@@ -125,7 +126,10 @@ func _physics_process(_d: float) -> bool:
 			for m in ms: m.landing_spot()
 			_force(EnemyCreature.S_JUMP)
 		1560: _snap("jump")
+		1580: _snap("jump_apex")
+		1595: _snap("jump_fall")
 		1600: _snap("jump_air")
+		1612: _snap("jump_touch")
 		1700: _snap("jump_land")
 		# death: fade (1.85..2.15 s), chunk effect (2.15..3.15 s), scatter pieces (3.15..4.15 s), then late snapshots
 		2000:

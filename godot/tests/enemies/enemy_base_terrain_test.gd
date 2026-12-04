@@ -80,4 +80,13 @@ func _init() -> void:
 	var c := EnemyTerrain.new()
 	c.register_rect(-10, -40, 10, 3)
 	t.check("register_frame_box = register_rect(x, y + dt, x + w, y + h + db)", b.feet == c.feet and b.walls == c.walls and b.n_walls == c.n_walls and b.heads == c.heads)
+	var capped := EnemyTerrain.new()
+	capped.vel = Vector2(900.0, 0.0)
+	capped.move(1.0 / 60.0)
+	var unc := EnemyTerrain.new()
+	unc.uncapped = true
+	unc.movable = false   # the uncapped mover 0x82316cc8 has no +0x117 gate
+	unc.vel = Vector2(900.0, 0.0)
+	unc.move(1.0 / 60.0)
+	t.check("BT-0: 900 px/s moves 8 px capped, 15 px with the uncapped mover (frank / asyu / puppet), no movable gate", is_equal_approx(capped.pos.x, 8.0) and is_equal_approx(unc.pos.x, 15.0), "%.2f %.2f" % [capped.pos.x, unc.pos.x])
 	t.finish()

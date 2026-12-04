@@ -56,14 +56,14 @@ func _init() -> void:
 	var hurt: Array = m.hurt_boxes()
 	var cont: Array = m.contact_boxes()
 	th.check("boxes: frame box 0 only for hurt and contact (no box-1 contact split)", hurt.size() == 1 and cont.size() == 1 and hurt[0] == cont[0], "hurt=%s cont=%s" % [hurt, cont])
-	# Body point (part 0 vt+0x48 = frame pivot (73, 67)) = 44 px above the feet: the bolt is made at + (37 x facing, -34) from it, the grab
+	# Body point (part 0 vt+0x48 = frame pivot (73, 67)) = 45 px above the feet: the bolt is made at + (37 x facing, -34) from it, the grab
 	# query spans body point .. + (54 x facing, 45), the hold slam square is +-16 around it in [0.8, 1.1) s of the hold (ATK x 1.3).
 	m._make_bolt()
 	var hand: Vector2 = m.bolt.position
-	th.check("bolt hand = body point (feet - 44) + (37 x facing, -34)", hand.is_equal_approx(m.position + Vector2(-37.0, -78.0)), str(hand - m.position))
+	th.check("bolt hand = body point (feet - 45) + (37 x facing, -34)", hand.is_equal_approx(m.position + Vector2(-37.0, -79.0)), str(hand - m.position))
 	m.bolt.finish()
 	var gr: Rect2 = m.grab_rect()
-	th.check("grab query rect = body point .. + (54 x facing, 45)", gr.is_equal_approx(Rect2(m.position + Vector2(-54.0, -44.0), Vector2(54.0, 45.0))), str(gr))
+	th.check("grab query rect = body point .. + (54 x facing, 45)", gr.is_equal_approx(Rect2(m.position + Vector2(-54.0, -45.0), Vector2(54.0, 45.0))), str(gr))
 	m._go(EnemyCreature.S_HOLD)
 	m.t = 0.5
 	th.check("no slam square before 0.8 s of the hold", m.slam_rect().size == Vector2.ZERO)
@@ -71,7 +71,7 @@ func _init() -> void:
 	var sr: Rect2 = m.slam_rect()
 	var body := Rect2(m.position + Vector2(-10.0, -60.0), Vector2(20.0, 20.0))
 	var cd: float = m.contact_damage(body, 0.0, 0.0, 1000.0)
-	th.check("slam square +-16 around the body point at 0.9 s, power ATK x 1.3", sr.is_equal_approx(Rect2(m.position + Vector2(-16.0, -60.0), Vector2(32.0, 32.0))) and cd > 0.0, "%s cd=%.1f atk=%.1f" % [sr, cd, m.atk])
+	th.check("slam square +-16 around the body point at 0.9 s, power ATK x 1.3", sr.is_equal_approx(Rect2(m.position + Vector2(-16.0, -61.0), Vector2(32.0, 32.0))) and cd > 0.0, "%s cd=%.1f atk=%.1f" % [sr, cd, m.atk])
 	m.t = 1.1
 	th.check("no slam square from 1.1 s", m.slam_rect().size == Vector2.ZERO)
 	m._go(EnemyCreature.S_IDLE)

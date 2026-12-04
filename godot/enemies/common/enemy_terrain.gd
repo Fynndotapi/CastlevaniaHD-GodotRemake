@@ -30,6 +30,7 @@ var n_heads := 0             # +0x1a8
 var registered := false      # +0x125
 var movable := true          # +0x117
 var gravity_on := true       # +0x11d (base ctor 0x8223fbb0 sets 1)
+var uncapped := false        # the uncapped mover 0x82316cc8 (frank, asyu, puppet): pos += v dt, no cap, no +0x117 gate
 var g := 1.0                 # +0xe8 (Gergoth load 0x8228ed28: 1.0)
 var skip_oneway := false     # +0x12c
 var air_t := 0.0             # +0x120
@@ -115,6 +116,9 @@ func register_rect(a: int, b: int, c: int, d: int) -> void:
 
 # vt+0x74 (0x82241f10): if |v| dt <= cap the step is v dt, else unit(v) x cap; cap = dt x 60 x 8.
 func move(dt: float) -> void:
+	if uncapped:
+		pos += vel * dt
+		return
 	if not movable:
 		return
 	var cap := dt * 60.0 * STEP_CAP
