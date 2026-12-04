@@ -1,6 +1,14 @@
 # Input actions (keyboard + Xbox pad). Original default layout: docs/CONTROLS.md.
 class_name GameInput
-const LSTICK_DZ := 7849.0 / 32767.0   # XInput left-stick dead zone
+# Xbox pad reader 0x8260fc50 removes 7849 raw units, then rescales the axis.
+# Player poll 0x824495e8 requires the processed value to exceed +/-0.5.
+# First accepted raw magnitude is 20309 in either direction (signed 16-bit).
+# Godot's action boundary is inclusive, while the native comparison is strict.
+# Place it between the last neutral and first active normalized raw counts.
+# Account for the signed axis endpoints (-32768, +32767) in both directions.
+const LSTICK_DZ := 7849.0 / 32767.0   # Preserve existing menu and non-direction action thresholds.
+const GAMEPLAY_DIRECTION_DZ := (20308.0 / 32767.0 + 20309.0 / 32768.0) * 0.5
+const ACTION_DZ := LSTICK_DZ   # Triggers are outside the traced gameplay-direction change.
 # Local player's menu mode (`player+0x94c`, exe 0x82448160): 0 = play, 1 = input goes to a menu (pause, phrase wheel, book fountain).
 # The stage keeps running; every gameplay read goes through held / just / axis, which return nothing while the mode is not 0.
 # Closing a menu with B (or any button) must not also fire that button in play (V 2026-10-26: B threw a subweapon on leaving the pause menu /
@@ -44,7 +52,9 @@ static func just(a: StringName) -> bool:
 static func axis(neg: StringName, pos: StringName) -> float:
 	if forced_active and neg in PLAYER_ACTIONS:
 		return float(forced_side) if (neg == &"left" and pos == &"right") else 0.0
-	return Input.get_axis(neg, pos) if menu_mode == 0 else 0.0
+	# Directions are digital after the shared action deadzone, just like up/down.
+	# A fractional action strength was truncated to zero by Player's integer direction.
+	return float(int(Input.is_action_pressed(pos)) - int(Input.is_action_pressed(neg))) if menu_mode == 0 else 0.0
 
 # default keys (ours: the original has no keyboard); Keyboard Settings (Controls, M3/17) replaces them per action and its Defaults restores these
 const DEFAULT_KEYS := {"left": [KEY_LEFT, KEY_A], "right": [KEY_RIGHT, KEY_D], "jump": [KEY_UP, KEY_Z, KEY_SPACE], "down": [KEY_DOWN, KEY_S], "up": [KEY_W], "attack": [KEY_X, KEY_J, KEY_CTRL], "attack2": [KEY_P, KEY_K], "soul": [KEY_APOSTROPHE], "guardian": [KEY_Q], "backdash": [KEY_SHIFT], "interact": [KEY_E], "item": [KEY_R], "pause": [KEY_ENTER], "phrases": [KEY_BACKSPACE]}
@@ -56,7 +66,7 @@ static func setup() -> void:
 	for a in keys:
 		if InputMap.has_action(a):
 			InputMap.erase_action(a)
-		InputMap.add_action(a, LSTICK_DZ)
+		InputMap.add_action(a, GAMEPLAY_DIRECTION_DZ if a in ["left", "right", "up", "down"] else ACTION_DZ)
 		for k in keys[a]:
 			var e := InputEventKey.new()
 			e.physical_keycode = k
