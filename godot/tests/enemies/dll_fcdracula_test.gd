@@ -33,6 +33,43 @@ func _until(z: EnemyDllFcDracula, cond: Callable, max_frames: int) -> int:
 			return i
 	return -1
 
+func _leap_run(hit: StageHit, p: Node2D, hard: bool) -> void:   # BT-8 item 1: state 9 phases 0..8 from the room scan
+	var tag := "hard" if hard else "normal"
+	var z := _boss(hit, p, hard)
+	_until(z, func() -> bool: return z.cols > 0 and not z.running, 600)
+	z.pick_t = 999.0
+	z.dir_byte = 1
+	z._face(1.0)
+	var x0 := z.position.x
+	var scales := {}
+	var gravs := {}
+	var wait_frames := 0
+	var glide_vx := 0.0
+	var seen := {}
+	z._go(EnemyDllFcDracula.S_LEAP)
+	for i in 1500:
+		_step(z, 1)
+		if not z.running:
+			break
+		seen[z.phase] = true
+		scales[z.phase] = z.contact_scale
+		gravs[z.phase] = z.terrain.gravity_on
+		if z.phase == 4:
+			wait_frames += 1
+		if z.phase == 5 or (z.phase == 6 and glide_vx == 0.0):
+			glide_vx = maxf(glide_vx, absf(z.vel.x))
+	th.check("leap %s: ends in phase 8 and the state stops" % tag, z.phase == 8 and not z.running, "phase %d" % z.phase)
+	th.check("leap %s: hops left first, glides right, lands on bottom with an int x" % tag, absf(z.position.y - z.bottom) <= 2.0 and z.position.x > x0 and absf(z.position.x - roundf(z.position.x)) < 0.001, "x0 %.1f x %.3f y %.3f bottom %.1f" % [x0, z.position.x, z.position.y, z.bottom])
+	var want := 12 if hard else 24
+	th.check("leap %s: waits %.1f s (phase 4)" % [tag, 0.2 if hard else 0.4], absi(wait_frames - want) <= 1, "%d frames" % wait_frames)
+	th.check("leap %s: glide 800 px/s, gravity off in phase 5, on again from phase 6" % tag, absf(glide_vx - 800.0) < 0.5 and gravs.get(5, true) == false and gravs.get(6, false) and gravs.get(3, false), "%s %s" % [glide_vx, gravs])
+	th.check("leap %s: contact power x 2 from the end of phase 4 (set with the gravity-off) through phase 7, atk again after" % tag, scales.get(3, 0.0) == 1.0 and scales.get(4, 0.0) == 1.0 and scales.get(5, 0.0) == 2.0 and scales.get(6, 0.0) == 2.0 and scales.get(7, 0.0) == 2.0 and z.contact_scale == 1.0, str(scales))
+	th.check("leap %s: phases 2..7 seen" % tag, seen.has(2) and seen.has(3) and seen.has(4) and seen.has(5) and seen.has(6) and seen.has(7), str(seen.keys()))
+
+func _test_leap(hit: StageHit, p: Node2D) -> void:
+	_leap_run(hit, p, false)
+	_leap_run(hit, p, true)
+
 func _init() -> void:
 	SePlayer.enabled = false
 	var hit := StageHit.load_bin("res://assets/stage00_10/stage00_10_hit.bin")
@@ -185,7 +222,8 @@ func _init() -> void:
 	z.dir_byte = 0
 	z._go(EnemyDllFcDracula.S_LEAP)
 	_step(z, 2)
-	th.check("leap: v = (-facing x 120, -150), state ends at once", absf(absf(z.vel.x) - 120.0) < 1.0 and z.vel.y < 0.0 and not z.running, "%s" % z.vel)
+	th.check("leap: v = (-facing x 120, -150) after the entry, state still running (phases 0..8)", absf(absf(z.vel.x) - 120.0) < 1.0 and z.vel.y < 0.0 and z.running and z.phase == 2, "%s phase %d" % [z.vel, z.phase])
+	_test_leap(hit, p)
 	# cleanup: owner removed -> shots free
 	var live := 0
 	for s in z.shot_nodes:

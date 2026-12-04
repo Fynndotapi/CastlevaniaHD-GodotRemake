@@ -65,6 +65,10 @@ var fling_octant := 0
 var fling_speed := 300.0
 var fling_pending := false
 var sub := 0                    # state-internal counter
+var contact_scale := 1.0        # contact power / atk (state 9 phases 4..7: 2)
+var leap_d0 := 0.0              # state 9: distance to the room edge at the glide start
+var leap_speed := 0.0
+var leap_climb := 0.0
 var spiral := {}                # emitter struct
 var spiral_done := true
 var sparkles: Array = []
@@ -283,7 +287,7 @@ func _run(dt: float) -> void:
 			S_HOPS: _st_hops(dt)
 			S_TURN: _st_turn(dt)
 			S_SPIRAL: _st_spiral(dt)
-			S_LEAP: _st_leap()
+			S_LEAP: _st_leap(dt)
 			S_CAST: _st_cast(dt)
 	_pick_timer(dt)
 
@@ -335,8 +339,16 @@ func _st_turn(dt: float) -> void:
 func _st_spiral(dt: float) -> void:
 	_attacks_h._st_spiral(dt)
 
-func _st_leap() -> void:
-	_moves_h._st_leap()
+func _st_leap(dt: float) -> void:
+	_moves_h._st_leap(dt)
+
+# State 9 phases 4..7: the contact power is atk x 2 (vt+0x230 setter); the other shots keep atk.
+func contact_damage(player_rect: Rect2, player_def: float, player_mnd: float, player_max_hp: float, p_resist: Array = [], flags := 0x40000009) -> float:
+	var a := atk
+	atk = a * contact_scale
+	var d := super.contact_damage(player_rect, player_def, player_mnd, player_max_hp, p_resist, flags)
+	atk = a
+	return d
 
 func _st_cast(dt: float) -> void:
 	_attacks_h._st_cast(dt)

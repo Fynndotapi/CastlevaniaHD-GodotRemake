@@ -214,9 +214,99 @@ func _st_turn(dt: float) -> void:   # 0x8bf13b78: anim 6 once (17 + 27 ticks)
 		if own.timer >= 44.0 / 60.0:
 			own._end()
 
-func _st_leap() -> void:   # 0x8bf14100
-	own._face(1.0 if own.dir_byte == 1 else -1.0)
-	own._anim(11, 1.0)
-	own.move_sign = -own.facing_f
-	own.vel = Vector2(-own.facing_f * 120.0, -150.0)
-	own._end()
+const GLIDE_V := 800.0
+const GLIDE_SLOW_FROM := 160.0
+const GLIDE_DROP_AT := 80.0
+
+func _leap_wall() -> bool:   # 0x8bf15020
+	return (own.move_sign < 0.0 and own.r_wall_l != 0) or (own.move_sign > 0.0 and own.r_wall_r != 0)
+
+func _leap_room() -> float:   # distance to the room edge on the move side
+	return (own.right - own.position.x) if own.move_sign > 0.0 else (own.position.x - own.left)
+
+# State 9 (0x8bf14100): back leap, wait, glide dash with gravity off, drop, land (docs/ENEMY_AI.md BT-8 item 1). Phases 0..8; contact power atk x 2 in phases 4..7.
+func _st_leap(dt: float) -> void:
+	if own.phase == 0:
+		own._face(1.0 if own.dir_byte == 1 else -1.0)
+		own._anim(11, 1.0)
+		own.spr.set_frame_and_progress(0, 0.0)
+		own.timer = 0.0
+		own.phase = 1
+	match own.phase:
+		1:
+			own.p_floor = true
+			own.p_floor_ofs = Vector2(0.0, 4.0)
+			own.move_sign = -own.facing_f
+			own.vel = Vector2(-own.facing_f * 120.0, -150.0)
+			own.phase = 2
+		2:
+			if _leap_wall():
+				own.vel.x = 0.0
+			if own.vel.y >= 0.0:
+				own.phase = 3
+		3:
+			if _leap_wall():
+				own.vel.x = 0.0
+			if own.r_floor != 0:
+				own.vel = Vector2.ZERO
+				own.position.x = float(int(own.position.x))
+				own.position.y = own.bottom
+				own.timer = 0.2 if own.hard else 0.4
+				own.phase = 4
+		4:
+			_leap_wait(dt)
+		5:
+			_leap_glide(dt)
+		6:
+			_leap_land()
+		7:
+			own.timer += dt
+			if own.timer >= 0.5:
+				own.contact_scale = 1.0
+				own._anim(5, 1.0)
+				own.spr.set_frame_and_progress(0, 0.0)
+				own.phase = 8
+				own._end()
+
+func _leap_wait(dt: float) -> void:
+	own.timer -= dt
+	if own.timer > 0.0:
+		return
+	own.set_gravity(false)
+	own.contact_scale = 2.0
+	own.move_sign = -own.move_sign
+	own.leap_d0 = _leap_room()
+	own.leap_speed = 0.0
+	own.leap_climb = 0.0
+	own.vel = Vector2.ZERO
+	own.timer = 0.0
+	own.phase = 5
+
+func _leap_glide(dt: float) -> void:
+	var r := _leap_room()
+	if r >= GLIDE_SLOW_FROM:
+		own.leap_speed = GLIDE_V
+	else:
+		own.leap_speed = 250.0 + (r - GLIDE_DROP_AT) * 0.0125 * 550.0
+	if r < 0.6 * own.leap_d0:
+		own.leap_climb = minf(own.leap_climb + 300.0 * dt, 200.0)
+		own.vel.y = -own.leap_climb
+	own.vel.x = own.move_sign * own.leap_speed
+	if r < GLIDE_DROP_AT:
+		own.vel.x *= 0.4
+		own.vel.y *= 0.9
+		own.set_gravity(true)
+		own.sf.set_animation_loop(own.spr.animation, false)
+		own.timer = 0.0
+		own.phase = 6
+
+func _leap_land() -> void:
+	var landed: bool = own.r_floor != 0
+	if landed:
+		own.vel.y = 0.0
+		own.timer = 0.0
+		own.position.y = own.bottom
+		own.phase = 7
+	if _leap_wall() or landed:
+		own.vel.x = 0.0
+		own.position.x = float(int(own.position.x))
