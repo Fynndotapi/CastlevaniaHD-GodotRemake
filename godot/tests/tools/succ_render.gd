@@ -27,7 +27,7 @@ func _init() -> void:
 		e.position = Vector2(300 + 250 * i, 300)
 		e.facing = 1 if i == 0 else -1
 		e.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0
-		e.on_ground = func() -> bool: return e.position.y >= 300.0
+		e.hit = TestHarness.flat_floor(304)
 		e.spawn_shot = func(s) -> void: stage.add_child(s)
 		stage.add_child(e)
 		e.setup("res://assets/enemies/succ", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/succ/enemy.json")), pl)

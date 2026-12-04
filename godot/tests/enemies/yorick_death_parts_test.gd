@@ -9,16 +9,15 @@ func _init() -> void:
 	target.position = Vector2(300, 300)
 	root.add_child(target)
 	var y := EnemyYorick.new()
-	y.position = Vector2(400, 300)
+	y.position = Vector2(400, 304)
 	y.facing = 1
-	y.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0
-	y.on_ground = func() -> bool: return y.position.y >= 300.0
+	y.is_solid = func(q: Vector2) -> bool: return q.y >= 304.0
+	y.hit = TestHarness.flat_floor(304)   # the base terrain step (BT-2) stands and hops on this floor row
 	y.spawn_shot = func(s) -> void: root.add_child(s)
 	root.add_child(y)
 	y.setup("res://assets/enemies/succ", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/succ/enemy.json")), target)
 	for i in 10:
 		await physics_frame
-		y.position.y = 300.0
 	y.receive_hit(200.0)
 	y.kill()
 	var d := y.death
@@ -30,7 +29,6 @@ func _init() -> void:
 	var prev_vy: float = d.v[0].y
 	for i in 90:
 		await physics_frame
-		y.position.y = 300.0
 		if d != null and is_instance_valid(d):
 			for j in 5:
 				vmax = maxf(vmax, d.v[j].length())
@@ -41,7 +39,6 @@ func _init() -> void:
 	th.check("a part bounced off the floor (vy x -0.3)", bounced)
 	for i in 400:
 		await physics_frame
-		y.position.y = 300.0
 	var left := root.get_children().filter(func(c): return c != target and c != y)
 	th.check("nothing left 5 s after death", left.size() == 0, str(left.map(func(c): return c.get_class())))
 	th.check("enemy removed after the fade", y.removed or not y.visible)

@@ -43,13 +43,17 @@ var hops := 0                         # state 6 hop counter +0xf430
 var skull: EnemyYorickSkull = null
 var alpha := 255.0
 var spawn_shot: Callable = Callable()
-var on_ground: Callable = Callable()
 var death: YorickDeath = null          # the five death parts (+0xf8[0], frame 20)
 var _hit_power := 0.0                  # +0x1cc stand-in (as enemy_skeleton.gd)
 var _hit_dir := Vector2.ZERO           # +0x1b4 stand-in
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame) on the exe point = part 0
+	exe_pt = PART0
+
 func _init_state() -> void:   # Init 0x82355b48: the skull at the spawn point
 	origin_shift = Vector2(-67, -96)   # body box bottom centre (64..72, 96) of the canvas frames (INFERRED feet point)
+	register_frame_box(0, 3, 3)   # box 0 top / bottom + 3 -> 0x82243b90 (else 0x82243b08(this, 0)); +0x11d = 1 (Init)
 	if skull == null or not is_instance_valid(skull):
 		skull = EnemyYorickSkull.new()
 		skull.position = position + Vector2(0, -6)
@@ -105,7 +109,7 @@ func _player_near() -> bool:
 	return absf(d.x) <= NEAR.x and absf(d.y) <= NEAR.y
 
 func _grounded() -> bool:
-	return on_ground.call() if on_ground.is_valid() else true
+	return not exe_terrain.in_air
 
 func _think(dt: float) -> void:
 	t -= dt
@@ -189,13 +193,6 @@ func _think(dt: float) -> void:
 			if death == null or not death.step(dt):
 				visible = false
 				removed = true
-	if state != S_DEAD and on_ground.is_valid():   # base fall
-		if _grounded() and vel.y >= 0.0:
-			vel.y = 0.0
-			fall_t = 0.0
-		else:
-			fall_t += dt
-			vel.y = EnemyBase.fall_step(vel.y, fall_t, dt)
 
 func receive_hit(power: float, flags := 0, dragon_helm: Array = [], berserker: Array = []) -> float:
 	_hit_power = maxf(power, 0.0)

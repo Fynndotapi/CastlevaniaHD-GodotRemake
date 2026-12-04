@@ -8,11 +8,11 @@ func _init() -> void:
 	target.position = Vector2(2000, 300)
 	root.add_child(target)
 	var y := EnemyYorick.new()
-	y.position = Vector2(400, 300)
+	y.position = Vector2(400, 304)
 	y.facing = 1
-	var solid := func(q: Vector2) -> bool: return q.y >= 300.0
+	var solid := func(q: Vector2) -> bool: return q.y >= 304.0
 	y.is_solid = solid
-	y.on_ground = func() -> bool: return y.position.y >= 300.0
+	y.hit = TestHarness.flat_floor(304)   # the base terrain step (BT-2) stands and hops on this floor row
 	y.spawn_shot = func(s) -> void: root.add_child(s)
 	root.add_child(y)
 	y.setup("res://assets/enemies/succ", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/succ/enemy.json")), target)
@@ -24,7 +24,6 @@ func _init() -> void:
 	var walked := false
 	for i in 600:
 		await physics_frame
-		y.position.y = 300.0
 		if y.state == EnemyYorick.S_TOSS or (y.skull.moving() and not tossed): tossed = true
 		if absf(y.vel.x) == EnemyYorick.WALK: walked = true
 		max_x = maxf(max_x, y.skull.position.x)
@@ -37,7 +36,6 @@ func _init() -> void:
 	for i in 3000:
 		target.position = y.position + Vector2(100 * y.facing, 0)
 		await physics_frame
-		y.position.y = 300.0
 		if y.state == EnemyYorick.S_KICK and y.kicked and not kicked:
 			kicked = true
 			kick_v = y.skull.vel
@@ -51,7 +49,6 @@ func _init() -> void:
 	for i in 6000:
 		target.position = y.position + Vector2(100 * y.facing, 0)
 		await physics_frame
-		y.position.y = 300.0
 		if y.state == EnemyYorick.S_TURN and y.kicked and not hard:
 			hard = true
 			hard_v = y.skull.vel
