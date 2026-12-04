@@ -93,9 +93,13 @@ func _draw_lever() -> void:
 func use_rect() -> Rect2:
 	return Rect2(position.x - half_w, position.y - box_h, half_w * 2, box_h)
 
-# 0x82372980: the point tested is the player's body centre (0x82448730), not the feet.
+# 0x82372980 -> 0x825ffa78: the point tested is the player's body centre (0x82448730), not the feet; all four edges count.
 func _in_box(p: Node2D) -> bool:
-	return is_instance_valid(p) and not p.get("dead") and use_rect().has_point(p.body_rect().get_center())
+	if not is_instance_valid(p) or p.get("dead"):
+		return false
+	var c: Vector2 = p.body_rect().get_center()
+	var r := use_rect()
+	return c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y
 
 func lock() -> void:   # 0x20b
 	locks += 1
