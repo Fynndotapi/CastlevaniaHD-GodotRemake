@@ -93,6 +93,10 @@ func _draw_lever() -> void:
 func use_rect() -> Rect2:
 	return Rect2(position.x - half_w, position.y - box_h, half_w * 2, box_h)
 
+# 0x82372980: the point tested is the player's body centre (0x82448730), not the feet.
+func _in_box(p: Node2D) -> bool:
+	return is_instance_valid(p) and not p.get("dead") and use_rect().has_point(p.body_rect().get_center())
+
 func lock() -> void:   # 0x20b
 	locks += 1
 
@@ -106,7 +110,7 @@ func _player_in_box() -> bool:
 	if half_w == 0:
 		return false
 	for p in players:
-		if is_instance_valid(p) and not p.get("dead") and use_rect().has_point(p.position + Vector2(0, -1)):
+		if _in_box(p):
 			return true
 	return false
 
@@ -122,11 +126,11 @@ func _prompt_player() -> Node2D:
 		return null
 	if _net_on():
 		var lp: Node2D = so.local_player()
-		if lp != null and not lp.get("dead") and use_rect().has_point(lp.position + Vector2(0, -1)):
+		if lp != null and _in_box(lp):
 			return lp
 		return null
 	for p in players:
-		if is_instance_valid(p) and not p.get("dead") and use_rect().has_point(p.position + Vector2(0, -1)):
+		if _in_box(p):
 			return p
 	return null
 
