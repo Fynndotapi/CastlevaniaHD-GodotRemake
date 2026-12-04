@@ -1,8 +1,8 @@
 # DLL_FCmummy (Extra Stage "Origins" mummy), docs/enemies/DLL_FCmummy.md. Class code = the DLC DLL (re/dllFCmummy_decompiled.c): factory 0x88b913f8, ctor 0x88b914a8,
 # vtable 0x88b81dd8: Load 0x88b917e8 (vt+0x8), Init 0x88b918d0 (vt+0xc), spawn drop 0x88b91b50 (vt+0x14), Update 0x88b91ba8 (vt+0x1c, jump table over states 0..7),
 # walk 0x88b91dd0, turn + throw 0x88b91f38, decision 0x88b922f0, target pick 0x88b927d8, direction to target 0x88b929d0, throw 0x88b92ab0, turn helper 0x88b92bf0.
-# Sprites = its own OPD (anim 0 wait, 1 walk, 2 attack); death flame = FCcommon anim 4 (bossfire) at (0, -24). Walker on EnemyDllBase with GRAVITY OFF (Load never raises +0x229;
-# the spawn drop is the only fall). Placed by 00_10 as enemies[] (2x). The throw (type 0, id 0x4c) = shot DLL dllshotSoulFCmummy = DllShotSoulFcMummy (dll_common): the spec is recorded in `shots`, the node in `shot_nodes`.
+# Sprites = its own OPD (anim 0 wait, 1 walk, 2 attack); death flame = FCcommon anim 4 (bossfire) at (0, -24). Walker on EnemyDllBase, gravity ON (host default; Load never calls vt+0x28c);
+# the death entry calls vt+0x28c (gravity off) so the flame stays put. Placed by 00_10 as enemies[] (2x). The throw (type 0, id 0x4c) = shot DLL dllshotSoulFCmummy = DllShotSoulFcMummy (dll_common): the spec is recorded in `shots`, the node in `shot_nodes`.
 class_name EnemyDllFcMummy extends EnemyDllBase
 const S_START := 0
 const S_WAIT := 1             # wait until the target is in the room, then decide
@@ -51,7 +51,7 @@ func setup(dir_path: String, enemy_json: Dictionary, p_target: Node2D = null, is
 	_load_state()
 
 func _load_state() -> void:   # Load 0x88b917e8: part 0 anim 0 looped, part 1 FCcommon anim 4; player list on (+0x4484)
-	# gravity: the DLL never calls vt+0x28c, so the host default (+0x11d = 1, copied into the DLL by the Init sync-in) stays: gravity ON under the base resolve
+	# gravity: Load never calls vt+0x28c (only the death entry does, _enter), so the host default (+0x11d = 1, copied into the DLL by the Init sync-in) stays: gravity ON under the base resolve
 	# (CONFIRMED 2026-11-09, DLC_ENEMIES.md "Gravity default and the snap list"); it falls off ledges like the other walkers
 	want_players = true
 	min_rehit = 0.33   # Load: vt+0x2a4(0.33, 1) (host 0x82254240 raises the hit record's re-hit time to at least this; CharacterAttack._rehit_for)
@@ -82,6 +82,11 @@ func _turn(d: float) -> void:   # 0x88b92bf0: dir, part flip (2 when dir >= 0), 
 	facing = int(d)
 	p_floor = true
 	p_floor_ofs = Vector2(dir * 4.0, 15.0)
+
+func _enter(s: int) -> void:
+	super(s)
+	if s == S_DYING:
+		set_gravity(false)   # death entry 0x88b91d48..0x88b91d94: the only vt+0x28c call (v = 0, part 0 hidden, part 1 shown: _dying); the flame stays where it died
 
 func _speed() -> float:
 	return SPEED_HARD if hard else SPEED

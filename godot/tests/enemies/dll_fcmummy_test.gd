@@ -133,6 +133,16 @@ func _init() -> void:
 	_step(zd, 2)
 	th.check("death: state 6, v 0, part 0 hidden, flame child anim 4 at (0, -24)", zd.state == EnemyDllFcMummy.S_DYING and zd.vel == Vector2.ZERO and not zd.spr.visible and zd.fx != null and zd.fx.animation == "a004" and zd.fx_off == Vector2(0.0, -24.0))
 	th.check("death: no hurt box", zd.boxes().is_empty())
+	th.check("death entry: gravity off (vt+0x28c)", not zd.terrain.gravity_on)
+	var zf := _mummy(hit, Vector2(3250, 640), 1, p)
+	_step(zf, 14)
+	zf.kill()
+	_step(zf, 2)
+	var y_dead := zf.position.y
+	for tx in range(150, 230):   # remove the floor row under the dying mummy
+		hit.set_type(tx, 40, 0)
+	_step(zf, 30)
+	th.check("death: floor removed -> the dying mummy stays where it died", absf(zf.position.y - y_dead) < 0.01, "%.2f -> %.2f" % [y_dead, zf.position.y])
 	await create_timer(1.6).timeout
 	_step(zd, 2)
 	th.check("flame ended: removed, child freed", zd.removed or zd.is_queued_for_deletion())

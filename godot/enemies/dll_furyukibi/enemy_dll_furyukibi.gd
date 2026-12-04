@@ -218,7 +218,7 @@ func _face(d: float) -> void:   # 0x89293940: d >= 0 -> dir +1, part 0 flip 2 (3
 	facing = int(dir)
 	vflip = vert <= 0.0
 
-func _init_state() -> void:   # Load 0x892917a8 + Init 0x892918e8: part 0 anim 3 looped (list 0), soul parts hidden, part B hidden, no gravity, facing from the set.dat flip
+func _init_state() -> void:   # Load 0x892917a8 + Init 0x892918e8: part 0 anim 3 looped (list 0), soul parts hidden, part B hidden, vt+0x28c never called (gravity stays on, no lists, so nothing falls), facing from the set.dat flip
 	flags = 0x40000009
 	_anim(3, 1.0)
 	spr.visible = true
