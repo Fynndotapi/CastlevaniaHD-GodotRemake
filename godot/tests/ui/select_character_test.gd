@@ -1,5 +1,5 @@
 # Headless test: godot --headless --path godot --script res://tests/ui/select_character_test.gd
-# Select Character fix list MN-select-character-1..5 (docs/menus/select-character.md): layout, scroll / LT / RT / fresh-press wrap, SEs,
+# Select Character fix list MN-select-character-1..5, -8 (docs/menus/select-character.md): layout, scroll / LT / RT / fresh-press wrap, SEs,
 # select voice + popup sprites, biography page.
 extends SceneTree
 var th := TestHarness.new(self)
@@ -35,6 +35,13 @@ func _init() -> void:
 	th.check_near("legend Back text x", lob.legend[1][2].x + 24.0, 596.0, 0.05)
 	th.check_near("legend bottom", lob.legend[0][2].y + 10.0, 658.67, 0.05)
 	th.check_eq("legend px", lob.legend_size, 25)
+	# MN-select-character-8: run-time x of the title and Next, the Y cell
+	var ct := SoloLobby.tb(SoloLobby.T_CHARS)
+	th.check_near("title centre x", ct.pos(1).x, 544.0, 0.05)
+	th.check_near("Next text x", lob.legend[2][2].x + 24.0, 978.67, 0.05)
+	var cell: Vector2 = lob.legend[2][2] + Vector2(-12, -14.67)   # MenuFrame legend cell, 32 px
+	th.check_near("Y cell x", cell.x, 942.67, 0.05)
+	th.check_near("Y cell y", cell.y, 634.0, 0.05)
 	# MN-select-character-2: input
 	th.check_eq("start top = clamp(cursor - 1)", [l.index, l.top], [0, 0])
 	SaveData.sel_char = 5   # Richter, list index 6
@@ -81,6 +88,7 @@ func _init() -> void:
 	th.check_eq("wrap not on a held repeat", lob.popup_sel, 0)
 	lob.color_input("menu_left", true)
 	th.check_eq("wrap on a fresh press", lob.popup_sel, 7)
+	th.check_eq("popup: legend hidden", lob.legend, [])
 	# MN-select-character-4: voice + sprites
 	th.check_eq("Soma voice", lob.select_voice(1, false), "VX_SOM_SELECT")
 	th.check_eq("Soma voice, RT held", lob.select_voice(1, true), "VXJ_SOM_SELECT")
@@ -124,6 +132,7 @@ func _init() -> void:
 	SePlayer.played.clear()
 	lob.color_input("menu_cancel")
 	th.check_eq("B in the popup = kind 0", SePlayer.played, ["SE_SYS_CANSEL"])
+	th.check_eq("back on the list: legend again", lob.legend.map(func(e): return e[1]), ["OK", "Back", "Next"])
 	# MN-select-character-5: biography
 	lob._enter(SoloLobby.Mode.CHARS)
 	l.index = 1

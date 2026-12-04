@@ -406,10 +406,10 @@ func _on_moved(i: int) -> void:
 	left.queue_redraw()
 	stats.queue_redraw()
 
-func _chars_buttons() -> void:   # A OK (436) and B Back (596) on the left page, Y Next on the right page; text bottom 658.67
+func _chars_buttons() -> void:   # widgets 18..20: OK / Back left, Next right; cells at text - (36, 24.67), CONFIRMED 0x824125f0
 	legend_size = 25
 	var ct := tb(T_CHARS)
-	set_buttons([["A", "OK", ct.pos(18) - LEGEND_CELL], ["B", "Back", ct.pos(19) - LEGEND_CELL], ["Y", "Next", Vector2(950, ct.pos(20).y - LEGEND_CELL.y)]])   # Next x set at run time (not read)
+	set_buttons([["A", "OK", ct.pos(18) - LEGEND_CELL], ["B", "Back", ct.pos(19) - LEGEND_CELL], ["Y", "Next", ct.pos(20) - LEGEND_CELL]])
 
 func _sel_art(char_id: int) -> void:   # right-page artwork of the cursor character (third overlay of the CHARS mode)
 	var path: String = ART_DIR + SEL_ART % (char_id - 1) + ".png"
@@ -850,7 +850,7 @@ func _draw_stats() -> void:
 		return
 	var save := SaveData.current()
 	var ct := tb(T_CHARS)
-	ct.draw(stats, 1, "Select Character", INK, 550.0)   # widget 1: tracking -100 (the old draw used 0); centre x set at run time (not read): 550 kept
+	ct.draw(stats, 1, "Select Character", INK)
 	for k in list.visible_rows:
 		var r := list.top + k
 		if r >= list.rows.size():
