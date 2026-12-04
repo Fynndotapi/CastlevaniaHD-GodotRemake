@@ -201,8 +201,8 @@ func _integrate_parts(dt: float) -> void:
 			_on_part_contact(i)
 
 # Part hook vt+0xa4 0x823700a0 (CONFIRMED listing): parts 3, 5, 6 do nothing; every other part only at its first contact (count < 2): slot alpha +0x34 = 0 and
-# the part alpha +0xf3c0 + 4 x index = 0, so it vanishes. The additive p_com00 puff (effect 0x82233840 at the slot point, life 0.1 s) is not drawn: which
-# anim / palette / layer vt+0x38(5), +0x58 = 5 and +0x66 = 8 select is unread (roadmap M4/ENEMY_ROUTINES "Part-contact hook").
+# the part alpha +0xf3c0 + 4 x index = 0, so it vanishes, and the additive p_com00 puff (anim 8, palette row 5, layer 5, 0.433 s, effect 0x82233840) appears at the
+# slot point (the part sprite position).
 func _on_part_contact(i: int) -> void:
 	if i == 3 or i == 5 or i == 6:
 		return
@@ -210,6 +210,7 @@ func _on_part_contact(i: int) -> void:
 	if int(p[6]) < 2:
 		p[3] = 0
 		(p[0] as Sprite2D).modulate.a = 0.0
+		FxSprite.contact_puff(get_parent(), (p[0] as Sprite2D).global_position)
 
 # Think state 5 (0x8236e9e0): part 3 waits while +0xf410 runs down (counted on its own turn only); every other part (and part 3 after) loses its fade step
 # per update while alpha > 0; an update where no part faded ends the death (state 6, removed).

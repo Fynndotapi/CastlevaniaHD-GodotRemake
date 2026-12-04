@@ -118,4 +118,27 @@ func _init() -> void:
 		if c is EnemyZombie: left += 1
 	th.check("owner removed: the death parts freed themselves", left == 0, str(left))
 
+	# PH-3b: a part contact (not parts 3 / 5 / 6, first contact) makes the additive p_com00 puff: anim 8, palette row 5, 0.433 s, fading over the last 0.1 s
+	z = _make(p, 100)
+	await _frames(5)
+	z.receive_hit(0.0)
+	z.hp = 0.0
+	z.kill()
+	var puff: FxSprite = null
+	for i in 240:
+		await physics_frame
+		for c in root.get_children():
+			if c is FxSprite:
+				puff = c
+		if puff != null:
+			break
+	th.check("a part contact spawns the p_com00 puff", puff != null)
+	if puff != null:
+		var m := puff.material as ShaderMaterial
+		th.check("puff: anim 8, palette row 5, additive, life 0.433 s (26 ticks)", puff.animation == &"a008" and m != null and int(m.get_shader_parameter("palette_offset")) == 5 and m.shader == OpdLoader.SHADERS[OpdLoader.BLEND_ADD] and absf(puff.life - 26.0 / 60.0) < 0.01, "%s %s" % [puff.animation, puff.life])
+		var full := puff.modulate.a
+		await _frames(40)
+		th.check("puff held at full alpha, then freed itself by 0.5 s", full == 1.0 and not is_instance_valid(puff), str(full))
+	z.queue_free()
+
 	th.finish()

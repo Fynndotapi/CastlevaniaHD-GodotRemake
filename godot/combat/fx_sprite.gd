@@ -14,6 +14,7 @@ var grow := 0.0                  # scale per second
 var life := -1.0                 # < 0: until the anim ends
 var fade_out := false            # alpha 1 -> 0 over `life`
 var alpha := 1.0                 # start alpha (colour alpha byte / 255): with fade_out, alpha -> 0 over `life` (mode bit 1 of 0x822338e0)
+var fade_hold := 0.0             # with fade_out: full alpha until this age, then linear to 0 at `life` (0x822339d8 mode 1: the zombie puff holds 0.333 s, fades 0.1 s)
 var _age := 0.0
 var flip_x := false              # effect object +0x5a bit 1 (the draw's flip argument; DLL effect record [6]): mirrored about the frame pivot
 var flip_y := false              # +0x5a bit 0
@@ -57,6 +58,26 @@ static func spawn_from(parent: Node, frames: SpriteFrames, mat: Material, anim: 
 	s._place()
 	return s
 
+# The contact puff of effect 0x82233840 with p_com00 (zombie part-contact hook 0x82370490): anim 8, render layer 5, additive, palette row 5, played once, full alpha
+# until 0.1 s before the anim ends, then linear to 0 (docs/enemies/zombi.md "Part-contact puff").
+static func contact_puff(parent: Node, at: Vector2, anim := 8, palette_row := 5) -> FxSprite:
+	var s := spawn(parent, anim, at, false)
+	if s == null:
+		return null
+	var m := OpdLoader.make_material(DIR, OpdLoader.BLEND_ADD)
+	if m != null:
+		m.set_shader_parameter("palette_offset", palette_row)
+		m.set_shader_parameter("shift_all", palette_row != 0)
+		s.material = m
+	s.z_index = DrawOrder.layer_depth(5, 0.0)
+	var len_s := 0.0
+	for i in _sf.get_frame_count(s.animation):
+		len_s += _sf.get_frame_duration(s.animation, i) / maxf(_sf.get_animation_speed(s.animation), 0.001)
+	s.life = len_s
+	s.fade_hold = maxf(len_s - 0.1, 0.0)
+	s.fade_out = true
+	return s
+
 # p_com00 smoke 0x8222dd18 (anim 0x21 ani_smoke02, looping) from its argument block {pos, life, start scale, end scale, colour 0xffffff80,
 # rise, type 2} (grasha.md): scale start -> end linear over the life, alpha 0x80 -> 0, velocity (0, -rise); depth 65535 (layer 3).
 static func smoke(parent: Node, at: Vector2, life_s: float, s0: float, s1: float, rise: float, alpha_byte := 128, rgb := Color(1, 1, 1)) -> FxSprite:
@@ -95,6 +116,6 @@ func _physics_process(dt: float) -> void:
 	_age += dt
 	if life > 0.0:
 		if fade_out:
-			modulate.a = alpha * clampf(1.0 - _age / life, 0.0, 1.0)
+			modulate.a = alpha * clampf((life - _age) / (life - fade_hold), 0.0, 1.0)
 		if _age >= life:
 			queue_free()
