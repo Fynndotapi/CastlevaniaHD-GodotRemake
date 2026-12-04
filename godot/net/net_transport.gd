@@ -192,6 +192,10 @@ func try_join(ip: String, port: int, local_port: int, timeout_s: float, tree: Sc
 		return "fail"
 	return "ok"
 
+func online() -> bool:   # a real peer with a live connection (the offline peer reports "connected" too)
+	var p := mp.multiplayer_peer
+	return p != null and not (p is OfflineMultiplayerPeer) and p.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
 func close() -> void:
 	if mp.multiplayer_peer != null and not (mp.multiplayer_peer is OfflineMultiplayerPeer):
 		mp.multiplayer_peer.close()

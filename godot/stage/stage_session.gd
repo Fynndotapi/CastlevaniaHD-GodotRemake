@@ -495,15 +495,32 @@ func _process(dt: float) -> void:
 		_open_stage_end_page()
 
 # Page 0x25 (docs/menus/online-results-extras.md): the stage end is a riffle page (RifflePage, next page 0x26 Results) that asks for the next page once the riffle base allows
-# (page time >= 0.75 s, SE kind 6 per leaf). The exe also writes the leaderboards / films here and, online, waits until every member has reported (Q9 / Q10 of the doc: not built;
-# DECISIONS cuts leaderboards and films, our members proceed on their own).
+# (page time >= 0.75 s, SE kind 6 per leaf) and, online, once every member has reported (`end_wait`, set by NetSession.attach). The exe also writes the leaderboards / films here
+# (cut, DECISIONS).
+const StageEndWait := preload("res://net/stage_end_wait.gd")
+var end_wait: StageEndWait = null   # null = solo
+var stage_end_page: RifflePage = null
+
 func _open_stage_end_page() -> void:
 	finished.emit(result)   # the result is set: records, the pause closes (as before the page existed)
 	var page := RifflePage.new()
+	if end_wait != null:
+		end_wait.begin(total())
+		page.ready_test = func() -> bool: return page.book.time >= PageRiffle.READY_TIME and end_wait.ready()
 	page.done.connect(_open_results.bind(page))
+	stage_end_page = page
 	add_child(page)
 
+# a book page of the stage end (0x25 or Results) is up and not leaving: where a lost session opens the network error pages
+func stage_end_open() -> bool:
+	if results != null:
+		return not results.leaving
+	return is_instance_valid(stage_end_page)
+
 func _open_results(page: RifflePage) -> void:
+	if end_wait != null:
+		end_wait.close()
+	stage_end_page = null
 	results = ResultsScreen.create(self)
 	add_child(results)
 	results.next.connect(func(): restart.emit())

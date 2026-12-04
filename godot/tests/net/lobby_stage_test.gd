@@ -56,7 +56,7 @@ func _init() -> void:
 	th.check_eq("slots stay during the stage", [t[0].roster.size(), t[1].roster.size()], [3, 3])
 	# the host drops: the client's run ends with result -4
 	var ended := []
-	lv[1].session.finished.connect(func(code): ended.append(code))
+	lv[1].session.ended.connect(func(code): ended.append(code))   # `finished` only comes with page 0x25, after the splash and the jingle
 	t[0].shutdown()
 	await th.wait_for(func(): return not ended.is_empty(), 360)
 	th.check_eq("host loss in the stage = result -4", ended.has(-4), true)

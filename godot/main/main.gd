@@ -176,9 +176,9 @@ func _stage_ending(first_clear: bool) -> void:
 	else:
 		_stage_done()
 
-# the online session is lost while the Results page is open: pages 0x2b / 0x2c (the exe task acts whenever a book page other than the lobby pages is open)
+# the online session is lost while page 0x25 or Results is open: pages 0x2b / 0x2c (the exe task acts whenever a book page other than the lobby pages is open)
 func _net_lost_at_results(session: StageSession, why: String) -> void:
-	if get_parent() is SceneFlow and session.results != null and not session.results.leaving:
+	if get_parent() is SceneFlow and session.stage_end_open():
 		get_parent().go.call_deferred("network_error", {"text": NetSession.reason_text(why)})
 
 # Results "Next": online back to the team's lobby (V 2026-11-07), solo to the lobby, dev mode restarts the stage.
