@@ -61,6 +61,9 @@ const CH_MAP_POS := Vector2(842.67, 266.67)
 # LB / RB cells beside the difficulty value, Hard unlocked only (0x82415010, CONFIRMED): top-left 1080p (528, 345) / (992, 345), own size x 2/3
 const LB_RB_CELLS := [[&"menu_lb", Vector2(352, 230)], [&"menu_rb", Vector2(661.33, 230)]]
 const LB_RB_SIZE := Vector2(53.33, 21.33)
+# Lobby page pictures (0x8243d108, CONFIRMED): own size, 1080p (464, 368), (464, 800), (1168, 208), (1168, 688)
+const LOBBY_PICS := ["matching0", "matching1", "matching1", "matching3"]
+const LOBBY_PIC_AT := [Vector2(309.33, 245.33), Vector2(309.33, 533.33), Vector2(778.67, 138.67), Vector2(778.67, 458.67)]
 # Right-page chapter title (0x824159e0): garricob, widget 17 scale 1.8 x 2.0, centred at x 1520 x 2/3 (code-placed), bottom 320 x 2/3, +30 x 2/3 with two lines.
 const CH_TITLE_X := 1013.33
 const CH_TITLE_DROP := 20.0
@@ -106,7 +109,7 @@ var face := TextureRect.new()
 var map := TextureRect.new()
 var banner := TextureRect.new()   # colour popup banner (under the popup text on `left`)
 var swatches: Array = []   # colour popup previews (Soma idle, palette k)
-var art: Array = []        # page overlay textures of the current mode (single_L0/R0, map1_l/r)
+var art: Array = []        # page overlay textures of the current mode (matching*, map1_l/r)
 var card := Control.new()  # card 1 = the chosen character (portrait + name, "V" = player marker)
 const ART_DIR := "res://assets/ui/menu/"
 const FACE := "res://assets/ui/menu/g_face%02d.png"   # portrait per character, NN = character id - 1
@@ -324,7 +327,7 @@ func _exe_hint_box() -> void:
 
 # The LOBBY mode screen (art, rows, legend). Hook: the online lobby (LobbyScreen) overrides it and the hooks below.
 func _enter_lobby() -> void:
-	_set_art(["single_L0", "single_R0"])
+	_set_art(LOBBY_PICS, LOBBY_PIC_AT, 2.0 / 3.0)
 	# exe widgets 5..14: rows x 842.67, bottoms 297.33 + 47.33 k (Start the Game 534), glyph scale 0.9 x 1.0, tracking -2.4, red copy (-0.67, -0.67), pen nib bottom - 11.33
 	var lt := tb(T_LOBBY)
 	var pitch := lt.pos(6).y - lt.pos(5).y
@@ -337,7 +340,7 @@ func _enter_lobby() -> void:
 	list.pen_x = lt.pos(5).x - PEN_LOBBY.x - list.position.x
 	list.pen_dy = BASE_TO_CENTER - PEN_LOBBY.y
 	legend_size = 25
-	set_buttons([["A", "OK", lt.pos(15) - LEGEND_CELL], ["B", "Back", lt.pos(16) - LEGEND_CELL]], "row_right")
+	set_buttons([["A", "OK", lt.pos(15) - LEGEND_CELL], ["B", "Back", lt.pos(16) - LEGEND_CELL]], "row_right")   # cells CONFIRMED 0x8243d108
 	_exe_hint_box()
 	set_rows([
 		{"text": "Change Characters", "hint": "Select a character to play as.", "id": "chars"},

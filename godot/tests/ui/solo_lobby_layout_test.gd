@@ -1,5 +1,5 @@
 # Headless test: godot --headless --path godot --script res://tests/ui/solo_lobby_layout_test.gd
-# Solo lobby fix list MN-solo-lobby-1..4 (docs/menus/solo-lobby.md): layout, Select a Chapter hint, start row, Start the Game SE.
+# Solo lobby fix list MN-solo-lobby-1..4, -6 (docs/menus/solo-lobby.md): layout, Select a Chapter hint, start row, Start the Game SE.
 extends SceneTree
 var th := TestHarness.new(self)
 
@@ -41,6 +41,11 @@ func _init() -> void:
 	# MN-solo-lobby-2: hint
 	l.handle("menu_down")
 	th.check_eq("Select a Chapter hint", lob.hint_label.text, "Select a chapter to play.")
+	# MN-solo-lobby-6: the four page pictures at own size x 2/3
+	var rects: Array = lob.art.map(func(t): return Rect2(t.position, t.texture.get_size() * t.scale))
+	var pic_sizes: Array = SoloLobby.LOBBY_PICS.map(func(f): return (load(SoloLobby.ART_DIR + f + ".png") as Texture2D).get_size() * (2.0 / 3.0))
+	th.check_eq("picture positions", rects.map(func(r): return r.position), [Vector2(309.33, 245.33), Vector2(309.33, 533.33), Vector2(778.67, 138.67), Vector2(778.67, 458.67)])
+	th.check_eq("picture sizes", rects.map(func(r): return r.size.snapped(Vector2(0.1, 0.1))), pic_sizes.map(func(v): return v.snapped(Vector2(0.1, 0.1))))
 	# MN-solo-lobby-3: start row
 	lob._enter(SoloLobby.Mode.CHAPTERS)
 	lob._on_back()
