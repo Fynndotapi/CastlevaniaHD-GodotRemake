@@ -55,7 +55,17 @@ var timer := 0.0                 # +0x11c
 var energy := 1.0                # +0x6ac
 var quiver_t := 0.0
 var jclock := 0.0                # the jelly clock (+0x11c)
-var nodes: Array = []            # 25 {rest, disp, vel, kick, kicked, pinned}
+var node_count := 0              # 25 once the mesh is set up
+var rest := PackedVector2Array()   # per node (5 x 5, row-major): rest position (y up)
+var disp := PackedVector2Array()   # displacement
+var vel := PackedVector2Array()
+var drawn := PackedVector2Array()  # the last drawn vertex (node_pos) per node: a redraw is queued only when one changes
+var pinned := PackedByteArray()    # 0 / 1 flags
+var dent := PackedByteArray()
+var border := PackedByteArray()
+var kicked := PackedByteArray()
+var kick := PackedFloat64Array()   # kick delay
+var table := PackedInt32Array()    # neighbour indices (types 0..2)
 var dir := Vector2.ZERO          # +0x284c / +0x2850 (y down here)
 var strength := 0.0              # +0x2854
 var pieces: Array = []
@@ -67,6 +77,7 @@ var so: Node = null
 var mat: ShaderMaterial = null
 var kicks := 0
 var burst_done := false
+var redraw_pending := false
 
 static func add_to(p_so: Node, centre: Vector2, p_type: int, p_ctrl: Node = null) -> GimmickCell:
 	var c := GimmickCell.new()
@@ -112,57 +123,80 @@ func _load_textures() -> void:   # 0x823844e0
 		var pn: String = DIR + n + "/" + n + "_nrm.png"
 		if ResourceLoader.exists(pn):
 			nrm = load(pn)
-			var sh := Shader.new()
-			sh.code = NORMAL_SHADER
-			mat = ShaderMaterial.new()
-			mat.shader = sh
-			mat.set_shader_parameter("nrm", nrm)
+			var gc := controller as GimmickCellController
+			if gc != null and gc.shared_mat != null:
+				mat = gc.shared_mat
+			else:
+				var sh := Shader.new()
+				sh.code = NORMAL_SHADER
+				mat = ShaderMaterial.new()
+				mat.shader = sh
+				mat.set_shader_parameter("nrm", nrm)
+				if gc != null:
+					gc.shared_mat = mat
 			material = mat
 
 # ---- jelly mesh 0x823847f8: 25 nodes (5 x 5); rest = (col w / 4 - w / 2, h / 2 - row h / 4) with y UP; displacement state from 0; centre pinned
 func _mesh_setup() -> void:
-	nodes.clear()
-	for n in NODES * NODES:
+	var cnt := NODES * NODES
+	rest.resize(cnt)
+	disp.resize(cnt)
+	vel.resize(cnt)
+	drawn.resize(cnt)
+	pinned.resize(cnt)
+	dent.resize(cnt)
+	border.resize(cnt)
+	kicked.resize(cnt)
+	kick.resize(cnt)
+	for n in cnt:
 		var col := n % NODES
 		var row := n / NODES
-		var border := col == 0 or col == NODES - 1 or row == 0 or row == NODES - 1
-		nodes.append({"rest": Vector2(col * size / 4.0 - size / 2.0, size / 2.0 - row * size / 4.0), "disp": Vector2.ZERO, "vel": Vector2.ZERO,
-			"kick": randf_range(0.0, 0.3) if border else randf_range(0.0, 0.5), "kicked": false, "pinned": n == 12, "dent": false, "border": border})
+		var is_border := col == 0 or col == NODES - 1 or row == 0 or row == NODES - 1
+		rest[n] = Vector2(col * size / 4.0 - size / 2.0, size / 2.0 - row * size / 4.0)
+		disp[n] = Vector2.ZERO
+		vel[n] = Vector2.ZERO
+		kick[n] = randf_range(0.0, 0.3) if is_border else randf_range(0.0, 0.5)
+		kicked[n] = 0
+		pinned[n] = 1 if n == 12 else 0
+		dent[n] = 0
+		border[n] = 1 if is_border else 0
+		drawn[n] = node_pos(n)
+	node_count = cnt
+	if type < 3:
+		table = _neighbours()
 	energy = 1.0
 	jclock = 0.0
 	quiver_t = 0.0
 
-func _neigh(n: int) -> Array:
-	var col := n % NODES
-	var out := []
-	if n >= NODES:
-		out.append(n - NODES)
-	if n < NODES * (NODES - 1):
-		out.append(n + NODES)
-	if col > 0:
-		out.append(n - 1)
-	if col < NODES - 1:
-		out.append(n + 1)
+func _neighbours() -> PackedInt32Array:   # 4 entries per node: up, down, left, right; a missing neighbour is the node itself (contributes disp - disp = 0 to the spring sum)
+	var out := PackedInt32Array()
+	for n in NODES * NODES:
+		var col := n % NODES
+		out.append(n - NODES if n >= NODES else n)
+		out.append(n + NODES if n < NODES * (NODES - 1) else n)
+		out.append(n - 1 if col > 0 else n)
+		out.append(n + 1 if col < NODES - 1 else n)
 	return out
 
 # kick 0x823852f8: inner node velocity += (frand(-40, 40), frand(-40, 40)); border nodes += normalize(rest) x 130 under the parity rules (INFERRED reading)
 func _kick(n: int) -> void:
-	var nd: Dictionary = nodes[n]
 	kicks += 1
-	if not nd.border:
-		nd.vel += Vector2(randf_range(-KICK_INNER, KICK_INNER), randf_range(-KICK_INNER, KICK_INNER))
+	if border[n] == 0:
+		vel[n] += Vector2(randf_range(-KICK_INNER, KICK_INNER), randf_range(-KICK_INNER, KICK_INNER))
 		return
 	var col := n % NODES
 	var row := n / NODES
 	var on_tb := row == 0 or row == NODES - 1
 	var on_side := col == 0 or col == NODES - 1
 	if (on_tb and n % 2 == 0) or (on_side and row % 2 == 0):
-		nd.vel += nd.rest.normalized() * KICK_BORDER
+		vel[n] += rest[n].normalized() * KICK_BORDER
 
 # physics 0x82384a80 (types 0..2, state 3, every frame)
 func _dents(players: Array) -> void:   # 0x82386ef8 (pass 2c): the 0x204 contacts = the standing players' feet; the five top-row pin flags are cleared every frame first
 	for n in NODES:
-		nodes[n].dent = false
+		dent[n] = 0
+	if players.is_empty():
+		return
 	var h := float(size)
 	var r := hurt_rect()
 	for p in players:
@@ -173,50 +207,60 @@ func _dents(players: Array) -> void:   # 0x82386ef8 (pass 2c): the 0x204 contact
 		var best := -1
 		var bd := h
 		for n in NODES:
-			var dd := absf(p.fx - (position.x + nodes[n].rest.x))
+			var dd := absf(p.fx - (position.x + rest[n].x))
 			if dd < bd:
 				bd = dd
 				best = n
 		if best < 0:
 			continue
-		nodes[best].dent = true
-		nodes[best].disp.y = -size * DENT_PLAYER
+		dent[best] = 1
+		disp[best] = Vector2(disp[best].x, -size * DENT_PLAYER)
 		for m in [best - 1, best + 1]:
 			if m < 0 or m >= NODES:
 				continue
-			if absf(p.fx - (position.x + nodes[m].rest.x)) <= h * 0.0625 + h * 0.25:
-				nodes[m].dent = true
-				nodes[m].disp.y = -size * DENT_PLAYER * 0.5
+			if absf(p.fx - (position.x + rest[m].x)) <= h * 0.0625 + h * 0.25:
+				dent[m] = 1
+				disp[m] = Vector2(disp[m].x, -size * DENT_PLAYER * 0.5)
 
 func _jelly(dt: float) -> void:
 	var d := pow(DAMP, 60.0 * dt)
 	jclock += dt
 	energy *= d
-	for n in nodes.size():
-		var nd: Dictionary = nodes[n]
-		if nd.pinned or nd.dent:   # a pinned node is neither spring- nor velocity-integrated (0x82384a80 skips +0x28 != 0)
+	var damp := energy >= ENERGY_MIN
+	for n in node_count:
+		if pinned[n] != 0 or dent[n] != 0:   # a pinned node is neither spring- nor velocity-integrated (0x82384a80 skips +0x28 != 0)
 			continue
-		if energy >= ENERGY_MIN:
-			nd.vel *= d
-		if not nd.kicked and jclock > nd.kick:
-			nd.kicked = true
+		if damp:
+			vel[n] *= d
+		if kicked[n] == 0 and jclock > kick[n]:
+			kicked[n] = 1
 			_kick(n)
-		var sum := Vector2.ZERO
-		for m in _neigh(n):
-			sum += nodes[m].disp - nd.disp
-		nd.vel += sum * K * dt
-	for nd in nodes:   # second loop of 0x82384a80: positions move only after every velocity is updated (one combined loop diverged: ch3 cells grew to the screen)
-		if not (nd.pinned or nd.dent):
-			nd.disp += nd.vel * dt
+		var dn := disp[n]
+		var k4 := n * 4
+		var sum := (disp[table[k4]] - dn) + (disp[table[k4 + 1]] - dn) + (disp[table[k4 + 2]] - dn) + (disp[table[k4 + 3]] - dn)
+		vel[n] += sum * K * dt
+	for n in node_count:   # second loop of 0x82384a80: positions move only after every velocity is updated (one combined loop diverged: ch3 cells grew to the screen)
+		if pinned[n] == 0 and dent[n] == 0:
+			disp[n] += vel[n] * dt
 	if energy < ENERGY_MIN:   # settled: after 1 s the cell quivers again (new delays frand(0, 0.3), kicks re-armed)
 		quiver_t += dt
 		if quiver_t >= 1.0:
 			quiver_t = 0.0
 			jclock = 0.0
 			energy = 1.0
-			for nd in nodes:
-				nd.kick = randf_range(0.0, 0.3)
-				nd.kicked = false
+			for n in node_count:
+				kick[n] = randf_range(0.0, 0.3)
+				kicked[n] = 0
+
+func _refresh_drawn() -> bool:   # true when a drawn (whole-pixel) vertex changed since the last draw
+	var changed := false
+	for n in node_count:   # node_pos(n) inlined (the hot path)
+		var dp := disp[n] * (0.5 if border[n] != 0 else 1.0)
+		var p := Vector2(rest[n].x + int(dp.x), -(rest[n].y + int(dp.y)))
+		if p != drawn[n]:
+			drawn[n] = p
+			changed = true
+	return changed
 
 func is_breakable_by_player() -> bool:
 	return type < 3
@@ -300,13 +344,16 @@ func step(dt: float) -> void:
 	if size == 0:
 		return
 	if type >= 3 and controller != null and state >= 2 and state <= 4:
-		if mat != null:   # the controller's sway cone vector reaches the draw (use INFERRED: the normal-map light direction)
-			mat.set_shader_parameter("light_dir", controller.sway_vec)   # cone vector (cos a sin b, -sin a, cos a cos b), unit length
+		var gc := controller as GimmickCellController
+		if mat != null and gc != null and gc.light_frame != Engine.get_physics_frames():   # the controller's sway cone vector reaches the draw (use INFERRED: the normal-map light direction); the material is shared, set once per frame
+			gc.light_frame = Engine.get_physics_frames()
+			mat.set_shader_parameter("light_dir", gc.sway_vec)   # cone vector (cos a sin b, -sin a, cos a cos b), unit length
 	match state:
 		0:   # request textures; type 7 (no row) waits forever
 			state = 1
 		1:   # textures ready: mesh setup, start delay frand(0, 1), timer 0
 			_mesh_setup()
+			redraw_pending = true
 			delay = randf_range(0.0, 1.0)
 			timer = 0.0
 			state = 2
@@ -335,34 +382,53 @@ func step(dt: float) -> void:
 				if so != null and "candles" in so:
 					so.candles.erase(self)
 				queue_free()
-	if state <= 2 or state == 4 or (state == 3 and type < 3):   # nothing changes in a settled type 3..5 cell
+	# a redraw only when the picture changes: the mesh just built, a drawn (whole-pixel) vertex moved, or a burst frame (types 3..5 are one static quad)
+	if state == 4 or (state == 3 and type < 3 and not broken and _refresh_drawn()) or (redraw_pending and state >= 2):
+		redraw_pending = false
 		queue_redraw()
 
 # types 3..5: a region of an enemy whose owner carries object flag 0x40 (Menace, Brauner: the only owners in the exe; 0x823873c0 mask 0x40000040)
+func _flagged_boxes() -> Array:   # the contact boxes (Rect2) of the living Menace / Brauner enemies (object flag 0x40) of the stage; one scan of all enemies per physics frame (kept on the stage), not one per cell
+	var frame := Engine.get_physics_frames()
+	var cache: Array = so.get_meta("cell_flagged_boxes", [-1, []])
+	if cache[0] != frame:
+		cache = [frame, _scan_flagged_boxes()]
+		so.set_meta("cell_flagged_boxes", cache)
+	return cache[1]
+
+func _scan_flagged_boxes() -> Array:
+	var out := []
+	for e in (so.all_enemies() if so.has_method("all_enemies") else []):
+		if not is_instance_valid(e) or not (e is EnemyMenace or e is EnemyBrauner) or e.removed or e.hp <= 0.0:
+			continue
+		for b in e.contact_boxes():
+			if b is Rect2:
+				out.append(b)
+	return out
+
 func _enemy_check() -> void:
-	if so == null or not so.has_method("all_enemies"):
+	if so == null:
+		return
+	var boxes := _flagged_boxes()
+	if boxes.is_empty():
 		return
 	var net := _net()
 	if net != null and not net.is_host():
 		return   # a remote copy never runs its own hit check
 	var r := hurt_rect()
-	for e in so.all_enemies():
-		if not is_instance_valid(e) or not (e is EnemyMenace or e is EnemyBrauner) or e.removed or e.hp <= 0.0:
-			continue
-		for b in e.contact_boxes():
-			if b is Rect2 and r.intersects(b):
-				take_enemy_region(b.get_center())
-				return
+	for b in boxes:
+		if r.intersects(b):
+			take_enemy_region(b.get_center())
+			return
 
 func _physics_process(dt: float) -> void:
 	step(minf(dt, Player.DT_MAX))
 
 # ---- draw: 4 x 4 deformed quads (0x82384f40; vertex = rest + displacement, halved on the 16 border nodes, UV = rest-grid fraction INFERRED); state 4 the burst pieces
 func node_pos(n: int) -> Vector2:   # node n drawn position (y down), local to the cell centre
-	var nd: Dictionary = nodes[n]
-	var disp: Vector2 = nd.disp * (0.5 if nd.border else 1.0)
-	disp = Vector2(int(disp.x), int(disp.y))   # truncated toward zero to whole pixels (fctiwz, 0x82384f40)
-	var v: Vector2 = nd.rest + disp
+	var dp: Vector2 = disp[n] * (0.5 if border[n] != 0 else 1.0)
+	dp = Vector2(int(dp.x), int(dp.y))   # truncated toward zero to whole pixels (fctiwz, 0x82384f40)
+	var v: Vector2 = rest[n] + dp
 	return Vector2(v.x, -v.y)
 
 func _draw() -> void:
@@ -371,7 +437,7 @@ func _draw() -> void:
 	if state == 4:
 		_draw_burst()
 		return
-	if nodes.is_empty() or state < 2:
+	if node_count == 0 or state < 2:
 		return
 	if type >= 3:   # types 3..5 = ONE quad (0x82384f40: cols = rows = 1); vertex colours = `corners` (written at load, fix 13)
 		var hs := size * 0.5

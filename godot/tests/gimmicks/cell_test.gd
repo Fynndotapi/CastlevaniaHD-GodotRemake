@@ -118,8 +118,8 @@ func _run() -> void:
 		var jmax := 0.0
 		for i in int(60.0 / jdt):
 			cj.step(jdt)
-			for nd in cj.nodes:
-				jmax = maxf(jmax, (nd.disp as Vector2).length())
+			for dv in cj.disp:
+				jmax = maxf(jmax, dv.length())
 		th.check("jelly bounded over 60 s at dt %.4f: max displacement < size / 4" % jdt, jmax < cj.size / 4.0, "%.1f" % jmax)
 		cj.free()
 	var ci := GimmickCell.add_to(so, Vector2(1500, 400), 0)
@@ -143,32 +143,31 @@ func _run() -> void:
 	th.check("state 0 -> 1 -> 2 with a start delay in [0, 1]", true)
 	c.step(DT)
 	c.step(DT)
-	th.check("state 2 after two updates, delay 0..1 s", c.state == 2 and c.delay >= 0.0 and c.delay <= 1.0 and c.nodes.size() == 25, str(c.delay))
+	th.check("state 2 after two updates, delay 0..1 s", c.state == 2 and c.delay >= 0.0 and c.delay <= 1.0 and c.node_count == 25 and c.disp.size() == 25, str(c.delay))
 	th.check("state 2: not breakable yet", not c.take_hit(10.0, null) and not c.broken)
 	_to_state(c, 3)
 	th.check("state 3 reached within 1 s of the delay", c.state == 3)
 	# mesh
-	th.check("5 x 5 nodes: node 0 rest (-16, 16), node 24 (16, -16), centre 12 pinned at (0, 0)", c.nodes[0].rest == Vector2(-16, 16) and c.nodes[24].rest == Vector2(16, -16) and c.nodes[12].rest == Vector2.ZERO and c.nodes[12].pinned and not c.nodes[0].pinned)
+	th.check("5 x 5 nodes: node 0 rest (-16, 16), node 24 (16, -16), centre 12 pinned at (0, 0)", c.rest[0] == Vector2(-16, 16) and c.rest[24] == Vector2(16, -16) and c.rest[12] == Vector2.ZERO and c.pinned[12] == 1 and c.pinned[0] == 0)
 	var nb: int = 0
-	for nd in c.nodes:
-		if nd.border:
-			nb += 1
+	for b in c.border:
+		nb += b
 	th.check("16 border nodes", nb == 16)
 	for i in 30:   # 0.5 s
 		c.step(DT)
 	var moved := 0
-	for nd in c.nodes:
-		if nd.disp != Vector2.ZERO:
+	for dv in c.disp:
+		if dv != Vector2.ZERO:
 			moved += 1
-	th.check("jelly: nodes move, the centre stays pinned", moved > 5 and c.nodes[12].disp == Vector2.ZERO and c.kicks > 0, "%d kicks %d" % [moved, c.kicks])
+	th.check("jelly: nodes move, the centre stays pinned", moved > 5 and c.disp[12] == Vector2.ZERO and c.kicks > 0, "%d kicks %d" % [moved, c.kicks])
 	th.check("energy decays (0.95 ^ (60 dt) per update)", c.energy < 0.5)
 	for i in 600:   # settle, then the quiver every ~1 s
 		c.step(DT)
 	th.check("after settling the cell quivers again (energy reset to 1, kicks re-armed)", c.kicks > 24, str(c.kicks))
 	var d2: Vector2 = c.node_pos(0)
-	c.nodes[0].disp = Vector2(10, 0)
-	c.nodes[7].disp = Vector2(10, 0)
-	th.check("draw: border displacement halved, inner full, y flipped to y down", absf(c.node_pos(0).x - (-16 + 5)) < 1e-4 and absf(c.node_pos(7).x - (c.nodes[7].rest.x + 10)) < 1e-4 and c.node_pos(0).y == -16.0)
+	c.disp[0] = Vector2(10, 0)
+	c.disp[7] = Vector2(10, 0)
+	th.check("draw: border displacement halved, inner full, y flipped to y down", absf(c.node_pos(0).x - (-16 + 5)) < 1e-4 and absf(c.node_pos(7).x - (c.rest[7].x + 10)) < 1e-4 and c.node_pos(0).y == -16.0)
 	# break by a player hit
 	var pl := Node2D.new()
 	pl.position = Vector2(740, 400 + 16)
@@ -226,22 +225,22 @@ func _run() -> void:
 	so.players = [pd]
 	pd.fx = 1800.0 + 4.0
 	cdg._dents([pd])
-	th.check("dent: nearest top-row node 2 -> y -8 (w / 8), neighbours 1 and 3 at -4 (|4 - 16| <= 5/16 x 64 = 20)", cdg.nodes[2].dent and cdg.nodes[2].disp.y == -8.0 and cdg.nodes[3].disp.y == -4.0 and cdg.nodes[1].disp.y == -4.0 and not cdg.nodes[0].dent, str(cdg.nodes[2].disp))
+	th.check("dent: nearest top-row node 2 -> y -8 (w / 8), neighbours 1 and 3 at -4 (|4 - 16| <= 5/16 x 64 = 20)", cdg.dent[2] == 1 and cdg.disp[2].y == -8.0 and cdg.disp[3].y == -4.0 and cdg.disp[1].y == -4.0 and cdg.dent[0] == 0, str(cdg.disp[2]))
 	pd.fx = 1800.0 + 32.0 - 1.0   # far from node 1 (rest -16)? node 4 rest 32 nearest; node 3 at 16 within 20
 	cdg._dents([pd])
-	th.check("flags are cleared every frame, then re-set: node 4 dent, node 2 free", cdg.nodes[4].dent and cdg.nodes[3].dent and not cdg.nodes[2].dent and not cdg.nodes[0].dent)
+	th.check("flags are cleared every frame, then re-set: node 4 dent, node 2 free", cdg.dent[4] == 1 and cdg.dent[3] == 1 and cdg.dent[2] == 0 and cdg.dent[0] == 0)
 	pd.on_ground = false
 	cdg._dents([pd])
 	var nodent := true
 	for i in 5:
-		nodent = nodent and not cdg.nodes[i].dent
+		nodent = nodent and cdg.dent[i] == 0
 	th.check("no standing player -> no pinned top-row node", nodent)
 	pd.on_ground = true
 	pd.fx = 1800.0 + 4.0
 	cdg._dents([pd])
-	var y2: float = cdg.nodes[2].disp.y
+	var y2: float = cdg.disp[2].y
 	cdg._jelly(DT)
-	th.check("a pinned (dented) node is not integrated", cdg.nodes[2].disp.y == y2)
+	th.check("a pinned (dented) node is not integrated", cdg.disp[2].y == y2)
 	pd.queue_free()
 	so.players = []
 	# UV: whole-texture fraction, half-texel inset on the outer edge
@@ -250,9 +249,9 @@ func _run() -> void:
 	var uvl: PackedVector2Array = cdg._uvs(3, 3, 4, 4)
 	var tw := float(cdg.tex.get_width())
 	th.check("UV (0,0) starts at 0.5 / w, (3,3) ends at 1 - 0.5 / w, inner edges are plain fractions", absf(uv0[0].x - 0.5 / tw) < 1e-6 and absf(uvl[2].x - (1.0 - 0.5 / tw)) < 1e-6 and absf(uv0[1].x - 0.25) < 1e-6 and absf(uvl[0].y - 0.75) < 1e-6)
-	cdg.nodes[3].disp = Vector2(5.7, -3.9)   # inner node 3 (row 0 is border: halved to 2.85 / -1.95 -> 2 / -1)
+	cdg.disp[3] = Vector2(5.7, -3.9)   # inner node 3 (row 0 is border: halved to 2.85 / -1.95 -> 2 / -1)
 	var np3: Vector2 = cdg.node_pos(3)
-	th.check("drawn displacement truncated toward zero (border halved first)", absf(np3.x - (cdg.nodes[3].rest.x + 2.0)) < 1e-4 and absf(np3.y - -(cdg.nodes[3].rest.y - 1.0)) < 1e-4, str(np3))
+	th.check("drawn displacement truncated toward zero (border halved first)", absf(np3.x - (cdg.rest[3].x + 2.0)) < 1e-4 and absf(np3.y - -(cdg.rest[3].y - 1.0)) < 1e-4, str(np3))
 	# burst alpha
 	var pcs := GimmickCell.add_to(so, Vector2(2000, 400), 0)
 	pcs.set_physics_process(false)
@@ -327,8 +326,8 @@ func _run() -> void:
 	_to_state(cdeg, 3)
 	var n0: int = 1 * GimmickCell.NODES + 1
 	for k in [0, 1, GimmickCell.NODES, GimmickCell.NODES + 1]:
-		cdeg.nodes[n0 + k].disp = Vector2.ZERO   # four nodes of one quad collapse onto one point
-		cdeg.nodes[n0 + k].rest = cdeg.nodes[n0].rest + Vector2(0.0000001 * k, 0.0)   # sliver, not exactly degenerate
+		cdeg.disp[n0 + k] = Vector2.ZERO   # four nodes of one quad collapse onto one point
+		cdeg.rest[n0 + k] = cdeg.rest[n0] + Vector2(0.0000001 * k, 0.0)   # sliver, not exactly degenerate
 	cdeg.queue_redraw()
 	await process_frame
 	await process_frame

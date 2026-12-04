@@ -20,6 +20,8 @@ var sway_angle := PI / 6.0     # a (about x)
 var sway_b := 0.0              # b (about y)
 var sway_vec := Vector3(0.0, -sin(PI / 6.0), cos(PI / 6.0))   # +0x124 / +0x128 / +0x12c
 var cells: Array = []
+var shared_mat: ShaderMaterial = null   # types 3..5: one normal-map material for every cell of the grid (they all take the same light vector)
+var light_frame := -1                   # the physics frame the material's light_dir was last set in
 var all_broken := false          # +0x120: every cell is broken -> Update (sway, hit relay) is skipped from then on
 var all_dead := false            # +0x121: every cell's burst has finished -> the controller ends itself (object word +0xe = 0)
 
