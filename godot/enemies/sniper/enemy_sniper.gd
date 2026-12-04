@@ -1,6 +1,6 @@
 # Amalaric Sniper ("amala") per docs/enemies/amala.md (vtable 0x821e3a48, Think 0x822ee1f8, 13 states). Units px, s; "frames" =
 # counter advanced by dt*60. OPD anims: 0 hover, 1 release, 2 bow draw, 3 appear/death, 5 star burst.
-# Hooks: spawn_shot(arrow), on_sound(id, pos), clear_line(from, to) -> bool (0x823c31d8; default true).
+# Hooks: spawn_shot(arrow), on_sound(id, pos). The shot gate (0x822ef658 / 0x822efb08) is one tile read at the archer's own point (not a line): no shot while that cell is non-empty.
 # States 4 / 6 / 7 read 2026-11-02 (drift = direction x 25, 6 = turn, 7 = sideways dash + turn). 2026-11-07 (Opus): the cloth scarf
 # (0x822f1128) + its ribbon draw (0x822f1940 / grid 0x823d46c8), the entrance arrow part + its 5 px counter, the state 4 turn entry (+0x78 =
 # set.dat facing), the burst parts (body anim 4 / anim 6, wing frame 56, afterimage of anim 4) and the scarf burn of the death.
@@ -71,7 +71,6 @@ var param := 0
 var param_flag := false        # +0xf824
 var spawn_shot: Callable = Callable()
 var on_sound: Callable = Callable()
-var clear_line: Callable = Callable()
 var sub := 0                   # +0xf7e4
 var frames := 0.0              # +0xf7ec
 var t := 0.0                   # seconds in state / sub-state
@@ -340,7 +339,7 @@ func _think(dt: float) -> void:
 				park_t = 0.0
 			else:
 				park_t += dt
-			if park_t > rng.randf_range(0.5, 2.0) and (not clear_line.is_valid() or clear_line.call(position, _tp() if target else position)):
+			if park_t > rng.randf_range(0.5, 2.0) and _tile_empty():
 				_go(S_SHOOT)
 				bow_played = false
 				shot_fired = false
@@ -591,6 +590,9 @@ func _death_puff(at: Vector2, radius: float) -> void:
 		if f != null:
 			f.vel = Vector2(0.0, -0.5)
 			f.accel = Vector2(0.0, r.randf_range(-400.0, -100.0)))
+
+func _tile_empty() -> bool:   # 0x822ef658: tile type 0x823c31d8 at part 0, low byte tested at 0x822efb08
+	return hit == null or (hit.tile_px(int(position.x), int(position.y)) & 0xff) == 0
 
 func _pick_shoot_time() -> void:
 	shoot_after = rng.randf_range(0.5, 2.0)

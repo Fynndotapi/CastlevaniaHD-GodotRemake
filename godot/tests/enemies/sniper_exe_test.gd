@@ -134,4 +134,37 @@ func _init() -> void:
 	for i in 600: await physics_frame
 	th.check("ghost of the death: removed, hidden", e.removed or not e.visible)
 	th.check("all effects freed 10 s after the death", _fx_count() == 0, str(_fx_count()))
+	await _gate_checks()
 	th.finish()
+
+# BT-7 (4): the shot gate is one tile read at the archer's point
+func _gate_checks() -> void:
+	var tg := Node2D.new()
+	tg.position = Vector2(100, 280)   # goal = (200, 200) = the archer's own point: parked
+	root.add_child(tg)
+	var empty: int = await _park_state(tg, 0)
+	th.check("gate: parked in an empty cell -> shoots after the timer", empty == EnemySniper.S_SHOOT, str(empty))
+	var wall: int = await _park_state(tg, 1)
+	th.check("gate: parked in a type 1 cell -> never S_SHOOT", wall == EnemySniper.S_APPROACH, str(wall))
+	await physics_frame
+
+func _park_state(tg: Node2D, cell_type: int) -> int:
+	var e := _make(0, tg)
+	await physics_frame
+	e.set_physics_process(false)
+	e.hit = StageHit.new()
+	e.hit.w = 40
+	e.hit.h = 40
+	e.hit.data.resize(40 * 40 * 2)
+	e.hit.data[((200 >> 4) * 40 + (200 >> 4)) * 2 + 1] = cell_type
+	e.position = Vector2(200, 200)
+	e.goal = e.position
+	e._go(EnemySniper.S_APPROACH)
+	e.park_t = 10.0
+	e.shoot_after = 0.5
+	for i in 6:
+		e._physics_process(1.0 / 60.0)
+		e.park_t = 10.0
+	var st := e.state
+	e.queue_free()
+	return st
