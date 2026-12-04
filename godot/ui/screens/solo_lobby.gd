@@ -278,7 +278,6 @@ func _enter(m: Mode) -> void:
 			list.middle_scroll = true
 			list.wrap_fresh_only = true
 			list.check_page_se = false   # A opens the colour popup (no page turn): kind 4 only
-			_exe_hint_box()
 			_chars_buttons()
 			var rows := []
 			var sel := 0
@@ -313,17 +312,12 @@ func _enter(m: Mode) -> void:
 			list.scroll_up_row = 0   # exe: up keeps the cursor on the top row, down on the bottom row while scrolling
 			list.wrap_fresh_only = true
 			list.tab_se = -1   # LB / RB: kind 2 only, played by _on_tab
-			_exe_hint_box()
 			legend_size = 25
 			set_buttons([["A", "OK", pt.pos(15) - LEGEND_CELL], ["B", "Back", pt.pos(16) - LEGEND_CELL]], "row_left")   # cells CONFIRMED 0x82415010; no "Difficulty" legend text
 			map.position = CH_MAP_POS
 			map.size = Vector2(512.0, 400.0) * (2.0 / 3.0)
 			_chapter_rows(SaveData.sel_chapter)
 	left.queue_redraw()
-
-# hint box of the exe pages: centre x 640, text bottom 58, 35.47 px
-func _exe_hint_box() -> void:
-	pass   # the frame hint style (MN-shared-5) is the same on every page
 
 # The LOBBY mode screen (art, rows, legend). Hook: the online lobby (LobbyScreen) overrides it and the hooks below.
 func _enter_lobby() -> void:
@@ -341,7 +335,6 @@ func _enter_lobby() -> void:
 	list.pen_dy = BASE_TO_CENTER - PEN_LOBBY.y
 	legend_size = 25
 	set_buttons([["A", "OK", lt.pos(15) - LEGEND_CELL], ["B", "Back", lt.pos(16) - LEGEND_CELL]], "row_right")   # cells CONFIRMED 0x8243d108
-	_exe_hint_box()
 	set_rows([
 		{"text": "Change Characters", "hint": "Select a character to play as.", "id": "chars"},
 		{"text": "Select a Chapter", "hint": "Select a chapter to play.", "id": "chapters"},
@@ -787,7 +780,6 @@ func _draw_left() -> void:
 	cmk_down.enabled = false
 	var f: Font = font if font else ThemeDB.fallback_font
 	var save := SaveData.current()
-	var x := 380.0
 	var hard := SaveData.sel_hard
 	var dn := GameText.difficulty(hard)
 	match (-1 if popup_open else mode):
