@@ -18,6 +18,7 @@ static func _kinds() -> Dictionary:
 		"succ": [EnemyYorick, "succ"],
 		"evil": [EnemyMalachi, "evil", 39.0, 1],
 		"zombi": [EnemyZombie, "zombi"],
+		"fu_sg": [EnemySkeletonGunman, "fu_sg", 0.0, 1],
 	}
 
 func _map() -> StageHit:
@@ -49,7 +50,7 @@ func _drop(key: String, hit: StageHit, target: Node2D) -> void:
 		elif air > 5:
 			break
 	var t: EnemyTerrain = e.exe_terrain
-	th.check("%s: probe set registered (3 feet, head, walls)" % key, t.registered and t.n_feet >= (kind[3] if kind.size() > 3 else 3) and t.n_heads >= 1 and (t.n_walls >= 1 or kind.size() > 3), "%d %d %d" % [t.n_feet, t.n_heads, t.n_walls])
+	th.check("%s: probe set registered (3 feet, head, walls)" % key, t.registered and t.n_feet >= (kind[3] if kind.size() > 3 else 3) and (t.n_heads >= 1 or key in ["fu_sg"]) and (t.n_walls >= 1 or kind.size() > 3), "%d %d %d" % [t.n_feet, t.n_heads, t.n_walls])
 	th.check("%s: fell under the base gravity and landed on the floor row" % key, air > 5 and not t.in_air and absf(e.position.y + feet - float(FLOOR)) < 2.5 and e.vel.y == 0.0, "air %d y %.2f vy %.2f" % [air, e.position.y, e.vel.y])
 	e.queue_free()
 

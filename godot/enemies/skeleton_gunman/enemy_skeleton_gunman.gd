@@ -71,6 +71,8 @@ var home_facing := 0                    # +0x78 as placed (set.dat flip); the sp
 
 func _init() -> void:
 	origin_shift = Vector2(-PIVOT.x, -(PIVOT.y + FEET_BELOW))   # frame pivot = the exe position; Godot position = the feet
+	exe_terrain = EnemyTerrain.new()   # BT-3: the base terrain step (EnemyBase._terrain_frame) on the exe point = the frame pivot
+	exe_pt = Vector2(0.0, -FEET_BELOW)
 
 func _pivot_x() -> float:   # sprite and boxes mirror about the frame pivot (the exe position), also for the wide frames 23..25
 	return 0.0
@@ -99,6 +101,8 @@ static func mates(en: Dictionary) -> Array:
 	return out
 
 func _init_state() -> void:   # Init 0x822e2538
+	exe_terrain.clear()
+	exe_terrain.add_foot(Vector2(0.0, 15.0))   # one foot (0, frame 0 box bottom 40 - pivot 24 - 1); no head / walls; +0x11d stays 1
 	if home_facing == 0:
 		home_facing = facing
 	facing = home_facing
