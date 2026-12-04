@@ -100,21 +100,17 @@ func _init() -> void:
 	sv._w32(SaveData.O_WINDOW_COLORS + 12, 0xccddee80)
 	var ap := ActionPrompt.new("Open chest")
 	root.add_child(ap)
-	th.check_eq("ActionPrompt: fill = selection BG, border = selection frame", [ap._sb.bg_color, ap._sb.border_color], [Color8(0x55, 0x66, 0x77, 0x88), Color8(0x11, 0x22, 0x33, 0x44)])
-	ap.visible = false
+	th.check_eq("ActionPrompt: fill = selection BG, border = selection frame", [ap.window.bg, ap.window.edge], [Color8(0x55, 0x66, 0x77, 0x88), Color8(0x11, 0x22, 0x33, 0x44)])
 	sv._w32(SaveData.O_WINDOW_COLORS + 4, 0x010203ff)
-	ap.visible = true
-	th.check_eq("ActionPrompt re-reads on each show", ap._sb.bg_color, Color8(1, 2, 3, 255))
+	ap.window.open()
+	ap.window.step(0.01)
+	th.check_eq("ActionPrompt re-reads on each open", ap.window.bg, Color8(1, 2, 3, 255))
 	var host := Node2D.new()
 	var pl := Node2D.new()
 	host.add_child(pl)
 	root.add_child(host)
 	var pb := PhraseBubble.show_for(pl, "Hi")
-	var sb: StyleBoxFlat = null
-	for c in pb.get_children():
-		if c is PanelContainer:
-			sb = c.get_theme_stylebox("panel")
-	th.check_eq("PhraseBubble: fill = display BG, border = display frame", [sb.bg_color, sb.border_color], [Color8(0xcc, 0xdd, 0xee, 0x80), Color8(0x99, 0xaa, 0xbb, 0xff)])
+	th.check_eq("PhraseBubble: fill = display BG, border = display frame", [pb.window.bg, pb.window.edge], [Color8(0xcc, 0xdd, 0xee, 0x80), Color8(0x99, 0xaa, 0xbb, 0xff)])
 	host.queue_free()
 	ap.queue_free()
 	await process_frame

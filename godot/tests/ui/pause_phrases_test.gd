@@ -69,7 +69,7 @@ func _init() -> void:
 	await process_frame
 	th.check_eq("gone after 15 ticks", is_instance_valid(w), false)
 	var bubbles := root_n.get_children().filter(func(c): return c is PhraseBubble)
-	th.check_eq("bubble shows the text", [bubbles.size(), bubbles[0].label.text], [1, "Here"])
+	th.check_eq("bubble shows the text", [bubbles.size(), bubbles[0].lines.map(func(l): return l.text)], [1, ["Here"]])
 	th.check_eq("sent phrase voice (id 0x62)", SePlayer.played.back(), "VX_SOM_CHAT_01")
 	th.check_eq("bubble life 2.2 s", PhraseBubble.LIFE, 2.2)
 	w = sm.open_phrases()
