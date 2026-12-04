@@ -97,11 +97,21 @@ func _make_hbeam() -> void:
 	var b := EnemyGergothHBeam.new()
 	b.setup(own.facing, own.atk * 1.5, own.is_solid, own.beam_row)   # power ATK x 1.5 (+0x110 = ATK x 0x821c67c8)
 	b.follow = Callable(own, "_mouth")
+	b.soul.guard_regions = Callable(self, "_guards")
 	b.soul.position = own._mouth() + Vector2(EnemyGergothHBeam.OFFSET.x * own.facing, EnemyGergothHBeam.OFFSET.y)
 	own.hbeam = b
 	own._shots.append(b)
 	own.spawn_shot.call(b)
 
+
+## The guard-box stop of the tracer (0x824b6270, flag 0x10 found with mask 0x40000003) runs for an enemy owner in every mode: the guard-type box (0x80000010) of every
+## living player, a raised shield or the Bound Spells field (Player.guard_region), cuts the beam (SURVIVAL.md RP-4, open item (e)).
+func _guards() -> Array:
+	var out: Array = []
+	for p in own.players:
+		if is_instance_valid(p) and not p.dead and p.guard_region().size != Vector2.ZERO:
+			out.append(p.guard_region())
+	return out
 
 func _head_axis() -> Vector2:
 	if own.jp == null or own.jp.wx.is_empty():

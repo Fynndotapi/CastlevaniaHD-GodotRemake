@@ -7,7 +7,8 @@
 #   `stage.bones` (local attacks break them, RP-3, sending nothing).
 # Unregistered classes keep the VIS visual and the attacker-side PvpTarget path. Record = [id, type, kind, slot, args].
 class_name AttackReplay extends RefCounted
-enum { SWING = 1, BONE, SCYTHE, CUT, CAST, BODY }       # record types
+const ReplayShots := preload("res://net/replay_shots.gd")
+enum { SWING = 1, BONE, SCYTHE, CUT, CAST, BODY, SHOT, RELEASE }   # record types
 const Cast := ReplayKinds.Cast                           # CAST subtypes (the record's kind)
 const Cut := ReplayKinds.Cut                             # CUT kinds: the owner's console ended the swing early
 const MAX_PER_TICK := 32
@@ -18,6 +19,7 @@ const BONE_FLAGS := 0x80000009            # INFERRED: a player-owned bone = the 
 var net: NetSession = null
 var queue: Array = []                     # records not sent yet
 var registry := {}                        # type -> Callable(copy: Player, rec: Array) -> void
+var shots := ReplayShots.new()            # the shot walk (SHOT / RELEASE records)
 var received := 0                         # records applied here (tests)
 var max_batch := 0                        # the largest ATK batch received (tests)
 var _next_id := 0
@@ -31,6 +33,8 @@ func _init() -> void:
 	registry[CUT] = _cut
 	registry[CAST] = _spawn_cast
 	registry[BODY] = _spawn_body
+	registry[SHOT] = _spawn_shot
+	registry[RELEASE] = _release
 
 func setup(p_net: NetSession) -> void:
 	net = p_net
@@ -39,12 +43,29 @@ func setup(p_net: NetSession) -> void:
 # ---- owner side
 ## Queues one record of `player`'s attack. false = nothing recorded (offline, not Survival, a copy): the caller keeps its attacker-side path.
 static func record(player: Player, type: int, kind: int, args: Array) -> bool:
+	return record_id(player, type, kind, args) >= 0
+
+## `record`, returning the record's id (-1 = nothing recorded).
+static func record_id(player: Player, type: int, kind: int, args: Array) -> int:
 	var r: AttackReplay = player.replay if player != null else null
 	if r == null or r.net == null or player.use_script:
-		return false
+		return -1
 	r.queue.append([r._next_id, type, kind, r.net.local_slot, args])
 	r._next_id += 1
-	return true
+	return r._next_id - 1
+
+## A player-owned shot / spell / soul / glyph / subweapon object (CharacterSpells._add_shot, before it enters the tree): see replay_shots.gd.
+## `stepped`: an object its owner's driver steps (the guardian's familiars), so the copy is stepped too.
+static func record_shot(player: Node, s: Node2D, key: int, rt: float, stepped := false) -> void:
+	var p := player as Player
+	if p != null and p.replay != null:
+		p.replay.shots.record(p, s, key, rt, stepped)
+
+## A held shot is let go at the cast end (CharacterSpells._end): the copies let theirs go.
+static func record_release(player: Node, s: Node) -> void:
+	var p := player as Player
+	if p != null and p.replay != null:
+		p.replay.shots.record_release(p, s)
 
 ## The weapon swing (any item type; docs/SURVIVAL.md "Build status"): weapon folder, power, flags, re-hit, weapon offset, facing, air / crouch, item id, anim, pivot, speed, loop.
 ## A swing whose region is the body animation box (Yoko) is a BODY record. Marks the weapon sprite (the VIS stream skips it).
@@ -143,6 +164,22 @@ func local_player() -> Player:
 
 func _world() -> Node2D:
 	return net.objs.get_parent() as Node2D
+
+# The spawn helpers the shot walk (replay_shots.gd) shares.
+func world() -> Node2D:
+	return _world()
+
+func adopt_copy(o: Node) -> void:
+	_mark_copy(o)
+
+func add_victim(o: Node, rec: Array, regions: Callable, power: float, flags: int, rehit: float, on_touch := Callable()) -> void:
+	_victim(o, rec, regions, power, flags, rehit, on_touch)
+
+func _spawn_shot(copy: Player, rec: Array) -> void:
+	shots.spawn(self, copy, rec)
+
+func _release(_copy: Player, rec: Array) -> void:
+	shots.release(int(rec[3]), int((rec[4] as Array)[0]))
 
 ## Marks a replayed bone / scythe (never re-collected by this console's VIS stream, skipped by PlayerDamage), adds it to the world, lists it in `stage.bones` and gives it its victim walk.
 func _adopt(o: Node2D, rec: Array, regions: Callable, power: float, flags: int, rehit: float) -> void:

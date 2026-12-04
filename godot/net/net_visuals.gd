@@ -309,6 +309,19 @@ func shot_vars(n: Node2D, id: int, full: bool) -> Dictionary:
 func forget_shot(id: int) -> void:
 	_shot_sent.erase(id)
 
+## Attack replay (net/attack_replay.gd record_shot): the script variables of a freshly made player shot that can cross the net (numbers, vectors, textures, arrays,
+## a Player as its roster slot); object references and Callables stay out, the receiver wires them itself.
+func replay_state(n: Node2D) -> Dictionary:
+	_incomplete = false
+	return _state(n, null, "")
+
+## The receiving end of `replay_state`: sets the variables on a shot that is not in the tree yet (a Player slot is the roster's Player, i.e. the copy).
+func replay_load(n: Node2D, vars: Dictionary) -> void:
+	_dec_root = null
+	_dec_bad = false
+	for name in vars:
+		_set_var(n, String(name), _dec(vars[name]))
+
 func apply_shot_vars(s: Node2D, vars: Dictionary) -> void:   # client: the host's shot variables, then a redraw (visibility stays the stream's)
 	var shown := s.visible
 	_set_vars(s, vars, [])

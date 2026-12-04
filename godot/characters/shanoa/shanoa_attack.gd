@@ -104,7 +104,9 @@ func weapon_offset_y() -> float:
 func _push_weapon_shot() -> void:
 	var s := ShanoaWeaponShot.new()
 	s.setup_shot(weapon_row, _facing(), kind, power(), _cast_point())
-	s.set_meta("snap", {"kind": kind, "power": power(), "flags": 0x80000042 if weapon_row == LAPISTE else 0x80000022, "rehit_time": rehit_time})   # SH-F1: Lapiste 0x80000042, Pneuma 0x80000022
+	var snap := {"kind": kind, "power": power(), "flags": 0x80000042 if weapon_row == LAPISTE else 0x80000022, "rehit_time": rehit_time}   # SH-F1: Lapiste 0x80000042, Pneuma 0x80000022
+	s.set_meta("snap", snap)
+	s.set_meta("hit_flags", snap.flags)
 	s.follow = _cast_point
 	s.partners = func() -> Array: return weapon_shots
 	var h = stage.hit if stage != null and stage.hit != null else (player.hit if "hit" in player else null)
@@ -113,6 +115,8 @@ func _push_weapon_shot() -> void:
 		s.tile_at = func(q: Vector2) -> int: return h.type_at(floori(q.x / 16.0), floori(q.y / 16.0))   # PN-S2
 	if weapon_row == PNEUMA and player.has_method("beam_feet_point"):
 		s.set_feet(player.beam_feet_point())   # PN-P1: the owner's feet point
+	AttackReplay.record_shot(player, s, 0, rehit_time)   # Survival online: the other consoles replay it (batch B); the replay's follow point is the body middle (INFERRED: the cast point of the owner's weapon offset is not carried)
+	snap["replayed"] = s.has_meta(AttackReplay.OWNED)   # CharacterAttack._apply_boxes: no attacker-side PvpTarget hit for a recorded object
 	weapon_shots.append(s)
 	var w: Node = player.get_parent() if player.get_parent() != null else self
 	w.add_child(s)

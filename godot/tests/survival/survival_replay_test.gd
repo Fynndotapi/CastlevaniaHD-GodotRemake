@@ -219,6 +219,150 @@ func _weapon_side(ld: Array, net_a: NetSession) -> void:
 		th.check("the replay ends when the animation changes", await th.wait_for(func(): return _bodies(b).is_empty(), 120))
 		ap.set_physics_process(true)
 
+func _free_shots(l: StageLoader, classes: Array) -> void:
+	for n in l.objs.get_parent().get_children():
+		if classes.has(n.get_script()):
+			n.queue_free()
+
+## Batch B: one shot class through CharacterSpells._add_shot: A makes it, B spawns the same class from the record (the VISIBLE one, wired to B's stage, owned by A's copy)
+## and is hurt on its own console only.
+func _shot_case(label: String, cls: Script, make: Callable, ld: Array) -> Node2D:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var bp: Player = b.players[1]
+	var host: CharacterSpells = ap.soul
+	_free_shots(a, [cls])
+	_free_shots(b, [cls])
+	_heal(bp)
+	var hp0 := bp.hp
+	var s: Node2D = make.call(ap.target_point() + Vector2(0, -3000))
+	host._add_shot(s, 2, 0.4)
+	th.check("%s: A's object is marked recorded (no VIS mirror, no attacker-side PvP hit)" % label, s.has_meta(AttackReplay.OWNED) and s.has_meta(AttackReplay.ReplayShots.ID))
+	th.check("%s: B spawns the same class from the record" % label, await th.wait_for(func(): return not _in_world(b, cls, true).is_empty(), 120))
+	var cp := _in_world(b, cls, true)
+	if cp.is_empty():
+		return null
+	var c: Node2D = cp[0]
+	th.check("%s: the copy is the visible one, wired to B's stage" % label, c.visible and c.has_meta(NetVisuals.REPLICA) and c.get_meta("rehit_time", 0.0) == 0.4)
+	c.set_physics_process(false)   # hold the region still while B steps onto it
+	th.check("%s: the copy has a hit region" % label, await th.wait_for(func(): return not c.hit_rects().is_empty(), 60))
+	if not c.hit_rects().is_empty():
+		_on(bp, c.hit_rects()[0])
+	th.check("%s: B loses HP on its own console" % label, await th.wait_for(func(): return bp.hp < hp0, 60), "%s -> %s" % [hp0, bp.hp])
+	th.check("%s: A untouched" % label, ap.hp == ap.max_hp)
+	return c
+
+## Every Soma soul cast through the real `_push`: each recordable shot reaches B as the same class (no script error on either console); returns [souls, recorded, spawned].
+func _soul_sweep(ld: Array, net_a: NetSession, net_b: NetSession) -> Array:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var soul: SomaSoulAttack = a.players[0].soul as SomaSoulAttack
+	var world_a: Node = a.objs.get_parent()
+	var out := [0, 0, 0, []]   # [souls, records, spawned, scripts left unrecorded]
+	var consts: Dictionary = SomaSoulAttack.new().get_script().get_script_constant_map()
+	var known: Array = consts["SHARED"].duplicate()   # the souls `_push` builds: the IDX_ constants and the shared Charlotte / Alucard objects
+	for k in consts:
+		if String(k).begins_with("IDX_") and k != "IDX_CAVE_TROLL" and not String(k).begins_with("IDX_LEGION"):
+			known.append(consts[k])
+	for row in SomaSouls.table():
+		var id := int(row.id)
+		if not known.has(SomaSouls.local_index(id)):
+			continue
+		soul.souls.absorbed[id] = 1
+		soul.cast_pending = {"id": id, "slot": 0}
+		var q0: int = net_a.replay.queue.size()
+		var r0: int = net_b.replay.received
+		var made: Array = soul._push()
+		var n := net_a.replay.queue.size() - q0
+		out[0] += 1
+		out[1] += n
+		await th.wait_for(func(): return net_b.replay.received - r0 >= n, 180)
+		out[2] += net_b.replay.received - r0
+		for m in made:
+			if is_instance_valid(m):
+				if not m.has_meta(AttackReplay.OWNED):
+					out[3].append(String(m.get_script().resource_path.get_file()))
+				m.queue_free()
+		for n2 in world_a.get_children() + b.objs.get_parent().get_children():
+			if n2.has_meta(AttackReplay.COPY):
+				n2.queue_free()
+		await process_frame
+	return out
+
+func _shot_side(ld: Array, t: Array) -> void:
+	var a: StageLoader = ld[0]
+	var b: StageLoader = ld[1]
+	var ap: Player = a.players[0]
+	var host: CharacterSpells = ap.soul
+	th.check("A has a spell host", host != null and host.world != null)
+	if host == null or host.world == null:
+		return
+	var c: Node2D = await _shot_case("subweapon (Belmont Cross)", BelmontCross, func(at: Vector2) -> Node2D:
+		var s := BelmontCross.new()
+		s.setup(3, 1, 1, 30.0, at)
+		return s, ld)
+	if c != null:
+		th.check("the Cross copy is thrown by A's copy, with a host hook that drops child shots", c.thrower == b.players[0] and c.has_host())
+	await _shot_case("spell (Charlotte Fireball)", CharlotteFireball, func(at: Vector2) -> Node2D:
+		var s := CharlotteFireball.new()
+		s.setup_spell(1, 30.0, at)
+		return s, ld)
+	c = await _shot_case("soul (Axe)", SomaSoulAxe, func(at: Vector2) -> Node2D:
+		var s := SomaSoulAxe.new()
+		s.setup_soul(1, 1, 30.0)
+		s.position = at
+		return s, ld)
+	# a held shot is let go on the copy when the owner's cast ends
+	_free_shots(a, [BelmontWreckingBall])
+	_free_shots(b, [BelmontWreckingBall])
+	var w := BelmontWreckingBall.new()
+	w.setup(9, 1, 1, 30.0, ap.target_point() + Vector2(0, -3000))
+	host.casting = true
+	host.cast_held = [w]
+	host._add_shot(w, 2, 0.4)
+	th.check("B spawns A's Wrecking Ball", await th.wait_for(func(): return not _in_world(b, BelmontWreckingBall, true).is_empty(), 120))
+	var wc := _in_world(b, BelmontWreckingBall, true)
+	if not wc.is_empty():
+		th.check("the copy follows A's copy and is held", wc[0].follow.is_valid() and not wc[0].released)
+		host.cancel()
+		th.check("A's cast end releases the copy too", await th.wait_for(func(): return wc[0].released, 120))
+	_free_shots(a, [BelmontWreckingBall])
+	_free_shots(b, [BelmontWreckingBall])
+	# what is not replayed here keeps the VIS and attacker-side path
+	var r: AttackReplay = ap.replay
+	th.check("a bone has its own record, not a second shot record", not r.shots.can_record(_bone(Vector2.ZERO)))
+	var again := BelmontCross.new()
+	again.setup(3, 1, 1, 30.0, ap.target_point() + Vector2(0, -3000))
+	th.check("a fresh shot can be recorded", r.shots.can_record(again))
+	host._add_shot(again, 2, 0.4)
+	th.check("an already recorded shot is not recorded again", not r.shots.can_record(again))
+	th.check("an enemy-script object used as a player shot stays unrecorded", not r.shots.can_record(EnemyYorickSkull.new()))
+	_free_shots(a, [BelmontCross, CharlotteFireball, SomaSoulAxe])
+	_free_shots(b, [BelmontCross, CharlotteFireball, SomaSoulAxe])
+	# the guardian driver: its Bat familiars are stepped by the driver here and by a stepper on B, and let go by the toggle
+	var gd := SomaGuardian.new()
+	a.objs.get_parent().add_child(gd)
+	gd.setup(ap, a.objs.get_parent(), host.souls if host is SomaSoulAttack else SomaSouls.new())
+	gd.stage = a.objs
+	th.check("the Bat equips in the guardian slot", gd.souls.equip_guardian(48))
+	ap.mp = ap.max_mp
+	gd.frame(1.0 / 60.0, true)
+	th.check("the guardian started its Bats", gd.active and not gd.bats.is_empty() and gd.bats.all(func(x): return x.has_meta(AttackReplay.OWNED)))
+	th.check("B has the same number of Bats on A's copy", await th.wait_for(func(): return _in_world(b, SomaSoulBat, true).size() == gd.bats.size(), 120), str(_in_world(b, SomaSoulBat, true).size()))
+	var bc := _in_world(b, SomaSoulBat, true)
+	if not bc.is_empty():
+		th.check("a copy Bat is stepped by a stepper and follows A's copy", bc[0].get_children().any(func(x): return x.get_script() == AttackReplay.ReplayShots.Stepper) and bc[0].owner_point.is_valid())
+		gd.frame(1.0 / 60.0, true)
+		th.check("the toggle lets the copies go", await th.wait_for(func(): return bc[0].leaving, 120))
+	gd.queue_free()
+	for x in a.objs.get_parent().get_children() + b.objs.get_parent().get_children():
+		if x is SomaSoulBat:
+			x.queue_free()
+	var sw: Array = await _soul_sweep(ld, t[0], t[1])
+	print("soul sweep: %d souls, %d records, %d spawned; unrecorded: %s" % sw)
+	th.check("the soul sweep records shots and every record spawned on B", sw[1] > 0 and sw[2] >= sw[1], str(sw))
+
 func _init() -> void:
 	await th.setup()
 	SaveData.set_current(SaveData.new())
@@ -349,7 +493,38 @@ func _init() -> void:
 		for m in beams:
 			m.queue_free()
 		StageSession.play_mode = StageSession.MODE_SURVIVAL
+	# open item (e), the boss side: Gergoth's own state 6 beam stops at the guard region of every player in every mode
+	var boss := EnemyGergoth.new()
+	boss.players = [b.players[0], b.players[1]]
+	boss.spawn_shot = func(n: Node) -> void: n.queue_free()
+	boss.beam_row = func(_x: float, _y: float, _d: int) -> float: return 500.0
+	b.players[0].remote_guard = Rect2(400, 60, 24, 100)
+	b.players[1].remote_guard = Rect2()
+	var lz := GergothLaser.new(boss)
+	th.check("the boss beam's guard source lists the living players' guard regions", lz._guards() == [Rect2(400, 60, 24, 100)], str(lz._guards()))
+	lz._make_hbeam()
+	th.check("the boss beam is made with that guard source", boss.hbeam != null and boss.hbeam.soul.guard_regions.is_valid())
+	if boss.hbeam != null:
+		boss.hbeam.soul.position = Vector2(100, 100)
+		boss.hbeam.soul.width = 0.5
+		boss.hbeam.soul.state = 3
+		boss.hbeam.soul._trace()
+		th.check("it is cut at the guard region", absf(boss.hbeam.soul.length - 300.0) < 1.0, str(boss.hbeam.soul.length))
+	b.players[0].remote_guard = Rect2()
+	boss.free()
+	# open item (e): Charlotte's Bound Spells field is a guard-type box while its state runs: it rides the PLAYER packet like a shield and stops the other consoles' beams
+	var old_skill := ap.skill
+	var bd := CharlotteBound.new()
+	bd.player = ap
+	ap.skill = bd
+	th.check("an idle Bound Spells state has no guard region", ap.guard_region().size == Vector2.ZERO)
+	bd.active = true
+	th.check("the running Bound Spells field is the player's guard region", ap.guard_region().size != Vector2.ZERO and ap.guard_region() == bd.field_rect())
+	bd.active = false
+	ap.skill = old_skill
+	bd.free()
 	await _weapon_side(ld, t[0])
+	await _shot_side(ld, t)
 	for n in t:
 		n.shutdown()
 	StageSession.play_mode = StageSession.MODE_SOLO

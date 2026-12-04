@@ -168,6 +168,7 @@ func _end() -> void:
 	cast_pending = {}
 	for h in cast_held:
 		if is_instance_valid(h) and h.has_method("release"):
+			AttackReplay.record_release(player, h)
 			h.release()
 	cast_held = []
 
@@ -194,34 +195,37 @@ func _add_shot(s: Node2D, key := 2, rt := 0.0) -> void:
 	if not s.has_meta("rehit_fixed"):   # SO-G14: the companion of a DLL cast keeps the caster's shared key
 		s.set_meta("rehit_key", key)
 	s.set_meta("rehit_time", rt)
-	if "is_solid" in s and stage != null and stage.hit != null:
-		s.is_solid = stage.hit.point
-	if "pre_hit" in s and stage != null and stage.hit != null and s.pre_hit == null:
-		s.pre_hit = stage.hit   # SO-P6-2: shells with ctor byte +0x15e = 1 (Ghost Chaser, Nightmare) run the forward room trace
-	if "overlay_at" in s and stage != null and stage.hit != null:
-		s.overlay_at = stage.hit.overlay_point   # AL-I-2: 0x823c2230 reads the dynamic overlay byte only
-	if "hit" in s and s is CharlotteRagingFire and stage != null:
-		s.hit = stage.hit
-	if "beam_row" in s and stage != null and stage.hit != null:
-		s.beam_row = stage.hit.beam_row
-	if "face_ceil" in s and stage != null and stage.hit != null:
-		s.face_ceil = stage.hit.ceil_ofs
-		s.face_floor = stage.hit.floor_ofs
-		if "band_floor" in s:   # SO-P7-5: the Gergoth band-bottom clip skips one-way cells
-			var bh := stage.hit
-			s.band_floor = func(x: int, y: int) -> int: return bh.floor_ofs(x, y, true)
-	if "room_of" in s and stage != null and stage.hit != null:
-		s.room_of = stage.hit.room_px
-	if "tile_type" in s and stage != null and stage.hit != null:
-		var h := stage.hit
-		s.tile_type = func(p: Vector2) -> int: return BelmontShot.contact_type(h, p)
-	if "stage_hit" in s and stage != null and stage.hit != null:   # S-N1 / A-S1 probes
-		s.stage_hit = stage.hit
-	if "type_at" in s and stage != null and stage.hit != null and not s.type_at.is_valid():   # A-T1: the collision byte at a pixel (0x823c2230)
-		var th := stage.hit
-		s.type_at = func(p: Vector2) -> int: return th.type_at(int(floor(p.x)) >> 4, int(floor(p.y)) >> 4)
+	if stage != null and stage.hit != null:
+		wire_stage(s, stage.hit)
+	AttackReplay.record_shot(player, s, key, rt)   # Survival online: the other consoles replay this shot and judge it on the victim's console (before _ready: the state `setup` made)
 	world.add_child(s)
 	shots.append(s)
+
+## The stage hooks of a shot (tile / room / overlay tests, probes): from this stage's StageHit. Shared by the owner's `_add_shot` and the copy a replay spawns.
+static func wire_stage(s: Node2D, hit: Variant) -> void:
+	if "is_solid" in s:
+		s.is_solid = hit.point
+	if "pre_hit" in s and s.pre_hit == null:
+		s.pre_hit = hit   # SO-P6-2: shells with ctor byte +0x15e = 1 (Ghost Chaser, Nightmare) run the forward room trace
+	if "overlay_at" in s:
+		s.overlay_at = hit.overlay_point   # AL-I-2: 0x823c2230 reads the dynamic overlay byte only
+	if "hit" in s and s is CharlotteRagingFire:
+		s.hit = hit
+	if "beam_row" in s:
+		s.beam_row = hit.beam_row
+	if "face_ceil" in s:
+		s.face_ceil = hit.ceil_ofs
+		s.face_floor = hit.floor_ofs
+		if "band_floor" in s:   # SO-P7-5: the Gergoth band-bottom clip skips one-way cells
+			s.band_floor = func(x: int, y: int) -> int: return hit.floor_ofs(x, y, true)
+	if "room_of" in s:
+		s.room_of = hit.room_px
+	if "tile_type" in s:
+		s.tile_type = func(p: Vector2) -> int: return BelmontShot.contact_type(hit, p)
+	if "stage_hit" in s:   # S-N1 / A-S1 probes
+		s.stage_hit = hit
+	if "type_at" in s and not s.type_at.is_valid():   # A-T1: the collision byte at a pixel (0x823c2230)
+		s.type_at = func(p: Vector2) -> int: return hit.type_at(int(floor(p.x)) >> 4, int(floor(p.y)) >> 4)
 
 func _targets() -> Array:
 	var out := enemies.duplicate()

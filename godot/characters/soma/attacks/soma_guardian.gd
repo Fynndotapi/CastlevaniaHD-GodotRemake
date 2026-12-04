@@ -131,14 +131,24 @@ func _start(id: int) -> void:
 		b.owner_point = _owner_point
 		b.targets = _targets
 		b.setup_bat(i + 1, count, facing, dmg, _owner_point())
-		if world != null:
-			world.add_child(b)
+		_world_add(b)
 		bats.append(b)
+
+## Adds one of the driver's objects to the world. Survival online: recorded for the other consoles (the driver steps it here, a ReplayStepper there; RP-1 batch B).
+func _world_add(o: Node2D) -> void:
+	if world == null:
+		return
+	AttackReplay.record_shot(player, o, KEY, _rehit(), true)
+	world.add_child(o)
+
+func _rehit() -> float:
+	return SomaSouls.rehit_clamp(SomaSouls.rehit_time(started_id)) if started_id != 0 else 0.0
 
 func _stop() -> void:
 	active = false
 	for b in bats:
 		if is_instance_valid(b):
+			AttackReplay.record_release(player, b)
 			b.release()
 
 func _step_bats(dt: float) -> void:
@@ -151,7 +161,7 @@ func _step_bats(dt: float) -> void:
 			if rehit[e][k] <= 0.0:
 				rehit[e].erase(k)
 	bats = bats.filter(func(b): return is_instance_valid(b) and not b.dead)
-	var rt := SomaSouls.rehit_clamp(SomaSouls.rehit_time(started_id)) if started_id != 0 else 0.0
+	var rt := _rehit()
 	for b in bats:
 		if not (b is CharlotteSpellObj):   # the Death scythes step themselves
 			b.step(dt)
@@ -241,8 +251,7 @@ func _start_persephone(level: int, facing: int) -> void:
 	v.heal_owner = func(amt: int) -> void:
 		if is_instance_valid(player) and player.has_method("heal_int"):
 			player.heal_int(amt)
-	if world != null:
-		world.add_child(v)
+	_world_add(v)
 	bats.append(v)
 
 # Survival or a possessed owner: the scythes seek the nearest other player (death.md "Throw slot").
@@ -258,8 +267,7 @@ func _other_players() -> Array:
 func _wire(o: Node2D) -> void:
 	o.owner_point = _owner_point
 	o.owner_gone = func() -> bool: return not is_instance_valid(player) or ("dead" in player and player.dead)
-	if world != null:
-		world.add_child(o)
+	_world_add(o)
 	bats.append(o)
 
 # Brauner (SO-B2-3): the ink painter; power = the soul row.
@@ -337,8 +345,7 @@ func _wire_dll(o: SomaDllShot) -> void:
 	o.targets = _targets
 	o.owner_facing = func() -> int: return player.facing if "facing" in player else 1
 	o.stage_hit = stage.hit if stage != null else null
-	if world != null:
-		world.add_child(o)
+	_world_add(o)
 	bats.append(o)
 
 # DS-6: a variant-1 Death scythe also bursts on a breakable enemy shot (the shot takes the hit, as for a player shot region).

@@ -179,6 +179,7 @@ var on_shake: Callable = Callable() # stage hook: camera shake (duration, amp) (
 var on_pull: Callable = Callable()  # stage hook: vacuum pull on a player (target, vector) (GAP: not wired)
 var spawn_shot: Callable = Callable()  # stage hook: laser beam joins the bones list
 var beam_row: Callable = Callable()    # stage hook: StageHit.beam_row (the state 6 beam's tracer)
+var players: Array = []                # stage hook (stage_objects.gd, not wired yet: roadmap M5/28): every player; their guard regions stop the state 6 beam
 var hbeam: EnemyGergothHBeam = null    # +0xf428: the state 6 companion beam (boss mode of 0x824b0cf8)
 var death_pending := false             # +0xf3c0: killed in a turn / the fall; the next state change goes to state 11
 var leg_debris := 0                    # debris groups spawned (tests)

@@ -319,6 +319,8 @@ var remote_guard := Rect2()     # a copy: the sender's shield guard region (PLAY
 func guard_region() -> Rect2:
 	if guard_shield is AlucardShield:
 		return (guard_shield as AlucardShield).guard_rect()
+	if skill is CharlotteBound and (skill as CharlotteBound).active:   # the Bound Spells field: a guard-type box (0x80000010) registered every frame while the state runs (BS-F1)
+		return (skill as CharlotteBound).field_rect()
 	return remote_guard
 
 func _casting() -> bool:
