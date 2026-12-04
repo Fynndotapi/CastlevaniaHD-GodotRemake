@@ -68,6 +68,7 @@ const WIPE_COLS := 15
 
 func _init() -> void:
 	art_dir = -1
+	exe_terrain = EnemyTerrain.new()   # BT-3: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (frame origin at the feet)
 	zone_wait_from_kill = true   # the exe's death state never frees the object: +0x1d2 is set at the kill and the zone wait (3..5 s) counts from there
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
@@ -110,6 +111,8 @@ func _place_sprite() -> void:
 
 # Init 0x8233be48: probes from frame 1 box 0 (stage_objects EXE_DROP), facing from the set.dat flip (+0x78 >= 0 -> mode 2 = right).
 func _init_state() -> void:
+	exe_terrain.clear()
+	register_frame_box(1)   # Init 0x8233be48: 0x82243b90 from frame 1 box 0; +0x11d stays 1 (mum.md "no gravity" was wrong)
 	_enter_spawn()
 
 func _enter_spawn() -> void:
@@ -215,7 +218,7 @@ func _can_see() -> bool:
 func _blocked() -> bool:
 	if hit == null:
 		return false
-	if not BodyProbe.on_floor(hit.point, position):
+	if exe_terrain.in_air:   # 0x82240348(this, 1, 0): only while standing
 		return false
 	var d := float(facing)
 	var p := position + Vector2(d * LEDGE_AHEAD, 0.0)
