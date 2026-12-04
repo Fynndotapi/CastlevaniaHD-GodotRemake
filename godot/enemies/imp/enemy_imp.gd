@@ -138,6 +138,9 @@ func _face_side() -> void:   # sprite vt+0x70(0 / 2) by the target side
 	if target != null and _tp().x != position.x:
 		facing = 1 if _tp().x > position.x else -1
 
+func streams_late_parts() -> bool:   # the smoke layer is made in the think
+	return true
+
 func _think(dt: float) -> void:
 	if state != S_DEAD and state != S_GONE and target != null and target.get("dead") == true and state != S_HIDDEN and state != S_HOVER:
 		state = S_HOVER   # no living target (0x8245cd58 == 0) -> 2

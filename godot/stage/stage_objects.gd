@@ -429,7 +429,8 @@ func track_shot(s: Node, owner_enemy: Node) -> void:
 	# client sees its own spray owner only) are streamed; cosmetic effects (the witch's sparkles: hundreds per second) stay local to the host.
 	# M5/34: also shots with a box but no `harmful` flag (Malachi's shot, the Specter's lantern: puppet_audit listed them host-only).
 	var scr = s.get_script()
-	if not (("harmful" in s) or s.has_method("hit_rects")) or scr == null or String(scr.resource_path).is_empty():
+	# M5/34: an inner class tagged with NetVisuals.tag_inner (the spray particles) is announced as "outer path#class".
+	if not (("harmful" in s) or s.has_method("hit_rects")) or scr == null or (String(scr.resource_path).is_empty() and not s.has_meta(NetVisuals.INNER)):
 		return
 	shots.append({"id": _shot_seq, "node": s, "owner": owner_enemy, "sent": false})
 	s.set_meta("net_shot", true)   # streamed by the shot stream: NetVisuals' world source leaves it alone
@@ -475,9 +476,9 @@ func shot_by_id(id: int):   # may be a freed node (it removed itself on a hit): 
 
 # Client: build a host shot. Returns the node (null when the class cannot be loaded).
 func spawn_net_shot(id: int, script_path: String, state: Dictionary) -> Node:
-	if net_shots.has(id) or not ResourceLoader.exists(script_path):
+	if net_shots.has(id):
 		return net_shots.get(id)
-	var scr = load(script_path)
+	var scr := NetVisuals.script_of_ref(script_path)   # a res:// path, or "outer path#class" for an inner-class shot
 	if scr == null or not scr.can_instantiate():
 		return null
 	var s: Node = scr.new()

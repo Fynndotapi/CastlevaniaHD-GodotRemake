@@ -78,6 +78,16 @@ var _added := [{}, {}]
 var _levels := [null, null]
 
 var _vis0: NetVisuals = null   # the host's visuals (which new nodes its world source streams)
+var _streamed := {}            # host nodes its world source streams: what is added below them is theirs (a scythe's sprite)
+
+func _script_label(n: Node) -> String:   # file of the node's script, "inner of <nearest file>" for an inner class
+	var s: Script = n.get_script()
+	if s.resource_path != "":
+		return s.resource_path.get_file()
+	var a := n.get_parent()
+	while a != null and (a.get_script() == null or (a.get_script() as Script).resource_path == ""):
+		a = a.get_parent()
+	return "inner of " + (((a.get_script() as Script).resource_path.get_file()) if a != null else "level")
 
 func _on_added(n: Node) -> void:
 	for side in 2:
@@ -94,9 +104,20 @@ func _on_added(n: Node) -> void:
 		var s: Script = n.get_script()
 		if s == null:
 			return
-		if side == 0 and _vis0 != null and _vis0.streams_world(n):   # the host's world source relays it (sprite or replica): not host-only
-			return
+		if side == 0 and _vis0 != null:
+			if _vis0.streams_world(n):   # the host's world source relays it (sprite or replica): not host-only
+				_streamed[n] = true
+				return
+			var up := n.get_parent()
+			while up != null and up != lv:
+				if _streamed.has(up) or up.has_meta("net_shot"):   # below a streamed shot: the client's copy builds its own parts
+					return
+				up = up.get_parent()
 		var key := s.resource_path.get_file()
+		if (key == "step_sprite.gd" or key == "fx_sprite.gd") and n.get_parent() != null:   # who made it
+			var par := n.get_parent()
+			var gp := par.get_parent()
+			key += "<" + (_script_label(par) if par.get_script() != null else par.get_class() + (">" + _script_label(gp) if gp != null and gp.get_script() != null else ""))
 		if key == "":
 			var b := s.get_base_script()
 			key = (b.resource_path.get_file() if b != null else "?") + "::inner"

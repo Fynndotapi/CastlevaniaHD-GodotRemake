@@ -270,6 +270,9 @@ func receive_hit(power: float, flags := 0, dragon_helm: Array = [], berserker: A
 	hit_vec = Vector2.ZERO
 	return super(power, flags, dragon_helm, berserker)
 
+func streams_late_parts() -> bool:   # the spit holder glow is made in the think
+	return true
+
 func _think(dt: float) -> void:
 	if (state == A_WALK or state == A_APPROACH) and vel.x != 0.0:
 		facing = 1 if vel.x > 0.0 else -1

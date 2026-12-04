@@ -237,6 +237,9 @@ func _init_state() -> void:
 		node_burnt[i] = false
 	_go(S_SETUP)
 
+func streams_late_parts() -> bool:   # wings / glow layers are made when the burst starts
+	return true
+
 func _think(dt: float) -> void:
 	var df := dt * 60.0
 	frames += df

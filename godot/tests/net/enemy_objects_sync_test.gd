@@ -50,6 +50,7 @@ func _init() -> void:
 	await _stage_01()
 	await _stage_02()
 	await _stage_glyph()
+	await _stage_parts()
 	th.finish()
 
 func _stage_01() -> void:
@@ -219,6 +220,77 @@ func _world_sprite_at(n: NetSession, p: Vector2) -> bool:   # a visible world sp
 
 func _reps(n: NetSession) -> Array:   # replicas of the world source except enemies' afterimage trails (those come and go with the stage's enemies)
 	return n.vis.replicas(NetVisuals.WORLD).filter(func(r): return not (r is AfterimageTrail))
+
+# M5/34 last pass: a part sprite an enemy gets after its _ready is a world sprite on the client (cosmetic); the Bone Pillar fireball, a bare class on the client,
+# builds its own draws there and hurts the client's local player (harmful).
+func _stage_parts() -> void:
+	var b: Array = await _boot("00_02")
+	var t: Array = b[0]
+	var ld: Array = b[1]
+	var o0: StageObjects = ld[0].objs
+	var o1: StageObjects = ld[1].objs
+	var host_e: EnemyBase = null
+	for e in o0.all_enemies():
+		if e.sf != null and e.is_node_ready() and "spawn_shot" in e and e.spawn_shot.is_valid():
+			host_e = e
+			break
+	th.check("a host enemy with a shot hook exists", host_e != null)
+	if host_e == null:
+		await _down(t)
+		return
+	var part_e: EnemyBase = null   # a class whose late parts are streamed (the Imp here)
+	for e in o0.all_enemies():
+		if e.sf != null and e.is_node_ready() and e.streams_late_parts():
+			part_e = e
+			break
+	th.check("00_02 has an enemy that streams late parts", part_e != null)
+	var at: Vector2 = ld[1].players[1].position + Vector2(0, -70)
+	var part := StepSprite.new()   # a late part, like the Imp's smoke or Persephone's parts
+	part.sprite_frames = part_e.sf
+	part.animation = part_e.sf.get_animation_names()[0]
+	part.centered = false
+	part_e.add_child(part)
+	part.global_position = at
+	part.set_process_internal(false)
+	th.check("a late part of a host enemy is a sprite on the client", await th.wait_for(func(): return _world_sprite_at(t[1], at), 120))
+	part.queue_free()
+	th.check("it is gone on the client with the host's", await th.wait_for(func(): return not _world_sprite_at(t[1], at), 120))
+	# the fireball: harmful, class built bare on the client
+	var fb := EnemyFireball.new()
+	fb.facing = 1
+	fb.atk = 5.0
+	fb.position = ld[1].players[1].position
+	fb.is_solid = func(_p: Vector2) -> bool: return false
+	fb.setup(CharlotteFireball.DIR, OpdLoader.load_object(CharlotteFireball.DIR), OpdLoader.make_material(CharlotteFireball.DIR))
+	host_e.spawn_shot.call(fb)
+	fb.set_physics_process(false)
+	var sid: int = o0.shots.back().id
+	th.check("the client builds the fireball", await th.wait_for(func(): return o1.net_shots.has(sid), 400), "%s %s %s" % [sid, o0.shots.size(), o1.net_shots.keys()])
+	var cf: EnemyFireball = o1.net_shots.get(sid)
+	th.check("with its own draws (body + second draw + glow)", cf != null and cf.spr != null and cf.get_children().filter(func(c): return c is AnimatedSprite2D).size() == 3)
+	th.check("it is on the client's damage list and covers the client's player", cf != null and o1.bones.has(cf) and cf.hit_rects().any(func(r: Rect2): return r.has_point(ld[1].players[1].position)))
+	fb.queue_free()
+	# an inner-class shot (the Spittle Bone spray particle) is streamed as "enemy_spray.gd#SprayParticle"
+	var sp := EnemySpray.SprayParticle.new()
+	NetVisuals.tag_inner(sp, EnemySpray)
+	sp.atk = 9.0
+	sp.speed = 0.0
+	sp.position = ld[1].players[1].position
+	host_e.spawn_shot.call(sp)
+	sp.set_physics_process(false)
+	var pid: int = o0.shots.back().id
+	th.check("the client builds the inner-class spray particle", await th.wait_for(func(): return o1.net_shots.has(pid) and is_instance_valid(o1.net_shots[pid]) and "atk" in o1.net_shots[pid] and o1.net_shots[pid].atk == 9.0, 180))
+	th.check("it is on the client's damage list", o1.bones.has(o1.net_shots.get(pid)))
+	sp.queue_free()
+	# a DLL shot (built in _ready from its own assets)
+	var ds := DllShotPsFishh.make(ld[1].players[1].position + Vector2(0, -30), false, 6.0, RandomNumberGenerator.new(), 0x4000010a)
+	host_e.spawn_shot.call(ds)
+	var did: int = o0.shots.back().id
+	th.check("the client builds the DLL shot", await th.wait_for(func(): return o1.net_shots.has(did), 180), str(o0.shots.size()))
+	var cd: Node = o1.net_shots.get(did)
+	th.check("with its sprite", cd != null and cd.spr != null and cd.spr.get_parent() == cd and cd.is_node_ready(), str(cd))
+	ds.queue_free()
+	await _down(t)
 
 # V-OBSERVED 2026-12-03: the guest's Shanoa who absorbs a glyph learns it on her own console (host detects on her copy, GLYPH message, her save).
 func _stage_glyph() -> void:

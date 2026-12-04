@@ -153,6 +153,9 @@ func contact_shapes() -> Array:
 	var q := quads()
 	return q if q.size() <= 1 else q.slice(1, 2)
 
+func streams_late_parts() -> bool:   # the head is made in the think
+	return true
+
 func _think(dt: float) -> void:
 	if state == S_DEAD:
 		_dying(dt)

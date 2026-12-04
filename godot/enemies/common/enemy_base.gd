@@ -455,6 +455,11 @@ func net_extra() -> Array:
 func net_apply_extra(_a: Array) -> void:
 	pass
 
+## Co-op: true for a class whose host think adds part sprites after _ready (Persephone, Sniper, Spittle Bone head, Imp smoke, Merman spit holder) that its puppet
+## never builds; NetVisuals' world source then streams them (M5/34 `_late_part`). Classes whose puppet builds its own parts (the plant, LastBomb) stay false.
+func streams_late_parts() -> bool:
+	return false
+
 func apply_snapshot(s: Array) -> void:
 	var dead_now := float(s[5]) <= 0.0 or bool(s[9])
 	if _net_dead and not dead_now:   # respawned on the host (zone reset): clear the local death presentation first

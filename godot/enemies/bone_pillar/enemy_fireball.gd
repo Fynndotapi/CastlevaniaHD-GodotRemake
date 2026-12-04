@@ -92,6 +92,17 @@ static func build_draws(owner: Node2D, sf: SpriteFrames, mat: Material, face: in
 	g.play("a005")
 	return [a, b, g, gm]
 
+## A co-op client's copy of the host's fireball (StageObjects.spawn_net_shot: `new()` + variables, no `setup`) builds the same draws from the honeb object.
+## Its process is off (the host drives it), so the glow quad is refreshed when the glow draws.
+func _ready() -> void:
+	if spr != null:
+		return
+	var dir: String = CharlotteFireball.DIR
+	if not FileAccess.file_exists(dir + "/object.json"):
+		return
+	setup(dir, OpdLoader.load_object(dir), OpdLoader.make_material(dir))
+	glow.draw.connect(_process.bind(0.0))
+
 func _process(_dt: float) -> void:
 	Optcam.update_quad(glow, glow_mat)
 

@@ -456,7 +456,7 @@ func _send_shots() -> Array:   # announces / retires shots (reliable); returns t
 		if not sh.sent:
 			sh["sent"] = true
 			shots_sent += 1
-			var nm := [SHOT_NEW, sh.id, n.get_script().resource_path, es.find(sh.owner), objs.shot_state(n)]
+			var nm := [SHOT_NEW, sh.id, vis.script_ref(n), es.find(sh.owner), objs.shot_state(n)]
 			shot_bytes_total += var_to_bytes(nm).size()
 			_send_members(nm)
 		if n is Node2D:

@@ -84,15 +84,31 @@ func _on_node_added(n: Node) -> void:
 ## Host: does this new node belong to the world source? An enemy-script node or one of the effects (hit sparks, blood, FxSprite / FxBlob) added in an enemy's
 ## think (not the puppets' death scatter, nor a hit's feedback, which run outside it), or an inner-class node an enemy tagged (tag_inner).
 func _world_made(n: Node, s: Script) -> bool:
+	if n.has_meta("net_shot"):   # the shot stream carries it (an inner-class shot is tagged INNER too)
+		return false
 	if n.has_meta(INNER):
 		return true
 	if n is AfterimageTrail:   # a trail of an enemy / enemy shot (its child): drawn from its own samples, so the copy replicates it
 		return _enemy_owned(n)
+	if _late_part(n):
+		return true
 	if n is EnemyBase or n.has_meta("net_shot"):
 		return false
 	if s.resource_path.begins_with(ENEMY_NODES):   # enemy-script nodes: made in a think, or by a shot's step (brauner / disc armor sparks, specter glow; the shot is
 		return true                                # streamed itself, its cosmetic product is not and no puppet makes it)
 	return int(level.get_tree().get_meta(EnemyBase.THINK, 0)) > 0 and (n is HitSpark or n is FxSprite or n is FxBlob or n is BloodEffect)
+
+## A part sprite an enemy (or a plain Node2D below it) gets after its own _ready (Persephone's parts, the Sniper's, Spittle Bone's head, the Imp's smoke): the
+## puppet never builds it (its setup / think does not run), so the world source streams it. Not the body `spr`, nor anything built in _ready (the puppet has it).
+func _late_part(n: Node) -> bool:
+	var sc: Script = n.get_script()
+	if not (n is AnimatedSprite2D or (n is Node2D and sc != null and sc.resource_path.begins_with(ENEMY_NODES) and not (n is EnemyBase) and _draws(sc))):   # a sprite, or a _draw part (the Merman's spit holder)
+		return false
+	var a := n.get_parent()
+	while a != null and a.get_script() == null and a.get_class() == "Node2D":   # plain containers (the Sniper's glow layers)
+		a = a.get_parent()
+	var e := a as EnemyBase
+	return e != null and n != e.spr and e.is_node_ready() and e.streams_late_parts()
 
 func _enemy_owned(n: Node) -> bool:   # below an enemy or a streamed enemy shot
 	var a := n.get_parent()
@@ -112,7 +128,7 @@ func _add_world_root(n: Node) -> void:
 
 func _world_root_ok(n: Node) -> bool:   # not below an enemy (the puppet has its own parts), a replica or a streamed shot
 	var a := n.get_parent()
-	var trail := n is AfterimageTrail
+	var trail := n is AfterimageTrail or _late_part(n)   # a trail or a late part sits below its enemy by design
 	while a != null and a != level:
 		if a is Player or a.has_meta(REPLICA) or (not trail and (a is EnemyBase or a.has_meta("net_shot"))):
 			return false
@@ -136,10 +152,18 @@ func collect_world() -> Array:
 	var nodes := []
 	var seen := {}
 	for r in _wroots:
+		if _late_part(r) and not _near_remote_player(r):   # an enemy's part that stands on all the time: only when someone else can see it (bandwidth)
+			continue
 		_walk(r, Transform2D(), mats, [items, nodes, seen], null, true)
 	_forget_sent(nodes)
 	_world_sent = not _wroots.is_empty()
 	return [mats, items, nodes]
+
+func _near_remote_player(n: Node2D) -> bool:   # within the enemy snapshot's interest box of a player that is not this console's
+	for i in players.size():
+		if i != local_slot and absf(players[i].position.x - n.global_position.x) <= NetSession.INTEREST and absf(players[i].position.y - n.global_position.y) <= NetSession.INTEREST:
+			return true
+	return false
 
 func collect() -> Array:
 	var me: Player = players[local_slot]
@@ -516,6 +540,10 @@ func _apply_nodes(slot: int, nodes: Array, mats: Array) -> void:
 		if not live.has(id):
 			_free_replica(reps, id)
 
+## The class a ref names (a res:// path, or "outer path#class"), null when it cannot be loaded: used by the shot stream for tagged inner-class shots.
+static func script_of_ref(ref: String) -> Script:
+	return _script_of(ref)
+
 ## What a replica entry names: the script's res:// path, or "outer path#class" for a tagged inner-class node.
 func script_ref(n: Node) -> String:
 	if not n.has_meta(INNER):
@@ -523,7 +551,7 @@ func script_ref(n: Node) -> String:
 	var outer := String(n.get_meta(INNER))
 	return outer + "#" + _inner_name(load(outer) as Script, n.get_script())
 
-func _script_of(ref: String) -> Script:
+static func _script_of(ref: String) -> Script:
 	var parts := ref.split("#")
 	if not ResourceLoader.exists(parts[0]):
 		return null
@@ -689,7 +717,7 @@ func _inner_name(root: Script, inner: Script) -> String:   # the constant that h
 		c = c.get_base_script()
 	return ""
 
-func _inner_script(root: Script, nm: String) -> Script:
+static func _inner_script(root: Script, nm: String) -> Script:
 	var c := root
 	while c != null and nm != "":
 		var m := c.get_script_constant_map()

@@ -85,6 +85,7 @@ func _emit() -> void:
 			get_parent().add_child(fp)
 		return
 	var p := SprayParticle.new()
+	NetVisuals.tag_inner(p, EnemySpray)   # co-op: the shot stream names this inner class "enemy_spray.gd#SprayParticle"
 	CharlotteBound.tag(p, CharlotteBound.caster_of(self))
 	p.atk = atk
 	p.flags = flags
