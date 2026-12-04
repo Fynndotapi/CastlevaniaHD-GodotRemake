@@ -17,6 +17,7 @@ static func _kinds() -> Dictionary:
 		"pros": [EnemyPersephone, "pros"],
 		"succ": [EnemyYorick, "succ"],
 		"evil": [EnemyMalachi, "evil", 39.0, 1],
+		"zombi": [EnemyZombie, "zombi"],
 	}
 
 func _map() -> StageHit:

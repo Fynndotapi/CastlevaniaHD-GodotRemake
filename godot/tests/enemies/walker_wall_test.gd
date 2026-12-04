@@ -1,6 +1,6 @@
 # Headless: tools_ext/godot/Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/enemies/walker_wall_test.gd
 # V 2026-10-24: Axe Knights / Skeletons walked into walls (only zombies had the wall stop). A walker chasing a target behind a wall
-# must stop at the wall (BT-2: the exe wall probes through EnemyBase.exe_terrain; classes still on land_sweep -> EnemyBase._step_x).
+# must stop at the wall (BT-2: the exe wall probes through EnemyBase.exe_terrain; Creature / Asyu still wall_stop -> EnemyBase._step_x).
 extends SceneTree
 var th := TestHarness.new(self)
 
@@ -18,9 +18,6 @@ func _walker(k: EnemyBase, h: StageHit, target: Node2D, dir: String) -> void:
 	k.position = Vector2(300, 320)
 	k.facing = 1
 	k.hit = h
-	if "on_ground" in k:   # classes not yet on EnemyBase.exe_terrain (BT-2) keep the stage stand-in
-		k.on_ground = func() -> bool: return BodyProbe.on_floor(h.point, k.position)
-		k.land_sweep = true
 	k.spawn_bone = func(b) -> void: b.queue_free()
 	root.add_child(k)
 	k.setup(dir, JSON.parse_string(FileAccess.get_file_as_string(dir + "/enemy.json")), target)

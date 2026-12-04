@@ -706,7 +706,6 @@ func _add_zone(z: Dictionary) -> void:
 		e.stat_f = boss_stat_floats() if e.boss else normal_stat_floats()
 		e.setup(dir, json, session.nearest_player(e.position), hard)
 		e.hit = hit
-		e.ground_follow = e is EnemyZombie
 		if "floor_below" in e:
 			e.floor_below = _floor_below
 		if "room_at" in e:
@@ -805,11 +804,6 @@ func _add_static_enemy(en: Dictionary) -> void:
 		e.position.y += EnemyFleaman.FEET_BELOW
 	if exe_drops(en) and hit != null:   # base first-update drop 0x82240cb0 (+0x11d = 1): 100 px ray from the origin, probe point on the surface
 		e.position.y = BodyProbe.exe_drop(hit, e.position + Vector2(0, EXE_RAY_DY.get(en.name, 0.0)), EXE_DROP[en.name])
-	if "on_ground" in e:   # skeleton, axe knight, Yorick: floor test + landing sweep (the init drop is the exe drop above for EXE_DROP classes)
-		if not exe_drops(en):
-			e.position.y = BodyProbe.drop_to_floor(hit.point, e.position, 512, 64)   # base drop-to-floor 0x82243b08/b90, probe as merman/zones (INFERRED)
-		e.on_ground = func() -> bool: return BodyProbe.on_floor(hit.point, e.position)
-		e.land_sweep = true
 	if "spawn_bone" in e:
 		e.spawn_bone = func(b: Node2D) -> void:   # EnemyBone (skeleton) or EnemyAxe (axe knight)
 			if "is_solid" in b: b.is_solid = hit.point

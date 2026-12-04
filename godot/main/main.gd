@@ -242,7 +242,7 @@ func _physics_process(_dt: float) -> void:
 		print("death: state=%d body_visible=%s parts=%d p0=%s" % [k.state, k.spr.visible, k._scatter.get_child_count() if k._scatter else -1, k._scatter.get_child(0).position if k._scatter else Vector2.ZERO])
 	if t == 340:
 		print("static enemies=%d skipped=%s" % [objs.static_enemies.size(), objs.skipped])
-		var b: EnemyBase = objs.static_enemies.filter(func(x): return "on_ground" in x)[0]
+		var b: EnemyBase = objs.static_enemies.filter(func(x): return x is EnemyAxeKnight)[0]
 		b.position = player.position + Vector2(0, -10); b.active = false
 		print("dbg", b.name, b.visible, b.removed, b.hp, b.boxes().size(), b.position, b.spr.animation, b.spr.frame); print("contact dmg=", b.contact_damage(Rect2(player.position + Vector2(-6, -44), Vector2(12, 44)), 2.5, 5.0, 300.0))
 	if t == 345:

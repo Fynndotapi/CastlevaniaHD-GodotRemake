@@ -1,5 +1,5 @@
 # Headless test: godot --headless --path godot --script res://tests/enemies/zombie_wall_test.gd   (roadmap M1/15, ENEMY_AI.md "Zombie wall block")
-# A zombie walking into a wall stops (base _move_ground sets blocked_x, never passes into the wall) and sinks at once (state 2 sink on
+# A zombie walking into a wall stops (the base collision sets wall_hit, never passes into the wall) and sinks at once (state 2 sink on
 # +0x115 = blocked). Control: the same walk with no wall keeps walking. Synthetic 32x16 tile map, solid = type 3 (StageHit.solid).
 extends SceneTree
 var th := TestHarness.new(self)
@@ -24,7 +24,7 @@ func _zombie(wall: bool) -> EnemyZombie:
 	z.setup("res://assets/enemies/zombi", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/zombi/enemy.json")))
 	z.set_physics_process(false)
 	z.hit = _map(wall)
-	z.ground_follow = true
+	z.register_frame_box(8)   # Init 0x8236e790 (the test skips Init)
 	z.position = Vector2(100, 159)
 	z._first = false   # skip _init_state (hidden wait); this test starts in the walk
 	z.rise_room = 0    # no room_at hook -> room 0 everywhere, so the room rule never sinks it
@@ -43,15 +43,15 @@ func _init() -> void:
 	var sank_frame := -1
 	for i in 240:
 		a._physics_process(1.0 / 60.0)
-		if a.blocked_x and stopped_at < 0.0:
+		if a.exe_terrain.wall_hit and stopped_at < 0.0:
 			stopped_at = a.position.x
 		if a.state == EnemyZombie.S_SINK and sank_frame < 0:
 			sank_frame = i
-	th.check("walk hits the wall (blocked_x)", stopped_at >= 0.0, "stopped at x %.1f" % stopped_at)
+	th.check("walk hits the wall (wall_hit)", stopped_at >= 0.0, "stopped at x %.1f" % stopped_at)
 	th.check("never passes into the wall (x < 122)", a.position.x < 122.0, "x %.1f" % a.position.x)
 	th.check("sinks when the wall stops it", sank_frame >= 0, "sink frame %d" % sank_frame)
 	th.check("sinks within ~2 s of the wall (not the 10 s walk timer)", sank_frame >= 0 and sank_frame < 150, "frame %d" % sank_frame)
 	var b := _zombie(false)
 	_run(b, 120)
-	th.check("no wall: keeps walking", b.state == EnemyZombie.S_WALK and not b.blocked_x, "state %d x %.1f" % [b.state, b.position.x])
+	th.check("no wall: keeps walking", b.state == EnemyZombie.S_WALK and not b.exe_terrain.wall_hit, "state %d x %.1f" % [b.state, b.position.x])
 	th.finish()

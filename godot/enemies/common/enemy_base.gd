@@ -15,10 +15,8 @@ var def := 0.0                        # +0xb0
 var resist: Array = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # rec+0x30.. s16 x11, filled in setup
 var origin_shift := Vector2.ZERO     # art-space shift to the feet-centre anchor for OPDs whose frames use a canvas origin (ya_skl)
 var art_dir := -1                     # direction the OPD art faces (V: zombies walked backwards with right-facing art; enemy art faces left)
-var hit: StageHit = null              # stage collision for ground walkers (ground_follow)
-var ground_follow := false
+var hit: StageHit = null              # stage collision for ground walkers
 var is_solid: Callable = Callable()  # stage point probe (StageHit.point, set by stage_objects; tests inject their own)
-var land_sweep := false               # base Move lands a falling body on the first floor row crossed (walkers with on_ground; stage_objects)
 var fall_v := 0.0
 var fall_t := 0.0                     # base fall timer T (0x82244bbc)
 # BT-1 (docs/ENEMY_AI.md "Base terrain per class"): the base collision `0x82243ea8` has one caller, the base Tick, so every class that registers probes goes
@@ -176,15 +174,7 @@ func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
 		return
 	_think_gated(dt)
 	_update_scatter(dt)
-	if ground_follow and hit != null:
-		_move_ground(dt)
-	elif land_sweep and hit != null:   # set.dat walkers (skeleton, axe knight): walls stop the sideways move (V 2026-10-24: they walked into walls)
-		var nx := _step_x(vel.x * dt)
-		if vel.y > 0.0:   # falling walker: stop on the first floor row crossed (task 65: no tunnelling/embedding)
-			position = Vector2(nx, BodyProbe.fall_y(hit.point, Vector2(nx, position.y), vel.y, dt))
-		else:
-			position = Vector2(nx, position.y + vel.y * dt)
-	elif wall_stop and hit != null:
+	if wall_stop and hit != null:
 		position = Vector2(_step_x(vel.x * dt), position.y + vel.y * dt)
 	elif not own_move:
 		# vt+0x74 Move 0x82241f10: step capped at dt x 60 x 8 (0x821c0328 = 8.0) = 480 px/s; v itself is not changed (FD-1)
@@ -232,7 +222,7 @@ func _body_blocked(x: int, y: int) -> bool:
 	var w := int(wall_hw)
 	return hit.solid(x - w, y - 1) or hit.solid(x + w, y - 1) or hit.solid(x - w, y - 24) or hit.solid(x + w, y - 24) or hit.solid(x, y - 40)
 
-# Sideways move of a set.dat walker, pixel by pixel like _move_ground: a wall (_body_blocked) stops it, 1-2 px steps (slopes) are climbed.
+# Sideways move of a set.dat walker, pixel by pixel: a wall (_body_blocked) stops it, 1-2 px steps (slopes) are climbed.
 # Returns the new x; position.y follows a climbed step. INFERRED: the exe's walker wall probe is not traced (same body probe as the zombie).
 func _step_x(dx: float) -> float:
 	var tx := position.x + dx
@@ -253,35 +243,6 @@ func _step_x(dx: float) -> float:
 	if y != int(floor(position.y)):
 		position.y = float(y)
 	return float(x) + (tx - floor(tx)) if not blocked_x else float(x) + (position.x - floor(position.x))
-
-func _move_ground(dt: float) -> void:
-	var x := int(floor(position.x))
-	var y := int(floor(position.y))
-	var tx := position.x + vel.x * dt
-	var blocked := false
-	while int(floor(tx)) != x:
-		var nx := x + (1 if tx > x else -1)
-		if not _body_blocked(nx, y):
-			x = nx
-		elif not _body_blocked(nx, y - 1):
-			x = nx; y -= 1
-		elif not _body_blocked(nx, y - 2):
-			x = nx; y -= 2
-		else:
-			blocked = true
-			break
-	blocked_x = blocked
-	position.x = float(x) + (tx - floor(tx)) if not blocked else float(x) + (position.x - floor(position.x))
-	var drop := 0
-	while drop < 3 and not hit.solid(x, y):
-		y += 1; drop += 1
-	if hit.solid(x, y):
-		fall_v = 0.0
-		position.y = float(y)
-	else:   # airborne: base fall gravity (B3)
-		fall_t += dt
-		fall_v = fall_step(fall_v, fall_t, dt)
-		position.y = BodyProbe.fall_y(hit.point, position, fall_v, dt)
 
 # Base fall 0x82244bbc (CONFIRMED): per frame T += dt; vy += g*(600*dt + pi*T^2), g = +0xe8 = 1, no cap. The pi*T^2 term is per 60 Hz frame,
 # scaled by dt*60 here (exact at 60 Hz): 600 + 188.5*T^2 px/s^2. Caller advances T before the call.

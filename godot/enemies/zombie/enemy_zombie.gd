@@ -39,7 +39,11 @@ var has_zone := false
 var zone_rect := Rect2()
 const ZONE_MARGIN := 16.0
 
-func _init_state() -> void:   # Init: state 4, wait rand(1,20)*0.1 s
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame); the exe point is the feet (pivot (0, 0))
+
+func _init_state() -> void:   # Init 0x8236e790: 0x82243b08(this, 8) probes, state 4, wait rand(1,20)*0.1 s
+	register_frame_box(8)
 	state = S_HIDDEN
 	timer = rng.randi_range(1, 20) * 0.1
 	visible = false
@@ -73,7 +77,7 @@ func _think(dt: float) -> void:
 		S_WALK:
 			walk_t += dt
 			var sink := walk_t > WALK_MAX
-			if blocked_x:   # flag +0x115 (set by the base collision routine 0x82243ea8, INFERRED wall hit) is one of the sink conditions (0x8236ed24)
+			if exe_terrain.wall_hit:   # flag +0x115 (set by the base collision routine 0x82243ea8) is one of the sink conditions (0x8236ed24)
 				sink = true
 			if has_zone and (position.x < zone_rect.position.x - ZONE_MARGIN or position.x > zone_rect.end.x + ZONE_MARGIN):
 				sink = true
