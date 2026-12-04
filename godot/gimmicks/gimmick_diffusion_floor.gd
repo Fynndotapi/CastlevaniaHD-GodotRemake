@@ -10,8 +10,8 @@
 # - Step: kind 0 0x8238e2d0 (no tile test, slow fall k = 2), kinds 1..3 0x8238e498 (line test 0x823c37d0 mode 3, bounce factor 0.4 / 0.6 on flat tiles, the
 #   slope branch with the surface angles 135 / 112.5 / 101.25 / 67.5 / 78.75 / 45 read from the exe constants, speed x 0.4 on slopes).
 # - Draw 0x8238ecd0: alpha 0x80 for the first 0.2 s, fade 255 -> 0 over the last 0.2 s.
-# Player state ids: the DLL states of docs/characters/soma.md (vt+0x3c0 = current, vt+0x3c4 = previous: 2 walk start, 3 walk, 5 turn, 6 back-dash, 10 slide, 0x11..0x14
-# landings, 0x15 walk out of a light landing, 1 after 0xb = idle straight from a jump state). `Player.exe_state` / `exe_prev_state` track them (pass 2); a stand-in without
+# Player state ids: the DLL states of docs/characters/soma.md (vt+0x3c0 = current, vt+0x3c4 = requested: 2 walk start, 3 walk, 5 turn, 6 back-dash, 10 slide, 0x11..0x14
+# landings, 0x15 walk out of a light landing, 1 with request 0xb = jump take-off from standing). `Player.exe_state` / `exe_req_state` track them (pass 2); a stand-in without
 # them falls back to `exe_state()` below. The walk-start / walk-out lengths are Soma's OPD 2 / 98 (other characters INFERRED the same).
 class_name GimmickDiffusionFloor extends Node2D
 
@@ -145,8 +145,8 @@ func exe_state(p: Node) -> int:
 		return 3
 	return 1
 
-static func strength_of(s: int, prev := 0) -> int:   # the Update state 2 table: s 1 with the previous state 0xb (idle straight from a jump state) = 3
-	if s == 1 and prev == 0xb:
+static func strength_of(s: int, req := 0) -> int:   # the Update state 2 table: s 1 with the requested state 0xb (jump take-off from standing, vt+0x3c4) = 3
+	if s == 1 and req == 0xb:
 		return 3
 	if s == 2 or s == 0x15:
 		return 1
@@ -466,8 +466,8 @@ func _physics_process(dt: float) -> void:
 		var kind := zone_at(pos)
 		if kind < 0:
 			continue
-		var prev: int = int(pl.exe_prev_state) if pl.get("exe_prev_state") != null else 0
-		var s := strength_of(cur, prev)
+		var req: int = int(pl.exe_req_state) if pl.get("exe_req_state") != null else 0
+		var s := strength_of(cur, req)
 		if s == 0:
 			continue
 		burst(pos, kind, s)

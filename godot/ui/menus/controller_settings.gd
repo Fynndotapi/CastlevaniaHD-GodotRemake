@@ -65,7 +65,7 @@ func _ready() -> void:
 	table = MenuWidgetTable.load_page("controller_settings")
 	snapshot = save.block.slice(SaveData.O_BUTTONS, SaveData.O_VIBRATION + 1)
 	for k in 2:
-		var t := pic if k == 0 else hilite
+		var t := hilite if k == 0 else pic   # draw-order keys: highlight 1.0 under the picture 1.1 (MN-controller-settings-11, 0x823e75a8)
 		t.position = PIC_AT * K
 		t.scale = Vector2(K, K)
 		t.mouse_filter = Control.MOUSE_FILTER_IGNORE

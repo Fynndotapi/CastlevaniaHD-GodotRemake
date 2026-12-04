@@ -3,6 +3,7 @@
 extends SceneTree
 var th := TestHarness.new(self)
 const FLOOR := 480
+const Rumble := preload("res://input/rumble.gd")
 var p: Player
 
 func _init() -> void:
@@ -87,7 +88,64 @@ func _init() -> void:
 	p.script_in = Vector3(0, 1, 0); await physics_frame; await physics_frame
 	th.check_near("vertical jump anim p_soma 11", int(p.cur_anim.substr(1)), 11, 0)
 	await _rest()
+	await _rumble_checks()
 	th.finish()
+
+# MN-controller-settings-10: strength 2 = (constant 0.4, 0.15 s) per motor on the local 0x13 landing only (host 0x824480dc)
+func _rumble_checks() -> void:
+	var s := SaveData.new()
+	Controls.set_vibration(s, true)
+	SaveData._current = s
+	await _rest()
+	Rumble.clear()
+	th.check_near("rumble: 200 px fall -> 0x13", await _drop(200), 0x13, 0)
+	var q: Array = Rumble.queue().entries
+	th.check_eq("0x13 queues strength 2 on both motors", q.map(func(e): return [e.motor, e.shape, e.amp, e.duration]), [[0, 0, 0.4, 0.15], [1, 0, 0.4, 0.15]])
+	await _rest()
+	Rumble.clear()
+	await _drop(60)
+	th.check_eq("0x12 queues none", Rumble.queue().entries.size(), 0)
+	await _rest()
+	Rumble.clear()
+	th.check_near("angled long kick -> 0x14", await _kick(100), 0x14, 0)
+	th.check_eq("0x14 queues none", Rumble.queue().entries.size(), 0)
+	await _rest()
+	Rumble.clear()
+	p.kick_vx = 0.0
+	p.land = 0
+	p.fy = FLOOR - 100; p.on_ground = false
+	p.vel = Vector2(0, Player.KICK_VY); p.gravity = 0.0
+	p._air(Player.Air.KICK)
+	for i in 120:
+		await physics_frame
+		if p.on_ground: break
+	th.check_near("straight long kick -> 0x13", p.land, 0x13, 0)
+	th.check_eq("straight kick 0x13 queues strength 2", Rumble.queue().entries.size(), 2)
+	await _rest()
+	Rumble.clear()
+	p.water = true
+	p._land(500.0)
+	th.check_eq("0x13 in water queues none", [p.land, Rumble.queue().entries.size()], [0x13, 0])
+	p.water = false
+	await _rest()
+	Rumble.clear()
+	p.facing = 1
+	p.knockback(5)
+	for i in 120:
+		await physics_frame
+		if p.on_ground: break
+	th.check_near("hop landing is 0x13", p.land, 0x13, 0)
+	th.check_eq("hop landing queues none", Rumble.queue().entries.size(), 0)
+	await _rest()
+	SaveData._current = null
+	# diffusionFloor strength 3: the ground jump from idle requests 0xb for exactly one tick
+	p.script_in = Vector3(0, 1, 0)
+	var seen := []
+	for i in 4:
+		await physics_frame
+		seen.append(p.exe_req_state)
+	th.check_eq("jump from idle: request 0xb for one tick", seen.count(0xb), 1)
+	await _rest()
 
 func _drop(h: int) -> int:   # fall from rest h px above the floor; returns the landing state
 	p.script_in = Vector3.ZERO

@@ -834,7 +834,7 @@ func _live_player() -> Object:
 	return null
 
 # HP / MP shown as [cur, max]: the live player's current values in a stage (clamped 0..max, max 0..9999), else the save character's maximum (the lobby value
-# of 0x8245d9a0(char) is INFERRED = full)
+# outside a stage 0x8245d9a0(char) returns current = max, CONFIRMED)
 func hp_mp(cur: Dictionary) -> Array:
 	var p := _live_player()
 	if p != null:

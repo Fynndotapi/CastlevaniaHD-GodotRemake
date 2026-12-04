@@ -10,6 +10,7 @@ class StubPlayer2 extends Node2D:
 	var dead := false
 	var exe_state := 1
 	var exe_prev_state := 0
+	var exe_req_state := 0
 class StubPlayer extends Node2D:
 	var dead := false
 	var st := 1
@@ -112,7 +113,7 @@ func _run() -> void:
 	await _frames(2)
 	th.check("object removed with its layers", so.get_child_count() == n_before - 1)
 	# pass 2: Player.exe_state / exe_prev_state (vt+0x3c0 / vt+0x3c4) and strength 3 for idle straight from the jump state 0xb
-	th.check("strength: s 1 after 0xb = 3, s 1 otherwise 0", S.strength_of(1, 0xb) == 3 and S.strength_of(1, 0) == 0 and S.strength_of(1, 3) == 0)
+	th.check("strength: s 1 with request 0xb = 3, s 1 otherwise 0", S.strength_of(1, 0xb) == 3 and S.strength_of(1, 0) == 0 and S.strength_of(1, 3) == 0)
 	var pp := Player.new()
 	pp.on_ground = true
 	pp.facing = 1
@@ -138,7 +139,7 @@ func _run() -> void:
 	pp.on_ground = true
 	pp.air = Player.Air.NONE
 	pp._track_exe_state(dt)
-	th.check("idle straight from 0xb: state 1 with previous 0xb", pp.exe_state == 1 and pp.exe_prev_state == 0xb)
+	th.check("idle straight from 0xb: state 1 with previous 0xb, no request = strength 0", pp.exe_state == 1 and pp.exe_prev_state == 0xb and S.strength_of(pp.exe_state, pp.exe_req_state) == 0)
 	pp.land = 0x11
 	pp._track_exe_state(dt)
 	pp.land = 0
@@ -159,6 +160,15 @@ func _run() -> void:
 	q.exe_state = 1
 	q.exe_prev_state = 0xb
 	await _frames(2)
-	th.check("idle straight from a jump state in a zone: strength 3 burst", g2.bursts == 1 and g2.spawned >= 2 and g2.spawned <= 4, str([g2.bursts, g2.spawned]))
+	th.check("idle straight from a jump state in a zone: no burst", g2.bursts == 0, str(g2.bursts))
+	q.exe_req_state = 0xb
+	await _frames(2)
+	th.check("take-off from standing (request 0xb) in a zone: strength 3 burst", g2.bursts == 1 and g2.spawned >= 2 and g2.spawned <= 4, str([g2.bursts, g2.spawned]))
+	# the Player sets the request for exactly one tick on a ground jump from idle
+	pp.moving = false
+	pp.walk_dir = 0
+	pp.land = 0
+	pp._track_exe_state(dt)
+	th.check("request starts clear", pp.exe_state == 1 and pp.exe_req_state == 0)
 	pp.free()
 	th.finish()

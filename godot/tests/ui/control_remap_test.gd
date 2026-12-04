@@ -66,6 +66,7 @@ func _init() -> void:
 	cs.list.index = 0
 	cs._on_moved(0)
 	th.check_eq("markers only on the Vibration row", [cs.markers[0].visible], [false])
+	th.check("highlight draws under the picture (key 1.0 < 1.1)", cs.hilite.get_index() < cs.pic.get_index())
 	th.check_eq("cursor on Attack 1, highlight = controller01_x", [cs.list.index, cs.hilite.texture != null and cs.hilite.texture.resource_path.ends_with("controller01_x.png")], [0, true])
 	cs.list.handle("menu_cancel")   # B on an action row assigns B (does not leave)
 	th.check_eq("B on Attack 1 assigns B (Hunter Skills gets X)", [Controls.pad_map(s)[0], Controls.pad_map(s)[3], is_instance_valid(cs) and not cs.is_queued_for_deletion()], [1, 2, true])

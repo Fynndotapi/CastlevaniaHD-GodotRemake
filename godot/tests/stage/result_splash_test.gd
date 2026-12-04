@@ -126,4 +126,7 @@ func _init() -> void:
 	th.check("Exit Game: no splash, no jingle", e.splash == null and e.jingle_cue == "")
 	e._process(0.1)
 	th.check("Exit Game goes on to the fade at once", e._phase == 2)
+	var bgm: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/stage_bgm.json"))   # MN-game-over-6: DLC records carry words 4 / 5
+	if bgm.has("00_04"):   # DLC present
+		th.check_eq("stage_bgm.json 00_04: fail_jingle 4, success_alt 1", [int(bgm["00_04"].get("fail_jingle", -1)), int(bgm["00_04"].get("success_alt", -1))], [4, 1])
 	th.finish()

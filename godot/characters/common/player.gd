@@ -299,7 +299,8 @@ var kick_hits := 0           # obj+0x258: kick hits since leaving the ground (ca
 var astral_ring := false     # GetStat 0x0f: 'MP' is HP-1 and costs are paid in HP, never below 1 HP
 var moving := false          # obj+0x2ed: walk state and x changed this frame
 var exe_state := 1          # DLL state vt+0x3c0 (+0x23c) of the shared ground / air states, tracked by _track_exe_state (diffusionFloor reads it, docs/gimmicks/diffusionFloor.md pass 2)
-var exe_prev_state := 0     # vt+0x3c4 (+0x240): the state before the current one
+var exe_prev_state := 0     # vt+0x3c8 (+0x240): the state before the current one
+var exe_req_state := 0      # vt+0x3c4 (+0x244): the requested state; 0xb for one tick when a ground jump is pressed from idle (diffusionFloor strength 3)
 var _exe_t := 0.0           # time in the current exe state
 var walk_dir := 0           # walking state held (state 0x3c0 = 2 / 3 / 0x15 in the exe) even when a wall blocks x: the PushBox push sender 0x82458d18 reads it (gimmick_push_box.gd)
 var damage: PlayerDamage
@@ -551,17 +552,24 @@ func _land(vy: float) -> void:   # touch-down: state 0xf Update 0x830ad220 picks
 	elif air == Air.CUT_FALL:   # 0x10 Update 0x830ad3d0
 		st = 0x11
 	elif air == Air.KICK:   # 0x830ae0d8: by kick time
-		st = 0x11 if air_t < KICK_LAND_LIGHT else (0x12 if air_t < KICK_LAND_MID else (0x13 if abs(air_vx) <= LAND_FAST_VX else 0x14))
+		st = 0x11 if air_t < KICK_LAND_LIGHT else (0x12 if air_t < KICK_LAND_MID else (0x13 if kick_vx == 0.0 else 0x14))   # 0x830ae1a8: the angled kick (anim 0x2e, started with vx != 0) lands in 0x14
 	elif vy >= LAND_HARD_VY:
 		st = 0x13 if abs(air_vx) <= LAND_FAST_VX else 0x14
 	elif vy >= LAND_MID_VY:
 		st = 0x12
+	if st == 0x13 and not knock and not water and _is_local():   # host 0x824480dc: heavy landing 0x13, not the 0x1c hop, not in water
+		Rumble.hit(2)
 	_set_land(st, knock_vx if knock else air_vx)
 	air_ax = 0.0; air_mvx = 0.0
 	air = Air.NONE
 	air_jump_used = false
 	gravity = GRAVITY
 	drop_y = -1
+
+const Rumble := preload("res://input/rumble.gd")
+
+func _is_local() -> bool:   # host +0x930 == 1: same test as PlayerDamage._local()
+	return damage == null or damage._local()
 
 func _set_land(st: int, vx: float) -> void:
 	land = st
@@ -986,7 +994,12 @@ const AIR_STATE := {Air.RISE: 0xb, Air.CUT: 0xe, Air.DOUBLE: 0xc, Air.FALL: 0xf,
 
 ## The DLL state ids of the shared ground / air states (soma.md "States"), derived from this player's own fields every tick; the previous id is kept like the exe's setter
 ## (+0x240 = old, +0x23c = new). Walk start 2 (OPD 2 length, then 3), the walk out of a light landing 0x15 (direction toward the facing, OPD 98 length, then 3).
+func _request_jump() -> void:   # the ground jump `0x830ab810` requests 0xb from idle; _track_exe_state clears it next tick
+	if exe_state == 1:
+		exe_req_state = 0xb
+
 func _track_exe_state(dt: float) -> void:
+	exe_req_state = 0   # the exe request lives until the next DLL update (vt+0x3c4, +0x244)
 	var s := 1
 	if not on_ground:
 		s = AIR_STATE.get(air, 0xf)
@@ -1237,6 +1250,7 @@ func _physics_process(delta: float) -> void:
 	if not on_ground:
 		air_vx = vx / dt if dt > 0.0 else 0.0
 	if on_ground and pressed and not crouching:
+		_request_jump()
 		vel.y = JUMP_V
 		on_ground = false
 		land = 0

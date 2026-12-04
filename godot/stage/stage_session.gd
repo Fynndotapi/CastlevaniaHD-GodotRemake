@@ -528,7 +528,7 @@ func _open_results(page: RifflePage) -> void:
 	page.queue_free()
 
 # Result jingle (stage task 0x82479998 states 13 / 14, music manager 0x82599xxx): the stage music is cut at once (stop message 0xd); Success starts BGM_005
-# (BGM_006 when the stage record word 5 == 1), Failed -1 / -2 starts BGM_008 + v, v = stage record word 4 (1..4, else 0; INFERRED source). Survival results: no music change.
+# (BGM_006 when the stage record word 5 == 1), Failed -1 / -2 starts BGM_008 + v, v = stage record word 4 (1..4, else 0; CONFIRMED, 0x82593eb0). Survival results: no music change.
 static func jingle_cue_for(code: int, fail_word := 0, success_word := 0) -> String:
 	if StageSession.survival() or code == -3:
 		return ""
