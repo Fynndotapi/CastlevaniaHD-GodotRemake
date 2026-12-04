@@ -95,11 +95,11 @@ func _init() -> void:
 	th.check("bag sprite", k5._spr != null and k5._spr.animation == "a038" and k5.pick_rect().size.x == 20.0)
 	th.check("small heart sprite", k29._spr != null and k29._spr.animation == "a042")
 	th.check("item icon tile", k2342._icon != null and (k2342._icon.texture as AtlasTexture).region.size == Vector2(16, 16))
-	th.check("popup text", ItemPopup.text_for(7) == "2000G" and ItemPopup.text_for(0x29) == "" and ItemPopup.text_for(2342) != "", ItemPopup.text_for(2342))
+	th.check("pick-up line text", PhraseBubble.item_text(7) == "2000G" and PhraseBubble.item_text(0x29) == "" and PhraseBubble.item_text(2342) != "", PhraseBubble.item_text(2342))
 	var near := Stub.new()
 	root.add_child(near)
-	var pop := ItemPopup.show_for(near, 2342)
-	th.check("popup created above the collector", pop != null and pop.get_parent() == root)
+	var pop := PhraseBubble.show_item(near, 2342)
+	th.check("pick-up line in the collector's bubble", pop != null and pop.get_parent() == root and pop.lines.size() == 1 and PhraseBubble.show_item(near, 0x29) == null)
 	# chest roll reads the opener's stats
 	var c := GimmickChest.new()
 	c.type = 0

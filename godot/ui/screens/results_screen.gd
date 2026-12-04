@@ -1,6 +1,6 @@
 # Results page 0x26 (docs/menus/results.md): a MenuFrame page after the stage. Left page "Results" with the six scores, right page "Clear Time", online also
 # "Team Ranking"; legend = the A glyph + "Next". Exe: page class 0x823d9de8 / vtable 0x821e8e8c, widgets + values 0x8241ef18, input 0x8241e600.
-# All widget values are the exe's widget table `results` (MenuWidgetTable, 0x8241ef18; 720p = 1080p x 2/3): text bottom = baseline, px = 38 x scale x 2/3, tracking = v x 0.001 x (36 style 0 mlscv / 24 style 2 garricob) x 2/3.
+# All widget values are the exe's widget table `results` (MenuWidgetTable, 0x8241ef18; 720p = 1080p x 2/3): text bottom = baseline, px = native (mlscv 38 / garricob 26) x scale x 2/3, tracking = v x 0.001 x (36 style 0 mlscv / 24 style 2 garricob) x 2/3.
 # A (or, online only, 30.0 s without A) = SE kind 8, then leave with SE kind 6: solo -> `next` (lobby), or `ending` when chapter 6 (00_08) was cleared and someone listens
 # (the ending page 0x3e is not built: without a listener `next` goes to the lobby); online -> `next` (team lobby). B and X do nothing (X = Save Film is cut with Replays, DECISIONS).
 # Gaps: the "Create save data now?" box (save-popups-notices.md), the shared frame's page picture ids and
@@ -19,6 +19,7 @@ const GLYPH_PX := 32.0   # the exe draws the 48 px cell at its own size = 32 px 
 const ART_AT := Vector2(774.0, 222.67)    # solo character art top-left (MN-results-7)
 const ART_PATH := "res://assets/ui/menu/chara_SEL%02d.png"   # NN = character id - 1
 const FONT2 := "res://assets/ui/fonts/garricob.fnt"
+const GARRICOB_PX := 26                      # garricob native cell (0x82370bf0 draws glyphs at font texel size)
 const AUTO_ADVANCE := 30.0                   # 0x821bfa84, online only
 const SE_NEXT := 8                           # A / timeout: SE_SYS_OK2
 const SE_LEAVE := 6                          # SE_SYS_PAGE
@@ -165,9 +166,14 @@ func _draw_widget(t: Dictionary) -> void:
 		f = ThemeDB.fallback_font
 	var sc := Vector2(t.sx, t.sy)
 	var at := Vector2(t.x, t.y)
+	var px := native_px(t.style)
 	if t.align == 2:
-		at.x -= MenuList.text_width(f, t.text, 38, sc.x, t.track) - t.track
-	MenuList.draw_text(canvas, f, at, t.text, 38, Color.BLACK, sc, t.track, t.align == 1)
+		at.x -= MenuList.text_width(f, t.text, px, sc.x, t.track) - t.track
+	MenuList.draw_text(canvas, f, at, t.text, px, Color.BLACK, sc, t.track, t.align == 1)
+
+# native cell of the widget's font (kbf): mlscv (style 0) 38 px, garricob (style 2) 26 px (MN-results-9)
+static func native_px(style: int) -> int:
+	return 38 if style == 0 else GARRICOB_PX
 
 func text_visible() -> bool:
 	return not book.content_hidden()   # the widgets hide while a leaf of the page is between 0.2 and 0.8 (exe `+0x14d`, shared-widgets.md)

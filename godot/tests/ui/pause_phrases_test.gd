@@ -56,7 +56,10 @@ func _init() -> void:
 	w.advance(0.016)
 	th.check_eq("released = index 4", w.index, 4)
 	_near("open scale: 0 at 0, 0.4375 at 0.125 s, 0.75 at 0.25 s, 1 at 0.5 s", [PhraseWheel.open_scale(0.0), PhraseWheel.open_scale(0.125), PhraseWheel.open_scale(0.25), PhraseWheel.open_scale(0.5)], [0.0, 0.4375, 0.75, 1.0])
+	w.t = 0.25
+	th.check_eq("MN-pause-6: no ornament / pointer at t = 0.25", w.shows_ornament(), false)
 	w.advance(0.6)
+	th.check_eq("MN-pause-6: both drawn once the clock reaches 0.5", w.shows_ornament(), true)
 	_near("card 4 top-left at s = 1", PhraseWheel.card_pos(4, 1.0), Vector2(517.33, 333.33))
 	_near("card 0 / 8 top-left", [PhraseWheel.card_pos(0, 1.0), PhraseWheel.card_pos(8, 1.0)], [Vector2(261.33, 237.33), Vector2(773.33, 429.33)])
 	w.advance(0.016, false, true, false, false)   # down = Here

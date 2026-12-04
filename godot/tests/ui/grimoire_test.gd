@@ -356,6 +356,33 @@ var max_mp := 100.0
 	var pd := ItemDef.of(potion)
 	_eq("use item info box = HP%+d (type 0)", pe.map(func(e): return e.label), ["HP%+d" % pd.use_amount()] if pd.use_type() == 0 else pe.map(func(e): return e.label))
 	_eq("no stat differences on the box (ATK..LCK never shown)", ge.info_entries(ls, 0).all(func(e): return e.label in ["HP", "MP"] or e.label.begins_with("MP ") or e.label.begins_with("LV.")), true)
+	# MN-equipment-pages-10: number picker obeys the per-item carry cap (0x823c9b70)
+	var high_potion := _id(13, "High Potion")
+	var super_potion := _id(13, "Super Potion")
+	var nine := -1
+	for i in ItemCatalog.table(13).size():
+		if int(ItemCatalog.table(13)[i].get("o0e", 0)) == 9:
+			nine = ItemCatalog.THRESHOLDS[12] + i
+			break
+	ge.save.acquire(potion, 9)
+	ge.save.acquire(high_potion, 9)
+	ge.save.acquire(super_potion, 4)
+	ge.save.acquire(nine, 2)
+	_eq("carry cap: Potion 5, High Potion 3, Super Potion 1, Water of Life 0, a 9 item 9", [ItemDef.carry_cap(potion), ItemDef.carry_cap(high_potion), ItemDef.carry_cap(super_potion), ItemDef.carry_cap(SaveData.WATER_OF_LIFE), ItemDef.carry_cap(nine)], [5, 3, 1, 0, 9])
+	_eq("picker max: 9 Potions -> 5, 9 High Potions -> 3, 4 Super Potions -> 1, Water of Life -> 1, 2 of a 9 item -> 2", [ge.picker_max(potion), ge.picker_max(high_potion), ge.picker_max(super_potion), ge.picker_max(SaveData.WATER_OF_LIFE), ge.picker_max(nine)], [5, 3, 1, 1, 2])
+	# MN-equipment-pages-11: soul HP / MP line only for class 3 stat 0x29 / 0x2a
+	var soul_ids := ItemCatalog.table(6).size()
+	var any_line := false
+	for i in soul_ids:
+		any_line = any_line or ge.info_entries(ItemCatalog.THRESHOLDS[5] + i, 0).any(func(e): return e.label.begins_with("HP+") or e.label.begins_with("MP+"))
+	_eq("no shipped soul shows an HP / MP line", any_line, false)
+	var syn := ItemDef.new()
+	syn.kind = ItemDef.KIND_SOUL
+	syn.row = {"o0c": 3, "o0e": 0x29, "o22": 10, "o24": 30, "o34": 3}
+	var other := ItemDef.new()
+	other.kind = ItemDef.KIND_SOUL
+	other.row = {"o0c": 4, "o0e": 0x29, "o34": 3}
+	_eq("synthetic class 3 stat 0x29, o22 10, o24 30, cap 3 at e 2 (level 5) -> 20; other class -> none", [syn.soul_hp_mp_value(5), other.soul_hp_mp_value(5)], [20, null])
 	# list page
 	ge.open_slot(0)
 	_eq("list: frame 60 at (320, 330.67) own size x 2/3; portrait (320, 154.67) 213.33 x 160", [ge.pick_frame.visible, ge.pick_frame.position, snappedf(ge.pick_frame.size.x, 0.01), ge.face.position, ge.face.size], [true, Vector2(320, 330.67), 410.67, Vector2(320, 154.67), Vector2(213.33, 160)])

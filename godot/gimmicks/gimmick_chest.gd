@@ -483,7 +483,7 @@ static func chest_se(id: int) -> int:
 # Delivery (state 6, opener's console): the item to the player, its SE at the chest, the display pickup rising from (x, y - 16), the name notice.
 func _give(p: Object, id: int) -> void:
 	SePlayer.play(chest_se(id), position)
-	ItemPopup.show_for(p, id)                    # name notice above the opener (0x82460f40)
+	PhraseBubble.show_item(p, id)                   # name notice above the opener (0x82460f40)
 	if is_inside_tree() and get_parent() != null:
 		var pk := Pickup.new()                   # 0x82377e78(x, y - 16, item, 8): display only (update 0x82374960)
 		pk.id = id

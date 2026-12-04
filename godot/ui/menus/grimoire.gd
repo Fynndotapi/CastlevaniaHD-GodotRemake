@@ -735,12 +735,15 @@ func choose_sort(m: int) -> void:
 				break
 	_pick_rows(sel)
 
-# A on the Item tab with owned >= 2: the number picker (0x823ebe60): range 1..min(owned, 9), start 1, title = item name, "x% 2d" = owned - value at +(546, 109).
+# A on the Item tab with owned >= 2: the number picker (0x823ebe60): range 1..min(owned, carry cap, 9) (ItemDef.carry_cap), start 1, title = item name, "x% 2d" = owned - value at +(546, 109).
 # Result 0 = SE kind 0; 1..9 = carried count = value, equip the cursor item, SE kind 4.
+func picker_max(id: int) -> int:
+	return clampi(mini(save.count(id), ItemDef.carry_cap(id)), 1, 9)
+
 func open_count_picker() -> void:
 	_pick_id = current_slot_id()
 	list.set_active(false)
-	picker.open_picker(1, clampi(save.count(_pick_id), 1, 9), _name(_pick_id), "OK")
+	picker.open_picker(1, picker_max(_pick_id), _name(_pick_id), "OK")
 	root.move_child(picker, root.get_child_count() - 1)
 	_picker_owned()
 
@@ -1027,7 +1030,7 @@ static func level_progress(counter: int) -> float:
 # Info box of an item (0x823e4ab0 kinds; docs/menus/equipment-pages.md): the entries of the box under the description, read from the item's own fields:
 # weapons "HP" o18 / "MP" o1a, guards o38 / o3a (each part only when non-zero, |value| coloured blue > 0 / red < 0 with the up / down arrow), subweapons and kinds 9..11
 # "LV. n", use items "HP%+d" / "MP%+d" (+ "/TIME" when o14 > 0), an MP cost adds "MP n". Entry = {part (0 left x 536 / 1 right x 806), label, value (int or null), text}.
-# Enchant HP / MP souls: the level value (curve INFERRED: the stat difference of equipping the soul).
+# Souls: "HP%+d" / "MP%+d" only for class 3 stat 0x29 / 0x2a (ItemDef.soul_hp_mp_value; no shipped soul has one).
 func info_entries(id: int, slot: int) -> Array:
 	var out: Array = []
 	var d := ItemDef.of(id) if id != 0 else null
@@ -1041,13 +1044,11 @@ func info_entries(id: int, slot: int) -> Array:
 				out.append({"part": 0, "label": "HP", "value": h})
 			if m != 0:
 				out.append({"part": 1, "label": "MP", "value": m})
-		ItemDef.KIND_SOUL:
-			var base := cur_without(slot, id)
-			var with_it := GrimoireStats.compute(save, char_id, _words_for(slot, id))
-			for n in ["HP", "MP"]:
-				var dv: int = int(with_it[n]) - int(base[n])
-				if dv != 0:
-					out.append({"part": 0 if n == "HP" else 1, "label": n, "value": dv})
+		ItemDef.KIND_SOUL:   # 0x823e4e58 (MN-equipment-pages-11): a line only for class 3 souls with stat 0x29 / 0x2a
+			var sv: Variant = d.soul_hp_mp_value(save.count(id))
+			if sv != null:
+				var hp := d.soul_enchant_stat() == 0x29
+				out.append({"part": 0 if hp else 1, "label": "%s%+d" % ["HP" if hp else "MP", int(sv)], "value": null})
 		ItemDef.KIND_SUBWEAPON, 9, 10, 11:
 			var lv := save.subweapon_level(char_id, id)
 			if lv > 0:

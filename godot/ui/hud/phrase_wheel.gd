@@ -159,6 +159,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		handle(a)
 		get_viewport().set_input_as_handled()
 
+# The ornament and the pointer are drawn only once the wheel is fully open (task vt+0x10 0x825ada20: clock >= 0.5 s), at once, no fade (MN-pause-6)
+func shows_ornament() -> bool:
+	return t >= OPEN_TIME - 1e-6
+
 func _draw_wheel() -> void:
 	var s := scale_now()
 	canvas.draw_rect(Rect2(Vector2(PANEL_X0, 360.0 - PANEL_HALF * s), Vector2(PANEL_X1 - PANEL_X0, 2.0 * PANEL_HALF * s)), PANEL_COLOR)
@@ -172,6 +176,10 @@ func _draw_wheel() -> void:
 		MenuList.draw_text(canvas, f, at, TEXTS[i], 38, Color.BLACK, sc, 0.0, true)
 		if i == index:
 			MenuList.draw_text(canvas, f, at + RED_OFFSET, TEXTS[i], 38, Color(1, 0, 0), sc, 0.0, true)
+	if shows_ornament():
+		_draw_ornament()
+
+func _draw_ornament() -> void:
 	if _ornament != null:
 		canvas.draw_texture_rect(_ornament, Rect2(ORNAMENT_POS, ORNAMENT_SIZE), false)
 	if _pointer != null and POINTER_CELL.has(index):

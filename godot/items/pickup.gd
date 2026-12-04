@@ -214,7 +214,7 @@ func _physics_process(dt: float) -> void:
 		if is_instance_valid(q) and q.get("dead") != true and Rect2(q.position + cb.position, cb.size).intersects(pick_rect()):
 			apply(q, id)
 			collect_sound(id, position)
-			ItemPopup.show_for(q, id)
+			PhraseBubble.show_item(q, id)
 			collected.emit(self, q)
 			done = true
 			queue_free()

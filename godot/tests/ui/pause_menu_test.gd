@@ -33,7 +33,8 @@ func _init() -> void:
 	_near("pen y row 0 / 5", [PauseMenu.pen_y(0, 1.0), PauseMenu.pen_y(5, 1.0)], [264.0, 424.0], 0.01)
 	_near("pen position", pm.pen.position, Vector2(426.67, 264.0), 0.01)
 	_near("legend baseline / glyph centre", [PauseMenu.legend_baseline(1.0), PauseMenu.glyph_center_y(1.0)], [477.33, 469.33], 0.01)
-	_near("legend x", [PauseMenu.GLYPH_A.x, PauseMenu.GLYPH_B.x, PauseMenu.LEGEND_X[0], PauseMenu.LEGEND_X[1]], [506.67, 677.33, 522.67, 693.33], 0.001)
+	_near("MN-pause-7: legend garricob scale 0.8 x 2/3 of its native 26 px = 13.87 px", PauseMenu.legend_scale() * 26.0, Vector2(13.87, 13.87), 0.01)
+	_near("legend x",[PauseMenu.GLYPH_A.x, PauseMenu.GLYPH_B.x, PauseMenu.LEGEND_X[0], PauseMenu.LEGEND_X[1]], [506.67, 677.33, 522.67, 693.33], 0.001)
 	th.check_eq("six rows", pm.list.rows.map(func(r): return r.text), ["Resume Game", "Help & Options", "Achievements", "Leaderboards", "Download Content", "Exit Game"])
 	# p scales the offsets from the screen centre
 	_near("half height / row 0 at p 0.5", [PauseMenu.half_h(0.5), PauseMenu.row_baseline(0, 0.5)], [74.665, 360.0 - 42.665], 0.01)

@@ -15,6 +15,7 @@ const KIND_LEARNING := 8
 const KIND_GLYPH := 9
 const KIND_MARTIAL_ART := 12
 const KIND_USE := 13
+const KIND_SPECIAL := 14
 const KIND_PERSONAL_SKILL := 15
 
 # Soulset o30 type (SOULS.md): bullet soul, enchant soul (passive stat), guardian soul.
@@ -155,6 +156,31 @@ func mp_cost() -> int:
 		KIND_MARTIAL_ART:
 			return _f("o22")   # martialartsset MP (JONATHAN.md 5, CONFIRMED)
 	return -1
+
+# Per-item carry cap of the count picker (0x823c9b70, docs/menus/equipment-pages.md "carry cap"): kinds 0..2 0; use items 0 for Water of Life, else the
+# record's o0e; special items the record's o0e; personal skills 1; every other kind 9. Not the storage cap (SaveData.cap, 0x823c9800).
+static func carry_cap(item_id: int) -> int:
+	var k := ItemCatalog.kind(item_id)
+	if k <= 2:
+		return 0
+	if k == KIND_USE or k == KIND_SPECIAL:
+		if item_id == SaveData.WATER_OF_LIFE:
+			return 0
+		var d := ItemDef.of(item_id)
+		return d._f("o0e") if d != null else 0
+	return 1 if k == KIND_PERSONAL_SKILL else 9
+
+# The info box's soul HP / MP value (0x823e4e58): class o0c 3 with stat o0e 0x29 (HP) / 0x2a (MP) only, else null. e = SomaSouls.effective_level(level, cap)
+# (0x823cace0); with e and cap non-zero: trunc(o22 + (o24 - o22) x t), t = clamp((e - 1) / (cap - 1), 0, 1), cap 1 -> 0.5. No shipped soul matches.
+func soul_hp_mp_value(level: int) -> Variant:
+	if soul_enchant_class() != 3 or not soul_enchant_stat() in [0x29, 0x2a]:
+		return null
+	var cap := soul_max_level()
+	var e := SomaSouls.effective_level(level, cap)
+	if e == 0 or cap == 0:
+		return null
+	var t := 0.5 if cap == 1 else clampf(float(e - 1) / float(cap - 1), 0.0, 1.0)
+	return int(_f("o22") + (_f("o24") - _f("o22")) * t)
 
 # Soul rows (kind 6): type o30, enchant class o0c and stat id o0e (SomaSouls.enchant_stats), max level o34, ATK o22 at level 1, o24 at the cap.
 func soul_type() -> int:

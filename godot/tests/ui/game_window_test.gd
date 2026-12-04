@@ -10,7 +10,9 @@ func _init() -> void:
 	_state_machine()
 	_frames()
 	await _prompt()
+	_head_point()
 	await _bubble()
+	await _pickups()
 	th.finish()
 
 func _layout() -> void:
@@ -104,8 +106,8 @@ func _prompt() -> void:
 	th.check_eq("no confirm before 0.2 s", ap.can_confirm(), false)
 	ap.step(1.0 / 60.0)
 	th.check_eq("confirm once fully open", ap.can_confirm(), true)
-	th.check_eq("mode 3, offset (20, -48) from 36 px above the hurtbox", [ap.window.mode, ap.window.offset, ap.window.reference],
-		[3, Vector2(20, -48), GameWindow.screen_point(ap, Vector2(400, 400 - 40 - 36))])
+	th.check_eq("mode 3, offset (20, -48) from 37 px above the feet", [ap.window.mode, ap.window.offset, ap.window.reference],
+		[3, Vector2(20, -48), GameWindow.screen_point(ap, Vector2(400, 400 - 1 - 36))])
 	th.check_eq("default confirm button RT: frame 6, white", [ap.glyph.texture.resource_path.get_file() if ap.glyph.texture != null else "", ap.glyph.modulate], ["006.png", Color.WHITE])
 	for c in [[0, "000.png", 0x68a838ff], [1, "001.png", 0xc81830ff], [2, "002.png", 0x3828f8ff], [3, "003.png", 0xf8c018ff], [4, "007.png", 0xffffffff], [8, "011.png", 0xffffffff]]:
 		SaveData.current().block[SaveData.O_BUTTONS + 7] = c[0]
@@ -121,6 +123,39 @@ func _prompt() -> void:
 	host.queue_free()
 	await process_frame
 
+func _head_point() -> void:
+	var p := Player.new()
+	p.position = Vector2(300, 500)
+	root.add_child(p)
+	p.set_physics_process(false)
+	var stand := GameWindow.head_point(p)
+	p.crouching = true
+	var crouch := GameWindow.head_point(p)
+	th.check_eq("head point = feet + (rect centre x, -37) standing and crouching (MN-window-settings-14)", [stand.y, crouch.y, stand.x],
+		[500.0 - 37.0, 500.0 - 37.0, 300.0 + Player.BODY_BOX.get_center().x])
+	p.free()
+	var s := Node2D.new()
+	s.position = Vector2(100, 100)
+	root.add_child(s)
+	th.check_eq("stand-in target: default body box", GameWindow.head_point(s), Vector2(100.0 + Player.BODY_BOX.get_center().x, 100.0 - 37.0))
+	s.free()
+
+func _pickups() -> void:   # MN-window-settings-13
+	var host := Node2D.new()
+	root.add_child(host)
+	var pl := Node2D.new()
+	host.add_child(pl)
+	var b := PhraseBubble.show_item(pl, 2342)
+	th.check_eq("an item adds a line with its icon to the collector's bubble", [b != null, b.lines.size(), b.lines[0].icon != null, b.lines[0].text], [true, 1, true, PhraseBubble.item_text(2342)])
+	PhraseBubble.show_item(pl, 5)
+	th.check_eq("gold adds NNNG without an icon", [b.lines[1].text, b.lines[1].icon], ["500G", null])
+	th.check_eq("a heart adds nothing", [PhraseBubble.show_item(pl, 0x29), b.lines.size()], [null, 2])
+	PhraseBubble.show_item(pl, 6)
+	PhraseBubble.show_item(pl, 7)
+	th.check_eq("4 pick-ups keep 3 lines", b.lines.map(func(l): return l.text), ["500G", "1000G", "2000G"])
+	host.queue_free()
+	await process_frame
+
 func _bubble() -> void:
 	var host := Node2D.new()
 	root.add_child(host)
@@ -133,13 +168,18 @@ func _bubble() -> void:
 		a.step(1.0 / 60.0)
 	th.check_eq("bubble: display window, mode 4, offset (-20, -48)", [a.window.type, a.window.mode, a.window.offset, a.window.is_fully_open()], [0, 4, Vector2(-20, -48), true])
 	var one := PhraseBubble.size_of(a.lines)
-	th.check_eq("one line: 6 + width", [a.window.size, one.x], [one, maxi(36, 6 + PhraseBubble.line_width(a.lines[0]))])
+	var w1 := PhraseBubble.text_size("Hello").x
+	th.check_eq("one line: raw H 43, W 6 + width; drawn size even-up", [PhraseBubble.target_of(a.lines), a.window.size, one], [Vector2i(6 + w1, 43), one, Vector2i(maxi(36, (6 + w1 + 1) & ~1), 44)])
+	var lay := a.window.current_layout()
+	th.check_eq("line at the window's left edge (no side margin), centred in its row", a.lines[0].pos, Vector2(lay.pos.x, lay.pos.y + 21.5))
 	var b := PhraseBubble.show_for(pl, "Good work")
-	th.check_eq("one bubble per player, two lines stack", [b == a, a.lines.size(), PhraseBubble.size_of(a.lines).y], [true, 2, one.y * 2])
+	th.check_eq("one bubble per player, two lines stack", [b == a, a.lines.size(), PhraseBubble.target_of(a.lines).y], [true, 2, 86])
 	a.step(0.05)
-	th.check_eq("the size eases over 0.1 s", a.window.size.y > one.y and a.window.size.y < one.y * 2, true)
+	var half := Vector2(PhraseBubble.target_of(a.lines))
+	th.check_eq("size at 0.05 s of a grow = halfway", a.window.size.y, PhraseBubble.fit(Vector2(half.x, (43.0 + 86.0) / 2.0)).y)
+	th.check_eq("the newest line waits while the size grows", [a.lines.size(), a._timer > 0.0], [2, true])
 	a.step(0.05)
-	th.check_eq("eased", a.window.size, PhraseBubble.size_of(a.lines))
+	th.check_eq("eased", [a.window.size, a._timer], [PhraseBubble.size_of(a.lines), 0.0])
 	PhraseBubble.show_for(pl, "3")
 	PhraseBubble.show_for(pl, "4")
 	th.check_eq("ring of 3 lines", a.lines.map(func(l): return l.text), ["Good work", "3", "4"])
@@ -153,8 +193,26 @@ func _bubble() -> void:
 	th.check_eq("freed once closed", is_instance_valid(a), false)
 	var icon := PlaceholderTexture2D.new()
 	var with_icon := [{"text": "x", "icon": icon, "t": 0.0}]
-	th.check_eq("a line with an icon: width + 48, height at least 48", [PhraseBubble.size_of(with_icon).x, PhraseBubble.line_height(with_icon[0]) >= 48],
-		[maxi(36, 6 + PhraseBubble.line_width({"text": "x", "icon": null}) + 48), true])
+	th.check_eq("a line with an icon: width + 48, row height 48", [PhraseBubble.target_of(with_icon), PhraseBubble.line_height(with_icon[0])],
+		[Vector2i(6 + PhraseBubble.text_size("x").x + 48, 48), 48])
+	var d := PhraseBubble.show_for(pl, "Potion", icon)
+	d.set_physics_process(false)
+	d.step(1.0 / 60.0)
+	var dl := d.window.current_layout()
+	th.check_eq("icon line: text at x0 + 48, centre of its 48 px row", d.lines[0].pos, Vector2(dl.pos.x + 48, dl.pos.y + 24))
+	d.step(1.0)
+	d.add_line("Gold")
+	d.step(1.0)
+	d.step(0.18)
+	d.step(1.0 / 60.0)
+	var gold: Dictionary = d.lines[0]
+	var glide: Vector2 = gold.pos
+	th.check_eq("the oldest expired: one line left, a shrink runs (negative timer)", [d.lines.size(), d._shrinking, d._timer < 0.0], [1, true, true])
+	var settled := Vector2(d.window.current_layout().pos) + Vector2(0, 21.5)
+	th.check_eq("the remaining line glides: not yet on its row", glide != settled, true)
+	d.step(0.1)
+	var row := Vector2(d.window.current_layout().pos) + Vector2(0, 21.5)
+	th.check_eq("after 0.1 s it is on its row", gold.pos, row)
 	var c := PhraseBubble.show_for(pl, "bye")
 	pl.free()
 	c.step(0.01)

@@ -218,8 +218,8 @@ static func screen_point(item: CanvasItem, world: Vector2) -> Vector2:
 	var vs := vp.get_visible_rect().size
 	return (vp.get_canvas_transform() * world) * Vector2(1920.0 / maxf(vs.x, 1.0), 1080.0 / maxf(vs.y, 1.0))
 
-# The players' window reference (0x8244eef0 / 0x8244f000): (hurtbox centre x, hurtbox top - 36). Hurtbox = Player.body_rect (INFERRED: which
-# rect the exe routine reads); stand-in targets use the default body box.
+# The players' window reference (0x8244eef0 / 0x8244f000; MN-window-settings-14): feet + (posture rect centre x, posture rect bottom - 36), the
+# rect +0x980..+0x98c = Player.col_box (its bottom is -1 in every posture, so 37 px above the feet). Stand-in targets use the default body box.
 static func head_point(p: Node2D) -> Vector2:
-	var r: Rect2 = (p as Player).body_rect() if p is Player else Rect2(p.position + Player.BODY_BOX.position, Player.BODY_BOX.size)
-	return p.global_position + Vector2(r.get_center().x, r.position.y - 36.0) - p.position
+	var r: Rect2 = (p as Player).col_box() if p is Player else Player.BODY_BOX
+	return p.global_position + Vector2(r.get_center().x, r.end.y - 36.0)

@@ -314,7 +314,7 @@ func _on_soul_absorbed(sid: int, p) -> void:
 		return
 	souls.absorb(sid)
 	if p is Node:
-		ItemPopup.show_for(p, SomaSouls.item_id(sid))
+		PhraseBubble.show_item(p, SomaSouls.item_id(sid))
 
 func _on_pickup(pid: int, _by = null) -> void:
 	if survival() and item_category(pid) == 13:   # Item Score: a use item applied without consuming (0x8245b100(inv, id, 0)) adds o12 x 10; used from the inventory it adds nothing

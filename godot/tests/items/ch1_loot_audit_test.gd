@@ -170,7 +170,7 @@ func _item_ok(id: int, roll_item := true) -> bool:
 		if d == null or d.item_name == "":
 			print("  BAD ", id, ": no named ItemDef")
 			ok = false
-		if ItemPopup.text_for(id) == "":
+		if PhraseBubble.item_text(id) == "":
 			print("  BAD ", id, ": no pickup notice text")
 			ok = false
 		if not GimmickChest.allowed(id, KIND):
@@ -182,7 +182,7 @@ func _item_ok(id: int, roll_item := true) -> bool:
 		if SaveData.cap(id) < 1:
 			print("  BAD ", id, ": save cap 0, acquire would drop it")
 			ok = false
-	elif money and ItemPopup.text_for(id) != "%dG" % Pickup.GOLD[id]:
+	elif money and PhraseBubble.item_text(id) != "%dG" % Pickup.GOLD[id]:
 		ok = false
 	# delivery
 	var st := Stub.new()

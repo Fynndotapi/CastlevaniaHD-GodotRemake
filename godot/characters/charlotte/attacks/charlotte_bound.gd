@@ -165,7 +165,7 @@ func absorbs(shot: Node) -> bool:
 	learn(id)
 	absorbed.append(id)
 	SePlayer.voice(0x49 if randi() % 100 < 50 else 0x4a, player.position, player)   # BS-V1: VX_CHA_ETC4 / ETC5, 50 / 50 (DLL vt+0x464 0x831c15f8); none on the cap refusal
-	ItemPopup.show_for(player, id)   # BS-P1: the item name in the HUD message line
+	PhraseBubble.show_item(player, id)  # BS-P1: the item name in the HUD message line
 	if is_instance_valid(field):
 		field.absorb_pulse()   # +0x30 = 1 -> pulse 0.3 s
 	letters = CharlotteBoundField.spawn_letters(player, self, _contact(shot))   # BS-E1 absorb effect 0x824671b8 (contact point 0x823c70a8, BS-E2)

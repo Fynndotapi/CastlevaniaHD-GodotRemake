@@ -255,13 +255,16 @@ func _draw_rows() -> void:
 		if r == list.index:   # red copy at (-1, -1) x 2/3, only on the cursor row
 			MenuList.draw_text(rows_ctl, f, at + RED_OFFSET, ROWS[r], 38, Color(1, 0, 0), sc)
 
+static func legend_scale() -> Vector2:
+	return Vector2(0.8 * K, 0.8 * K)
+
 func _draw_legend() -> void:
 	var h := 16.0 * p
 	var cy := glyph_center_y(p)
 	ButtonPrompts.draw_glyph(legend, &"menu_ok", Rect2(Vector2(GLYPH_A.x - 16.0, cy - h), Vector2(32.0, 2.0 * h)))
 	ButtonPrompts.draw_glyph(legend, &"menu_cancel", Rect2(Vector2(GLYPH_B.x - 16.0, cy - h), Vector2(32.0, 2.0 * h)))
 	var f: Font = font2 if font2 else ThemeDB.fallback_font
-	var native := 26.0
-	var sc := Vector2(ROW_PX / native, ROW_PX / native)
+	var native := 26.0   # garricob native cell; drawn at scale 0.8 (MN-pause-7)
+	var sc := legend_scale()
 	for k in 2:
 		MenuList.draw_text(legend, f, Vector2(LEGEND_X[k], legend_baseline(p)), "OK" if k == 0 else "Back", int(native), Color.WHITE, sc)

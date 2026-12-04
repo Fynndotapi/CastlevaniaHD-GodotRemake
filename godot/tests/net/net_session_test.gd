@@ -69,8 +69,9 @@ func _count(n: Node) -> int:
 		k += _count(c)
 	return k
 
-func _popups(p: Node) -> int:   # live item-name popups above this player (ItemPopup ring per target)
-	return ItemPopup._active.get(p.get_instance_id(), []).filter(func(x): return is_instance_valid(x)).size()
+func _popups(p: Node) -> int:   # live pick-up lines in this player's speech bubble
+	var b := PhraseBubble.of(p)
+	return 0 if b == null else b.lines.size()
 
 func _mirror_paths(m: Node2D) -> Array:
 	var out := []

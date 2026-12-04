@@ -1,36 +1,51 @@
-# The player's speech bubble (player+0xb9c): the game's display window (GameWindow type 0, docs/menus/window-settings.md "The game window",
-# MN-window-settings-11), one per player, up to 3 lines each kept 2.2 s (0x821dfc28), mode 4, offset (-20, -48) from GameWindow.head_point.
-# Line text is white or black by the BG word (0x8259eeb8, also called by the bubble draw). The window closes (0.2 s into its tail) when the last line expires. Not read (INFERRED, roadmap M3/14): line placement (kept: 3 px side
-# margin, stacked, newest at the bottom), the content shown only while fully open, the shape of the 0.1 s resize (linear here).
-# Item pick-up lines stay in ItemPopup: which placement wins when both share the window is not traced.
+# The player's speech bubble (player+0xb9c): the game's display window (GameWindow type 0, docs/menus/window-settings.md "The game window" and
+# "Speech bubble content", MN-window-settings-11 / -12 / -13; CONFIRMED), one per player, up to 3 lines (phrases and item pick-up lines) each kept
+# 2.2 s (0x821dfc28), mode 4, offset (-20, -48) from GameWindow.head_point. Text is mlscv at its native size, line height 43 per text line
+# (0x825a1c80), no side margin. Text colour white or black by the BG word (0x8259eeb8). The window closes (0.2 s into its tail) when the last
+# line expires. Not wired: the content gate while the book is open (book state 4..6; the book layer covers the window).
 class_name PhraseBubble extends Node2D
 const LIFE := 2.2
 const MAX_LINES := 3
 const ICON := 48                       # item icon cell of a line (0x825a1ac8)
-const EASE := 0.1                      # size change (0x825a1e58)
+const LINE_METRIC := 43                # mlscv line metric per text line (0x82370bf0)
+const EASE := 0.1                      # size change (0x825a1e58 / 0x825a2070)
 const MODE := 4
 const OFFSET := Vector2(-20, -48)
-const FONT_PX := 12                    # kept from before (the window font is not read), drawn in the 1080p window at x 3 = 36 px
 var target: Node2D
-var lines: Array = []                  # {text: String, icon: Texture2D, t: float}
+var lines: Array = []                  # oldest first: {text: String, icon: Texture2D, t: float (time lived), pos: Vector2 (screen), snap: bool}
 var window := GameWindow.new(GameWindow.TYPE_DISPLAY)
 var words := Node2D.new()
-var _from := Vector2.ZERO
-var _to := Vector2.ZERO
-var _ease_t := EASE
+var _target := Vector2.ZERO            # raw target size (0x825a1c80)
+var _start := Vector2.ZERO             # ease start size
+var _timer := 0.0                      # > 0 grow, < 0 shrink, runs toward 0
+var _shrinking := false
 
-static func show_for(p: Node2D, text: String) -> PhraseBubble:
+static func show_for(p: Node2D, text: String, icon: Texture2D = null) -> PhraseBubble:
+	var b := of(p)
+	if b == null:
+		b = PhraseBubble.new()
+		b.target = p
+		(p.get_parent() if p.get_parent() != null else p).add_child(b)
+	b.add_line(text, icon)
+	return b
+
+# The bubble of player `p`, or null.
+static func of(p: Node) -> PhraseBubble:
 	var host: Node = p.get_parent() if p.get_parent() != null else p
 	var found := host.get_children().filter(func(o): return o is PhraseBubble and o.target == p and not o.is_queued_for_deletion())
-	var b: PhraseBubble = found[0] if not found.is_empty() else _create(p, host)
-	b.add_line(text)
-	return b
+	return found[0] if not found.is_empty() else null
 
-static func _create(p: Node2D, host: Node) -> PhraseBubble:
-	var b := PhraseBubble.new()
-	b.target = p
-	host.add_child(b)
-	return b
+# Item pick-up line (message 0x104, handler 0x82460f40): the item name + its icon, "%dG" for money, nothing for unnamed ids (hearts).
+static func item_text(id: int) -> String:
+	var d := ItemDef.of(id)
+	var named: String = "" if Pickup.HEART_MP.has(id) or d == null else d.item_name
+	return "%dG" % Pickup.GOLD[id] if Pickup.GOLD.has(id) else named
+
+static func show_item(p: Node, id: int) -> PhraseBubble:
+	var txt := item_text(id)
+	if txt == "" or not (p is Node2D) or not p.is_inside_tree():
+		return null
+	return show_for(p, txt, null if Pickup.GOLD.has(id) else Pickup.icon_texture(id))
 
 func _init() -> void:
 	var layer := CanvasLayer.new()
@@ -43,42 +58,64 @@ func _init() -> void:
 	window.content.add_child(words)
 
 func add_line(text: String, icon: Texture2D = null) -> void:
-	lines.append({"text": text, "icon": icon, "t": 0.0})
+	var old_n := lines.size()
+	var old_w := _target.x
+	lines.append({"text": text, "icon": icon, "t": 0.0, "pos": Vector2.ZERO, "snap": true})
 	if lines.size() > MAX_LINES:
 		lines.pop_front()
-	_resize()
+	_measure(old_n, old_w)
 
-static func line_font() -> Font:
-	return ThemeDB.fallback_font
+# ---- measure (0x825a1c80) ----------------------------------------------------------------------------------------------
+static func text_size(t: String) -> Vector2i:
+	var f := MenuWidgetTable.font_of(0)
+	var px: int = MenuWidgetTable.NATIVE_PX[0]
+	var rows := t.split("\n")
+	var w := 0
+	for r in rows:
+		w = maxi(w, ceili(f.get_string_size(r, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x))
+	return Vector2i(w, LINE_METRIC * rows.size())
 
 static func line_height(line: Dictionary) -> int:
-	var h := ceili(line_font().get_height(FONT_PX * 3))
+	var h := text_size(line.text).y
 	return maxi(h, ICON) if line.icon != null else h
 
 static func line_width(line: Dictionary) -> int:
-	var w := ceili(line_font().get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX * 3).x)
+	var w := text_size(line.text).x
 	return w + ICON if line.icon != null else w
 
-# width = 6 + widest line, height = sum of the line heights (0x825a1c80)
-static func size_of(ls: Array) -> Vector2i:
+# raw target: width = 6 + widest line, height = the sum of the line heights
+static func target_of(ls: Array) -> Vector2i:
 	var w := 0
 	var h := 0
 	for l in ls:
 		w = maxi(w, line_width(l))
 		h += line_height(l)
-	return Vector2i(maxi(GameWindow.MIN_SIZE.x, 6 + w), maxi(GameWindow.MIN_SIZE.y, h))
+	return Vector2i(6 + w, h)
 
-func _resize() -> void:
-	_to = Vector2(size_of(lines))
-	if window.is_closed():
-		_from = _to
-		_ease_t = EASE
-		window.size = Vector2i(_to)
-	else:
-		_from = Vector2(window.size)
-		_ease_t = 0.0
-	words.queue_redraw()
+# the drawn window size: max(36 / 18, truncated, rounded up to even)
+static func size_of(ls: Array) -> Vector2i:
+	return fit(Vector2(target_of(ls)))
 
+static func fit(s: Vector2) -> Vector2i:
+	return Vector2i(maxi(GameWindow.MIN_SIZE.x, ActionPrompt.even_up(int(s.x))), maxi(GameWindow.MIN_SIZE.y, ActionPrompt.even_up(int(s.y))))
+
+func _measure(old_n: int, old_w: float) -> void:
+	var t := Vector2(target_of(lines))
+	var d := signi(lines.size() - old_n)   # more lines grow, fewer shrink; the same count: wider grows, narrower shrinks
+	if d == 0:
+		d = signi(int(t.x - old_w))
+	_timer = EASE * d if d != 0 else _timer
+	_shrinking = _shrinking or d < 0
+	_target = t
+	_first_line(old_n)
+
+# the first line of an empty bubble starts at its full size and sends the open request
+func _first_line(old_n: int) -> void:
+	if old_n == 0 and lines.size() == 1:
+		_start = _target
+		window.open()
+
+# ---- update (0x825a2258) -----------------------------------------------------------------------------------------------
 func _physics_process(dt: float) -> void:
 	step(dt)
 
@@ -94,17 +131,31 @@ func _advance(dt: float) -> void:
 		_wind_down()
 	else:
 		_keep_open()
-	_ease_t = minf(_ease_t + dt, EASE)
-	window.size = Vector2i(_from.lerp(_to, _ease_t / EASE).round())
+		_ease(dt)
 	window.reference = GameWindow.screen_point(self, GameWindow.head_point(target))
 	window.step(dt)
+	_place()
+
+func _age(dt: float) -> void:
+	for l in lines:
+		l.t += dt
 
 func _expire(dt: float) -> void:
-	var n := lines.size()
-	var kept: Array = lines.map(func(l): return {"text": l.text, "icon": l.icon, "t": l.t + dt})
-	lines = kept.filter(func(l): return l.t < LIFE - 1e-6)
-	if lines.size() != n and not lines.is_empty():
-		_resize()
+	var old_n := lines.size()
+	var old_w := _target.x
+	_age(dt)
+	lines = lines.filter(func(l): return l.t < LIFE - 1e-6)
+	if lines.size() != old_n:
+		_changed(old_n, old_w)
+
+# the line count fell: none left wipes the state (timer 0, count 0), else measure again
+func _changed(old_n: int, old_w: float) -> void:
+	if lines.is_empty():
+		_timer = 0.0
+		_shrinking = false
+		_target = Vector2.ZERO
+		return
+	_measure(old_n, old_w)
 
 # the last line is gone: the window keeps its size while it shrinks into the tail, then the node goes
 func _wind_down() -> void:
@@ -117,19 +168,47 @@ func _keep_open() -> void:
 	if window.is_closed() or window.state == GameWindow.State.CLOSING:
 		window.open()
 
-func _draw_words() -> void:
-	var y := 0
-	for l in lines:
-		_draw_line(l, y)
-		y += line_height(l)
+# 0x825a2070: linear from the start size to the target in 0.1 s; a change during an ease keeps the old start
+func _ease(dt: float) -> void:
+	if _timer == 0.0:
+		_start = _target
+		_shrinking = false
+		return
+	_timer = move_toward(_timer, 0.0, dt)
+	var f := clampf(absf(_timer) * 10.0, 0.0, 1.0)
+	window.size = fit(_target + (_start - _target) * f)
 
-func _draw_line(l: Dictionary, y: int) -> void:
-	var f := line_font()
-	var px := FONT_PX * 3
-	var h := line_height(l)
-	var x := 3
-	if l.icon != null:
-		words.draw_texture_rect(l.icon, Rect2(x, y + (h - ICON) / 2, ICON, ICON), false)
-		x += ICON
-	var top := y + (h - ceili(f.get_height(px))) / 2
-	words.draw_string(f, Vector2(x, top + f.get_ascent(px)), l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, ActionPrompt.text_color(window.bg))
+# ---- line placement (0x825a1e58) ---------------------------------------------------------------------------------------
+func _place() -> void:
+	var lay := window.current_layout()
+	var g := clampf((_timer + EASE) * 10.0, 0.0, 1.0) if _shrinking else 1.0
+	var y: float = lay.pos.y
+	for l in lines:
+		var ix := ICON if l.icon != null else 0
+		var rh := line_height(l)
+		var at := Vector2(lay.pos.x + ix, y + rh * 0.5)
+		y += rh
+		l.pos = at if l.snap else l.pos + (at - l.pos) * g   # a freshly written line snaps, else it follows (glides while shrinking)
+		l.snap = false
+	words.queue_redraw()
+
+# ---- draw (0x825a1388) -------------------------------------------------------------------------------------------------
+func _draw_words() -> void:
+	var origin := Vector2(window.current_layout().pos)
+	for k in lines.size() - (1 if _timer > 0.0 else 0):   # a grow runs: the newest line waits
+		_draw_line(lines[k], origin)
+
+# 48 x 48 square from (x0, yc - 24), left of the text start (0x8223c9e0)
+func _draw_icon(icon: Texture2D, at: Vector2) -> void:
+	if icon != null:
+		words.draw_texture_rect(icon, Rect2(at.x - ICON, at.y - ICON / 2, ICON, ICON), false)
+
+func _draw_line(l: Dictionary, origin: Vector2) -> void:
+	var f := MenuWidgetTable.font_of(0)
+	var px: int = MenuWidgetTable.NATIVE_PX[0]
+	var at := (l.pos as Vector2).floor() - origin
+	_draw_icon(l.icon, at)
+	var rows: PackedStringArray = (l.text as String).split("\n")
+	var top := at.y - LINE_METRIC * rows.size() / 2.0
+	for i in rows.size():
+		words.draw_string(f, Vector2(at.x, floorf(top) + LINE_METRIC * i + f.get_ascent(px)), rows[i], HORIZONTAL_ALIGNMENT_LEFT, -1, px, ActionPrompt.text_color(window.bg))
