@@ -43,7 +43,6 @@ func _init() -> void:
 		k.position = Vector2(160 + 260 * i, FLOOR)
 		k.facing = 1 if i == 0 else -1
 		k.hit = hit
-		k.on_ground = func() -> bool: return hit.solid(int(k.position.x), int(k.position.y)) or hit.solid(int(k.position.x), int(k.position.y) + 1)
 		k.spawn_bone = func(b) -> void:
 			b.is_solid = hit.point
 			stage.add_child(b)

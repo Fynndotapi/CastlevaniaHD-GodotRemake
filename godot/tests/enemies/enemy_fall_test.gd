@@ -55,7 +55,7 @@ func _init() -> void:
 			var surf: bool = (hit.solid(x, y) or hit.solid(x, y + 1)) and not hit.solid(x, y - 2)
 			# the Fleaman lands through the exe resolve 0x82243ea8 (EnemyTerrain, commit 83b938e1): foot probe 0 adds dy + 1 and the integer floor_ofs snap keeps
 			# the fraction, so a landing frame can sit one row + a fraction below its resting row (1504 -> 1505.75); the other walkers keep the task-65 1 px rule
-			var tol := 2.0 if nm == "nirus" else 1.0
+			var tol := 2.0 if nm == "nirus" or e.exe_terrain != null else 1.0   # EnemyBase.exe_terrain classes (BT-2) land through the same exe resolve
 			if low[e] >= start[e] + tol: bad.append("%s %s fell to y %.1f past floor %d" % [nm, e.position, low[e], start[e]])
 			elif nm == "nirus" or nm == "zombi":   # keep hopping / walking: only the no-pass rule and a surface when at rest
 				if not surf and not (nm == "nirus" and e.airborne): bad.append("%s %s not on a surface" % [nm, e.position])

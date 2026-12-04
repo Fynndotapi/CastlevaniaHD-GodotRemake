@@ -13,7 +13,6 @@ func _init() -> void:
 	var tgt := Node2D.new(); tgt.position = Vector2(300, 160); root.add_child(tgt)
 	var s := EnemySkeleton.new()
 	s.position = Vector2(200, 160); s.hit = h
-	s.on_ground = func() -> bool: return h.solid(int(s.position.x), int(s.position.y)) or h.solid(int(s.position.x), int(s.position.y) + 1)
 	var bones := []
 	s.spawn_bone = func(b: EnemyBone) -> void:
 		b.is_solid = func(p: Vector2) -> bool: return h.solid(int(p.x), int(p.y))
@@ -65,7 +64,6 @@ func _init() -> void:
 	b4.free()
 	# a deflected bone hits enemies (player-side region, power 2 x ATK, re-hit 0.25 s)
 	var e := EnemySkeleton.new(); e.position = Vector2(200, 160); e.hit = h
-	e.on_ground = s.on_ground
 	root.add_child(e)
 	e.setup("res://assets/enemies/ya_skl", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ya_skl/enemy.json")), tgt)
 	var b5 := EnemyBone.new(); b5.vel = Vector2(0, -50); b5.atk = 10.0; b5.position = Vector2(200, 140); root.add_child(b5)

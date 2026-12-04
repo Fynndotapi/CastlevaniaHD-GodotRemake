@@ -22,7 +22,6 @@ func _init() -> void:
 	s.position = Vector2(400, 160)   # feet on the floor (y 160); the exe position (pivot) is 19 px above
 	s.hit = h
 	s.facing = 1
-	s.on_ground = func() -> bool: return h.solid(int(s.position.x), int(s.position.y)) or h.solid(int(s.position.x), int(s.position.y) + 1)
 	var bones := []
 	s.spawn_bone = func(b: EnemyBone) -> void:
 		root.add_child(b)
@@ -109,9 +108,11 @@ func _init() -> void:
 	# fall frame
 	s.position.y = 100.0
 	s._physics_process(dt)
+	s._physics_process(dt)   # the Think reads the airborne flag (+0x126) of the previous resolve
 	th.check("airborne: state 4, fall frame 22 shown", s.state == EnemySkeleton.S_FALL and s.spr.animation == "f022", s.spr.animation)
 	s.position.y = 160.0
 	s.vel = Vector2.ZERO
+	s._physics_process(dt)
 	s._physics_process(dt)
 	th.check("landed: idle again, anim 2", s.state == EnemySkeleton.S_IDLE and s.spr.animation == "a002", s.spr.animation)
 	# death
@@ -129,7 +130,7 @@ func _init() -> void:
 	th.check("no attacker knock speed (+0x1cc 0): parts at frand(25, 50) px/s (listing 0x8236dc6c)", zero_ok)
 	# a marked attack: +0x1b4 = unit(region vector), +0x1cc = knock speed (0x82246df0)
 	var s2 := EnemySkeleton.new()
-	s2.position = Vector2(600, 160); s2.hit = s.hit; s2.on_ground = s.on_ground
+	s2.position = Vector2(600, 160); s2.hit = s.hit
 	root.add_child(s2)
 	s2.setup("res://assets/enemies/ya_skl", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/ya_skl/enemy.json")), tgt)
 	HitCheck.mark_attack(s2, Vector2(580, 140), 200.0, Vector2(1, 0))

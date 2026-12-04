@@ -1,6 +1,6 @@
 ﻿# Skeleton ("ya_skl"), docs/enemies/ya_skl.md (checklist 2026-11-02). States (+0xf3a4): 0 idle, 1 turn, 2 walk, 3 throw, 4 fall, 5 death, 6 gone.
 # Anims: 0 A_SKEL_0 walk, 1 A_SKEL_1 throw, 2 A_SKEL_2 idle; the fall pose is OPD frame 22 (frame part 0x16), the death parts frame 31 (0x1f).
-# Hooks: on_ground() -> bool, spawn_bone Callable(EnemyBone). Think 0x8236d278, walk 0x8236e140, bone 0x8236d030, OnDeath 0x8236da80.
+# Hooks: spawn_bone Callable(EnemyBone). Think 0x8236d278, walk 0x8236e140, bone 0x8236d030, OnDeath 0x8236da80.
 class_name EnemySkeleton extends EnemyBase
 const S_IDLE := 0
 const S_TURN := 1
@@ -18,6 +18,7 @@ const THROW_VY := -179.6     # 0x821dffd8
 const THROW_VX_SUB := 20.0   # 0x820f8cdc
 const PIVOT_Y := 77.0        # every frame 0..13 / 21..31: pivot (69, 77); the body box ends at canvas y 96 = 19 px below it (the Godot position is the feet)
 const FEET_BELOW := 19.0
+const BODY_RECT := [-5, -18, 3, 19]   # 0x82243b08(this, 0): box 0 of frame 0 (64, 59, 8 x 37) - pivot (69, 77), unflipped (same frames as EnemyNovaSkeleton)
 const PIVOT_X := 69.0
 const FALL_FRAME := 22
 const DIE_FRAME := 31
@@ -30,8 +31,6 @@ const REST_SKULL := 0.75     # 0x82103380
 const DEATH_DELAY := 1.0     # +0xf400: nothing else happens (also no skull burst) for 1 s
 const SKULL_LIMIT := 5.0     # +0xf41c clock: forces the burst (0x821d8700)
 
-var on_ground: Callable = Callable()
-var air_t := 0.0             # airborne time T (+0x120)
 var spawn_bone: Callable = Callable()
 var throw_dist := 96.0       # +0xf3b4
 var walk_t := 0.0            # +0xf3b0
@@ -56,6 +55,8 @@ var hit_vec := Vector2.ZERO  # the attacking region's +0x20 vector
 
 func _init() -> void:
 	origin_shift = Vector2(-PIVOT_X, -(PIVOT_Y + FEET_BELOW))   # frame pivot = the exe position; Godot position = feet (box bottom, 19 px lower)
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame) on the exe point
+	exe_pt = Vector2(0.0, -FEET_BELOW)
 
 func _pivot_x() -> float:   # the sprite and the boxes mirror about the pivot (the exe position)
 	return 0.0
@@ -73,6 +74,7 @@ func _dist() -> float:   # 0x824f19d0
 
 func _init_state() -> void:   # Load 0x8236cdb8 (throw distance), Init 0x8236ce48
 	throw_dist = 96.0 + rng.randf_range(-16.0, 16.0)
+	exe_terrain.register_rect(BODY_RECT[0], BODY_RECT[1], BODY_RECT[2], BODY_RECT[3])   # Init 0x8236ce48 -> 0x82243b08(this, 0); Load sets +0x11d (gravity_on)
 	_idle()
 
 func _idle() -> void:
@@ -81,15 +83,12 @@ func _idle() -> void:
 	state = S_IDLE
 
 func _think(dt: float) -> void:
-	if state != S_DEAD and state != S_GONE and on_ground.is_valid():
-		if not on_ground.call():
+	if state != S_DEAD and state != S_GONE and exe_terrain.registered:
+		if exe_terrain.in_air:   # 0x82240348(this, 1, 0) = +0x126; the fall itself is the base collision (EnemyTerrain.resolve)
 			if state != S_FALL:
 				state = S_FALL
 				show_frame(FALL_FRAME)
-			air_t += dt   # base fall gravity 0x82244bbc: T += dt; vy += g*(600*dt + pi*T^2), g = 1 (ENEMY_AI.md)
-			vel.y += 600.0 * dt + PI * air_t * air_t
 			return
-		air_t = 0.0   # reset on landing (0x82244dcc)
 		if state == S_FALL:
 			vel = Vector2.ZERO
 			walk_t = 0.0
@@ -130,7 +129,7 @@ func _walk(dt: float) -> void:
 			away_on = false
 	if _dist() > GIVE_UP:
 		walk_t = 0.0
-		air_t = 0.0
+		exe_terrain.air_t = 0.0
 		play(2, true)
 		vel = Vector2.ZERO
 		state = S_IDLE
@@ -172,7 +171,7 @@ func _throw(dt: float) -> void:
 	throw_t += dt * 60.0   # anim ticks (A_SKEL_1 = 79 ticks over 11 steps; spr.frame is a step index, not a tick)
 	if throw_t > 18.0 and not halted:
 		halted = true
-		air_t = 0.0
+		exe_terrain.air_t = 0.0
 		vel = Vector2.ZERO
 	if throw_t > 30.0 and not thrown:
 		thrown = true
