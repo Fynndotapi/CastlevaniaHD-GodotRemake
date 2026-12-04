@@ -23,6 +23,7 @@ static func _kinds() -> Dictionary:
 		"disk00": [EnemyDiscArmor, "disk00", 0.0, 1],
 		"snip0": [EnemyLerajie, "snip0", 0.0, 1],
 		"mum": [EnemyMum, "mum"],
+		"sakyu": [EnemySuccubus, "sakyu"],
 	}
 
 func _map() -> StageHit:

@@ -74,7 +74,18 @@ var hearts: BloodEffect = null        # last kiss blood emitter (tests)
 func _set_depth(d: float) -> void:
 	z_index = DrawOrder.layer_depth(3, d)
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-3: the base terrain step (EnemyBase._terrain_frame); the exe point = the position (feet-origin frames)
+
+# Init 0x82347758 / the kiss release: vt+0xe4(9) with the bottom forced to 0 -> 0x82243b90 (frame 9 box 0), +0x11d = 1.
+func _register_probes() -> void:
+	var b: Dictionary = sf.get_meta("frames")[9].boxes[0]
+	exe_terrain.clear()
+	register_frame_box(9, 0, -int(b.y + b.h))
+	exe_terrain.gravity_on = true
+
 func _init_state() -> void:   # Init 0x82347758 (the set.dat param byte +0xf3a5 = (param != 0), vt+0x4c 0x823485e0: 0 = disguised)
+	_register_probes()
 	_set_depth(25000.0)
 	if trail == null:   # the afterimage object from her own sprite (0x82250a78), anim kind set per attack (+0x70)
 		trail = AfterimageTrail.new()
@@ -397,6 +408,8 @@ func _kiss(dt: float) -> void:
 				_go(FLY, 1)
 				return
 			held = target
+			exe_terrain.clear()   # hold: +0x11d = 0, +0x125 = 0, counts 0 (0x82349da8)
+			exe_terrain.gravity_on = false
 			_set_depth(25000.0)   # kiss sub 0: in front of the held player
 			if "held_by" in held:
 				held.held_by = self   # 0x82449328: player state 0x20, locked
@@ -421,6 +434,7 @@ func _kiss(dt: float) -> void:
 				_freeze(true)
 				t = 0.0
 				sub = 2
+				_register_probes()   # release: re-registered, +0x11d = 1
 				_snap_floor_exe()
 		2:
 			if _wall_ahead(-1):
@@ -522,6 +536,7 @@ func _death(dt: float) -> void:
 		modulate.a = 1.0 - t / DEATH_T
 
 func _on_death() -> void:   # OnDeath 0x823484a8 (releases a held player first)
+	exe_terrain.clear()   # 0x8234a620: +0x125 = 0 (she sinks 4 px/s by her own velocity)
 	_release()
 	latching = false
 	if trail != null:
