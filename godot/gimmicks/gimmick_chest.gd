@@ -243,13 +243,14 @@ func in_area(pt: Vector2) -> bool:
 	var r := area()
 	return pt.x >= r.position.x and pt.x <= r.end.x and pt.y >= r.position.y and pt.y <= r.end.y
 
-# Region slot test 0x82372980: the local player's BODY box overlapping the open area, the player not dead (vt+0x9c). A stand-in without
-# body_rect (tests) uses its position as the point. "Able to act" (0x82449450 in the 0x10e handler) is not modelled.
+# Region slot test 0x82372980: the local player's body CENTRE (0x82448730) as a point in the open area, all edges inclusive (switch.md),
+# the player not dead (vt+0x9c). A stand-in without body_rect (tests) uses its position as the point. "Able to act" (0x82449450 in the
+# 0x10e handler) is not modelled.
 func reaches(p: Node2D) -> bool:
 	if p.get("dead") == true:
 		return false
 	if p.has_method("body_rect"):
-		return p.body_rect().intersects(area())
+		return in_area(p.body_rect().get_center())
 	return in_area(p.position)
 
 # RT press: one press opens at most one chest, the closest chest with a player inside its area (rule not in the docs: task 37 open questions).

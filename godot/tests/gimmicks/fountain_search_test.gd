@@ -5,7 +5,7 @@ var th := TestHarness.new(self)
 
 func _stub() -> Node2D:
 	var s := GDScript.new()
-	s.source_code = "extends Node2D\nvar search_state := 1\nvar dead := false\nvar gold := 0\nvar mp := 0.0\nvar max_mp := 100.0\nvar mp_recovery := 0.0\nvar inventory := []\n"
+	s.source_code = "extends Node2D\nvar search_state := 1\nvar dead := false\nvar gold := 0\nvar mp := 0.0\nvar max_mp := 100.0\nvar mp_recovery := 0.0\nvar inventory := []\nfunc body_rect() -> Rect2:\n\treturn Rect2(position + Vector2(-4, -40), Vector2(8, 39))\n"
 	s.reload()
 	return s.new()
 
@@ -45,10 +45,13 @@ func _init() -> void:
 	p.position = f.position + Vector2(47, 0)
 	await physics_frame
 	th.check("prompt inside (edge)", f.prompt.visible and f.prompt.text == "Open book")
-	p.position = f.position + Vector2(0, -81)
+	p.position = f.position + Vector2(0, -60)       # body centre = feet - 20.5, above the 80 px box
 	await physics_frame
 	th.check("no prompt above the box", not f.prompt.visible)
-	p.position = f.position + Vector2(0, -70)
+	p.position = f.position + Vector2(0, 20)        # feet below the box, body centre inside
+	await physics_frame
+	th.check("prompt by the body centre, not the feet", f.prompt.visible)
+	p.position = f.position + Vector2(0, -50)
 	SePlayer.played.clear()
 	await th.wait_until(func(): return f.prompt.can_confirm(), 60, "book prompt open")
 	pressed[0] = true

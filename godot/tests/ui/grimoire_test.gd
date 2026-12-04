@@ -387,6 +387,8 @@ var max_mp := 100.0
 	var pstub := GDScript.new()
 	pstub.source_code = "extends Node2D
 var dead := false
+func body_rect() -> Rect2:
+	return Rect2(position + Vector2(-4, -40), Vector2(8, 39))
 "
 	pstub.reload()
 	var p: Node2D = pstub.new()

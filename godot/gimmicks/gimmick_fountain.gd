@@ -365,9 +365,10 @@ func _play_kira() -> void:
 func use_rect() -> Rect2:
 	return Rect2(position.x - half_w, position.y - box_h, half_w * 2, box_h)
 
+# 0x82399550 -> 0x82372980: the player's body centre as a point, all edges inclusive (switch.md).
 func _inside(p: Node2D) -> bool:
 	var r := use_rect()
-	var pt: Vector2 = p.position + Vector2(0, -1)
+	var pt: Vector2 = p.body_rect().get_center()
 	return pt.x >= r.position.x and pt.x <= r.end.x and pt.y >= r.position.y and pt.y <= r.end.y
 
 func _pressed() -> bool:

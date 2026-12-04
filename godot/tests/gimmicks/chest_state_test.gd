@@ -1,6 +1,6 @@
 # Headless test: godot --headless --path godot --script res://tests/gimmicks/chest_state_test.gd
 # treasureBox state machine (docs/gimmicks/treasureBox.md, Opus checklist run 1 fix list 1-8): boss chest hidden / fade 2 s / fall 200 cap 400,
-# body-box prompt, SE 0x24 on every open, delivery after the open anim, chest item SE table, display pickup, glint, open_end.
+# body-centre prompt, SE 0x24 on every open, delivery after the open anim, chest item SE table, display pickup, glint, open_end.
 extends SceneTree
 var th := TestHarness.new(self)
 
@@ -60,13 +60,13 @@ func _init() -> void:
 			break
 	th.check("fall speed capped at 400", vmax <= 400.5 and vmax > 399.0, str(vmax))
 
-	# --- body-box prompt (not the feet point)
+	# --- body-centre point prompt (0x82372980), not the body box
 	var c := _chest(so, 0, 600, 200)
 	c.players = [p]
-	p.position = Vector2(600 + 29, 200)   # feet 3 px outside x + 26, body box (-4..4) still overlaps
-	th.check("body box overlapping the area reaches the chest (feet point does not)", c.reaches(p) and not c.in_area(p.position))
-	p.position = Vector2(600 + 40, 200)
-	th.check("body box clear of the area: no reach", not c.reaches(p))
+	p.position = Vector2(600 + 26, 200)   # centre on the x + 26 edge: inclusive
+	th.check("body centre on the area edge reaches the chest", c.reaches(p))
+	p.position = Vector2(600 + 29, 200)   # centre 3 px outside, body box (-4..4) still overlaps
+	th.check("body box overlap alone does not reach", not c.reaches(p))
 	p.position = Vector2(600, 200)
 	p.dead = true
 	th.check("a dead player does not reach it", not c.reaches(p))
