@@ -41,6 +41,9 @@ const A_THROW_END := 13
 const A_GUARD := 14
 const A_IDLE := 15
 
+const PLACE_RAY := 256.0            # driver placement ray 0x8224ecc8
+const FLOOR_DX := [0.0, 16.0, -16.0]    # post-think 0x82310530: the 3 anchor feet
+const WALL_PROBES := [Vector2(56, 48), Vector2(56, 0), Vector2(56, -48), Vector2(-16, 48), Vector2(-16, 0), Vector2(-24, -48)]   # relative to the skeleton origin, raw x
 const NEAR := 112.0                 # 0x821c01e8: picker near band; also the forward / back probe length (0x821f9320)
 const FAR := 208.0                  # 0x821da73c
 const LEDGE_RAY := 14               # 0x8224e7c0 mode 0xe at the probe end
@@ -115,6 +118,9 @@ var _pieces: Array = []
 var trail: AfterimageTrail = null   # +0xf5a0: the frame afterimage object (class 0x821e1a5c), made by the init state 0x823137c0
 var trail_j := -1                   # +0xf5a4: the joint it follows
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-6f: exe_pt 0, the position is the anchor ground contact; the probes are offset from it each Think
+
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
 	spr.visible = false   # the OPD frames are joint parts; the skeleton draws the body
@@ -170,6 +176,18 @@ func _init_state() -> void:
 	state = S_INIT
 	entering = true
 	jp.play(A_STAND, true)
+	exe_terrain.clear()
+	_place()
+
+# Driver placement 0x8224ecc8: the 256 px ray; hit: the skeleton origin y = surface - joint 18's y, the ground contact = origin - anchor_off. The first
+# base resolve then lifts it (pose 1's anchor sits 12 px below the surface). No floor within the ray: unchanged (the base gravity drops it).
+func _place() -> void:
+	if hit == null or jp.wy.size() <= 18:
+		return
+	var p := BodyProbe.exe_place(hit, spawn_pos, PLACE_RAY)
+	if p == spawn_pos:
+		return
+	position = Vector2(p.x, p.y - jp.wy[18] - jp.anchor_off.y)
 
 func _go(s: int) -> void:
 	state = s
@@ -291,6 +309,7 @@ func _think(dt: float) -> void:
 		return
 	if state == S_PIECES:
 		_pieces_think(dt)
+		_register_probes()
 		return
 	_watch()
 	var enter := entering
@@ -304,10 +323,10 @@ func _think(dt: float) -> void:
 			_think_state(dt, enter)
 	if state < S_PIECES:
 		_root_move()
-		_floor(dt)
 	if trail != null and trail.shown:
 		trail.record_frame(_after_pt, _after_rot)
 	_register()
+	_register_probes()
 
 func _think_state(dt: float, enter: bool) -> void:
 	entering = false
@@ -550,18 +569,24 @@ func _root_move() -> void:
 		return
 	position.x += rm
 
-# Base collision with the 3 floor probes of 0x82310530 (foot - 1, x 0 / +8 / -8); response as the Gurkha Master (INFERRED).
-func _floor(dt: float) -> void:
-	if not is_solid.is_valid():
+# Post-think 0x82310530 (end of every Think): clear, 3 feet at the anchor joint x (int) + {0, 16, -16}, one px above the anchor contact (relative to the
+# position = the contact), then 6 walls while moving (raw x; the base step mirrors them (x + 1) * s). The base step answers: landing, push-out, gravity.
+func _register_probes() -> void:
+	if jp.wx.is_empty():
 		return
-	for dx in [0.0, 8.0, -8.0]:
-		if BodyProbe.on_floor(is_solid, position + Vector2(dx, 0.0)):
-			fall_t = 0.0
-			fall_v = 0.0
-			return
-	fall_t += dt
-	fall_v = EnemyBase.fall_step(fall_v, fall_t, dt)
-	position.y = BodyProbe.fall_y(is_solid, position, fall_v, dt)
+	var pose: Dictionary = jp.sk.poses[jp.from_pose]
+	var a := int(pose.anchor)
+	if a < 0:
+		return
+	exe_terrain.clear()
+	var jpos := jp.joint_pos(a)
+	var ax := float(int(position.x + jpos.x) - int(position.x))
+	var ay := float(int(position.y + jpos.y + float(pose.anchorY) * jp.body_scale) - 1 - int(position.y))
+	for dx in FLOOR_DX:
+		exe_terrain.add_foot(Vector2(ax + dx, ay))
+	if absf(vel.x) > 1e-5:
+		for w in WALL_PROBES:
+			exe_terrain.add_wall(Vector2(w.x, w.y + jp.anchor_off.y))
 
 # ---- boxes (0x8230f498) ---------------------------------------------------------------------------------------------------------------------------
 func _frame_of(j: int) -> int:   # the frame the joint shows now (0x8225b9f0): the from-pose override, else the joint frame
@@ -764,11 +789,9 @@ func _reset() -> void:
 	attacking = false
 	guarding = false
 	_anchor_prev = -1
-	fall_t = 0.0
-	fall_v = 0.0
 	_first = true
 	_init_state()
 
-# EnemyAimPoint (AIM-4): the exe position P = the jnt point (no sprite parts, the rect stays 0).
+# EnemyAimPoint (AIM-4): the exe position P = the skeleton origin (position + anchor_off; the Godot position is the ground contact).
 func aim_point() -> Vector2:
-	return position + (jp.position if jp != null else Vector2.ZERO)
+	return position + (jp.anchor_off if jp != null else Vector2.ZERO)

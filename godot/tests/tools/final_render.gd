@@ -33,8 +33,19 @@ func _init() -> void:
 		m.spawn_shot = func(s) -> void: stage.add_child(s)
 		stage.add_child(m)
 		m.setup("res://assets/enemies/final00", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/final00/enemy.json")), p)
+		m.hit = _floor_hit()   # BT-6f: the base terrain step needs the StageHit floor (y 320)
 		m.is_solid = func(q: Vector2) -> bool: return q.y >= 320.0 or q.x <= 40.0 or q.x >= 760.0
 		ms.append(m)
+
+func _floor_hit() -> StageHit:
+	var h := StageHit.new()
+	h.w = 100
+	h.h = 40
+	h.data.resize(h.w * h.h * 2)
+	for tx in h.w:
+		for ty in range(20, h.h):
+			h.data[(ty * h.w + tx) * 2 + 1] = 3
+	return h
 
 var marks: Array = []
 func _snap(n: String) -> void:
@@ -104,12 +115,21 @@ func _physics_process(_d: float) -> bool:
 		1500:
 			for m in ms: m._go(EnemyFinalGuard.S_GUARD)
 		1560: _snap("guard")
-		1800:
+		1600:
+			ms[0].position.x = 300.0
+			ms[1].position.x = 500.0
+			ms[0].room = 1
+			ms[1].room = 1
+			ms[0]._go(EnemyFinalGuard.S_FWD)
+			ms[1]._go(EnemyFinalGuard.S_BACK)
+		1650: _snap("walk")
+		1700: _snap("walk2")
+		2100:
 			for m in ms: m.kill()
-		1860: _snap("dead")
-		1920: _snap("pieces")
-		2000: _snap("pieces2")
-		2400:
+		2160: _snap("dead")
+		2220: _snap("pieces")
+		2300: _snap("pieces2")
+		2700:
 			print("left: ", stage.get_children().filter(func(c): return c is FxSprite or c is FinalGuardShot or (c is EnemyFinalGuard and not c.removed)).size())
 			return true
 	return false
