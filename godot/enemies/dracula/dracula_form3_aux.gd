@@ -13,11 +13,11 @@ func _spawn(n: Node) -> void:
 	elif own.get_parent() != null:
 		own.get_parent().add_child(n)
 
-func _floor_below(p: Vector2) -> Vector2:
-	for i in 256:
-		if own._solid(p + Vector2(0, i)):
-			return p + Vector2(0, i)
-	return p + Vector2(0, 256)
+## The 256 px placement ray (latch +0xf731, death sub 3 0x8224ecc8(73)): the floor point under p, null on a miss (the exe writes nothing).
+func _floor_below(p: Vector2) -> Variant:
+	if own.hit == null:
+		return null
+	return BodyProbe.exe_place_hit(own.hit, p, 256.0)
 
 func _local_female() -> bool:   # the charm / hearts have power 0 when the local player (0x8245cce8) is a female character
 	var lp: Node2D = own.players[0] if not own.players.is_empty() and is_instance_valid(own.players[0]) else own.target
@@ -74,7 +74,8 @@ func _aux() -> void:
 			var m := DraculaMegiddo.new()
 			m.boss = own
 			m.atk = union_power(own.atk)   # Megiddo: p = DRA3 ATK (0x82533878 enemy branch, RE pass 6)
-			m.floor_pt = _floor_below(own.position)
+			var fp: Variant = _floor_below(own.position)
+			m.floor_pt = own.position if fp == null else fp   # a miss: P itself
 			_spawn(m)
 		"s8":
 			var f8 := DraculaRayFan.new()
@@ -147,11 +148,12 @@ func _aux() -> void:
 
 ## S9 Hard row: a tile ray from P + (0, -64) leftwards to x = 0; the wall x it hits (null = no hit, no controller)
 func _row_wall() -> Variant:
+	if own.hit == null:
+		return null
 	var o := own.position + Vector2(0, -64)
-	var x := o.x
-	while x > 0.0:
-		x -= 1.0
-		if own._solid(Vector2(x, o.y)):
-			return x
-	return null
+	var oi := Vector2(int(o.x), int(o.y))
+	var h := own.hit.ray_cast(oi, Vector2(0, oi.y), 3)
+	if h == Vector2.INF:
+		return null
+	return h.x + own.hit.edge_l(int(h.x), int(h.y))   # the first free column right of the wall cell
 

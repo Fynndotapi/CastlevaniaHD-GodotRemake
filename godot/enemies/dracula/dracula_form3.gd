@@ -218,13 +218,15 @@ func _to(s: int) -> void:   # 0x82281d60
 	gust_t = 0.0
 
 # ---- walls / rooms
-func _wall_dist(from: Vector2, s: float) -> float:
-	var x := 0.0
-	while x < 2048.0:
-		if _solid(from + Vector2(s * x, 0)):
-			return x
-		x += 4.0
-	return 2048.0
+func _wall_dist(from: Vector2, s: float) -> float:   # 0x82285360: tile ray 2048 px (mode 3) from the int point; room to the wall's face, 2048 = no wall
+	if hit == null:
+		return 2048.0
+	var o := Vector2(int(from.x), int(from.y))
+	var h := hit.ray_cast(o, o + Vector2(s * 2048.0, 0), 3)
+	if h == Vector2.INF:
+		return 2048.0
+	var edge := hit.edge_r(int(h.x), int(h.y)) if s > 0.0 else hit.edge_l(int(h.x), int(h.y))
+	return (Vector2(h.x + edge, h.y) - from).length()
 
 # ---- decision 0x8228c1d8
 func _held() -> bool:
@@ -244,7 +246,7 @@ func _immune() -> bool:
 func _strafe() -> int:
 	var dr := _wall_dist(position + Vector2(0, -64), 1.0)
 	var dl := _wall_dist(position + Vector2(0, -64), -1.0)
-	return S_STRAFE_R if dr > dl else S_STRAFE_L
+	return S_STRAFE_R if dl <= dr else S_STRAFE_L   # a tie goes right (exe)
 
 func decide() -> int:
 	var r := rng.randi() % 10
@@ -652,7 +654,7 @@ var removable := false
 var _aux_h := DraculaForm3Aux.new(self)   # M10 P4: dracula_form3_aux.gd
 func _aux() -> void:
 	_aux_h._aux()
-func _floor_below(p: Vector2) -> Vector2:
+func _floor_below(p: Vector2) -> Variant:
 	return _aux_h._floor_below(p)
 func _local_female() -> bool:
 	return _aux_h._local_female()

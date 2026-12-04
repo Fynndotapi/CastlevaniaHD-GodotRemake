@@ -287,6 +287,7 @@ func _run() -> void:
 	f.hp = f.max_hp
 	# death
 	f.position.y = 560.0   # the floor ray is 256 px
+	f.hit = _map(704, [])
 	f.hp = 0.0
 	f.kill()
 	th.check("OnDeath -> S12", f.state == DraculaForm3.S_DEATH)
@@ -365,4 +366,44 @@ func _run() -> void:
 	await _frames(6)
 	var left := shots.filter(func(s): return is_instance_valid(s) and not (s is FinalGuardShot)).size()
 	th.check("every shot frees itself when form 3 is removed", before > 0 and left == 0, str(before, " -> ", left))
+	_bt7_checks(tg)
 	th.finish()
+
+# BT-7 (1-3): strafe room, 256 px floor points, S9 row wall on the exe tile queries (docs/ENEMY_AI.md)
+func _map(floor_y: int, walls: Array) -> StageHit:
+	var h := TestHarness.flat_floor(floor_y, 200)
+	h.h = 100
+	h.data.resize(h.w * h.h * 2)
+	for c in walls:
+		for ty in 100:
+			h.set_type(int(c), ty, 3)
+	return h
+
+func _bt7_checks(tg: Node2D) -> void:
+	var f := _make(tg, Vector2(320, 400))
+	f.hit = _map(1600, [])
+	th.check("strafe: no walls -> S_STRAFE_R", f._strafe() == DraculaForm3.S_STRAFE_R)
+	f.hit = _map(1600, [10, 30])   # x 160..175 and 480..495: P.x 320 is 144 / 144 from the faces 176 / 480
+	th.check("strafe: walls at equal distance -> S_STRAFE_R (a tie goes right)", f._strafe() == DraculaForm3.S_STRAFE_R, str(f._wall_dist(f.position + Vector2(0, -64), 1.0), " ", f._wall_dist(f.position + Vector2(0, -64), -1.0)))
+	f.hit = _map(1600, [10, 25])   # right wall nearer
+	th.check("strafe: nearer right wall -> S_STRAFE_L", f._strafe() == DraculaForm3.S_STRAFE_L)
+	# floor points
+	f.hit = _map(496, [])
+	f.position = Vector2(320, 400)
+	var fp: Variant = f._floor_below(f.position)
+	th.check("floor point: floor 96 px below -> (320, 496)", fp != null and fp == Vector2(320, 496), str(fp))
+	f.hit = _map(1600, [])
+	th.check("floor point: no floor within 256 px -> null (P unchanged)", f._floor_below(f.position) == null)
+	f.latch = "megiddo"
+	f._aux()
+	var mg: DraculaMegiddo = null
+	for s in shots:
+		if is_instance_valid(s) and s is DraculaMegiddo:
+			mg = s
+	th.check("Megiddo on a miss: floor_pt = P itself", mg != null and mg.floor_pt == f.position)
+	# S9 Hard row wall: wall cell column 2 (x 32..47) -> 48
+	f.hit = _map(1600, [2])
+	f.position = Vector2(320, 400)
+	th.check("S9 row wall: wall cell column 2 -> 48", f._aux_h._row_wall() == 48.0, str(f._aux_h._row_wall()))
+	f.hit = _map(1600, [])
+	th.check("S9 row wall: no wall -> null", f._aux_h._row_wall() == null)

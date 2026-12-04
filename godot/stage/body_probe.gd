@@ -57,9 +57,14 @@ static func exe_drop(hit: StageHit, origin: Vector2, p_off: float) -> float:
 # Placement ray 0x8224ecc8 (Dullahan, Final Guard driver Init): a ray of `length` px straight down from `origin` (0x823c37d0 mode 3). Hit: the point
 # (int hit x, floor surface at the hit, found as in exe_drop). No hit: `origin` unchanged (the base gravity then drops the body).
 static func exe_place(hit: StageHit, origin: Vector2, length: float) -> Vector2:
+	var p: Variant = exe_place_hit(hit, origin, length)
+	return origin if p == null else p
+
+# exe_place that reports the miss: the placed point, or null when the ray hits nothing (the exe writes nothing then).
+static func exe_place_hit(hit: StageHit, origin: Vector2, length: float) -> Variant:
 	var h := hit.ray_cast(origin, origin + Vector2(0, length), 3)
 	if h == Vector2.INF:
-		return origin
+		return null
 	return Vector2(float(int(h.x)), _floor_surface(hit, h, origin))
 
 # Floor surface y at the ray hit `h` (the floor probe 0x823c2d80): top of the hit cell, or the first solid row of a slope cell.

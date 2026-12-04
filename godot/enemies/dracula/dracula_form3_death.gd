@@ -83,8 +83,7 @@ func _s_death(dt: float) -> void:
 				_hide_body()
 				for k in 3:
 					own.claw_tip[k] = own.claw_home[k]
-				var fl := own._floor_below(own.position)
-				own.position.y = fl.y - 73.0
+				_place_on_floor()
 				own.grid = DraculaCellGrid.new()
 				own.grid.material = DraculaFx.mat1()
 				own.grid.z_index = 3
@@ -167,3 +166,8 @@ func _clear_non_boss() -> void:
 		own.zone_clear_hook.call()
 	elif own.get_parent() != null and own.get_parent().has_method("clear_zones"):
 		own.get_parent().clear_zones()
+
+func _place_on_floor() -> void:   # death sub 3 0x8224ecc8(73): the exe writes nothing on a miss
+	var fl: Variant = own._floor_below(own.position)
+	if fl != null:
+		own.position = Vector2(fl.x, fl.y - 73.0)
