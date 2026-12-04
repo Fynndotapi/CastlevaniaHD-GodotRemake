@@ -63,7 +63,6 @@ var hold := false           # +0x1280a: re-check state 8 every frame
 var sucked := false         # +0x12810
 var swing_fx := false       # +0x127e1
 var fade := 255.0           # +0x127fc
-var on_ground: Callable = Callable()
 var room_at: Callable = Callable()
 var trail: AfterimageTrail = null   # +0x1281c afterimage object (0x82250a78)
 var pieces: FxPieces = null          # the death piece emitter of OnDeath (tests)
@@ -71,7 +70,12 @@ var parts := {}             # OPD part index -> AnimatedSprite2D: 1 attack effec
 var _looped := false
 var _vac_se: AudioStreamPlayer2D = null
 
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame); the exe point is the feet (pivot (0, 0))
+	exe_terrain.g = G   # +0xe8 = 0.5 (load 0x82342e78)
+
 func _init_state() -> void:
+	register_frame_box(0)   # Init 0x82343068 -> 0x82243b08(this, 0)
 	cloaked = (param & 0xf) != 0   # set.dat param 0x82342e58 (the ctor 0x82342b28 default is 1)
 	if trail == null:
 		trail = AfterimageTrail.new()
@@ -263,13 +267,6 @@ func _think(dt: float) -> void:
 	if state == S_VACUUM:   # hitboxes 0x82345818: suction point in front while vacuuming
 		SuctionPoints.add(false, position + Vector2(SUCK_AT.x * facing, SUCK_AT.y))
 	_looped = false
-	if state < S_DEAD and on_ground.is_valid():   # base fall
-		if on_ground.call() and vel.y >= 0.0:
-			vel.y = 0.0
-			fall_t = 0.0
-		else:
-			fall_t += dt
-			vel.y += G * (EnemyBase.fall_step(0.0, fall_t, dt))   # base fall with g = 0.5
 
 func _states(dt: float) -> void:
 	match state:
@@ -476,7 +473,7 @@ func contact_boxes() -> Array:   # vt+0x9c 0x82345818: box 0 always 0x40000009 (
 	return [bs[0]] if _anim() == 13 else bs.slice(0, 2)
 
 func _grounded() -> bool:   # 0x82240348(this, 1, 0): floor under the feet
-	return on_ground.call() if on_ground.is_valid() else true
+	return not exe_terrain.in_air
 
 func _on_death() -> void:   # OnDeath 0x82346150
 	_vacuum_se(false)
