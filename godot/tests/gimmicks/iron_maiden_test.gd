@@ -13,6 +13,7 @@ var hp := 300.0
 var crouch := false
 var damage = null
 func low_posture() -> bool: return crouch
+func body_rect() -> Rect2: return Rect2(position + Vector2(-4, -40), Vector2(8, 39))
 """
 const DMG := """extends RefCounted
 var p

@@ -9,6 +9,7 @@ var dead := false
 var max_hp := 300.0
 var damage = null
 func low_posture() -> bool: return false
+func body_rect() -> Rect2: return Rect2(position + Vector2(-4, -40), Vector2(8, 39))
 func target_point() -> Vector2: return position + Vector2(0, -20.5)
 """
 const DIR := "res://assets/enemies/boss_puppet"

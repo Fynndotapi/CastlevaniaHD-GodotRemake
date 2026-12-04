@@ -204,7 +204,7 @@ func update(dt: float, players: Array) -> void:
 		sealed = box_on_top.is_valid() and box_on_top.call(position)
 		if not sealed and param0 == 0 and not pending and who == null and not asked:
 			for p in players:
-				if catchable(p, true) and rect().has_point(p.position + Vector2(0, -1)):   # 0x82372980: a player body point inside the rect (feet - 1, INFERRED probe point)
+				if catchable(p, true) and LeverSwitch.centre_in(rect(), p):   # 0x82372980
 					_walk_in(p)
 					break
 	match state:

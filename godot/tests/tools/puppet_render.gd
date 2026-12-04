@@ -8,6 +8,7 @@ var dead := false
 var max_hp := 300.0
 var damage = null
 func low_posture() -> bool: return false
+func body_rect() -> Rect2: return Rect2(position + Vector2(-4, -40), Vector2(8, 39))
 func target_point() -> Vector2: return position + Vector2(0, -20.5)
 func _draw() -> void:
 	draw_rect(Rect2(-8, -40, 16, 40), Color(0.2, 0.5, 1.0, 0.8))

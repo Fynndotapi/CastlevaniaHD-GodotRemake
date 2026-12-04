@@ -94,12 +94,15 @@ func use_rect() -> Rect2:
 	return Rect2(position.x - half_w, position.y - box_h, half_w * 2, box_h)
 
 # 0x82372980 -> 0x825ffa78: the point tested is the player's body centre (0x82448730), not the feet; all four edges count.
+# Shared by the other users of that routine (warp mirror, ceiling guillotine, iron maiden, searchSwitch).
+static func centre_in(r: Rect2, p: Node2D) -> bool:
+	var c: Vector2 = p.body_rect().get_center()
+	return c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y
+
 func _in_box(p: Node2D) -> bool:
 	if not is_instance_valid(p) or p.get("dead"):
 		return false
-	var c: Vector2 = p.body_rect().get_center()
-	var r := use_rect()
-	return c.x >= r.position.x and c.x <= r.end.x and c.y >= r.position.y and c.y <= r.end.y
+	return centre_in(use_rect(), p)
 
 func lock() -> void:   # 0x20b
 	locks += 1

@@ -5,7 +5,7 @@ var th := TestHarness.new(self)
 
 func _stub() -> Node2D:
 	var s := GDScript.new()
-	s.source_code = "extends Node2D\nvar search_state := 1\nvar dead := false\n"
+	s.source_code = "extends Node2D\nvar search_state := 1\nvar dead := false\nfunc body_rect() -> Rect2:\n\treturn Rect2(position - Vector2(4, 20), Vector2(8, 40))\n"
 	s.reload()
 	return s.new()
 

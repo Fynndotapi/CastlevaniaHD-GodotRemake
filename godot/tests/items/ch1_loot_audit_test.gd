@@ -117,7 +117,7 @@ func _init() -> void:
 		th.check("special 7323 is Lerajie", sd != null and sd.item_name == "Lerajie")
 		th.check("special 7323 passes the item checks", _item_ok(7323, false))
 		var before := so.pickups.size()
-		p.position = sw.position
+		p.position = sw.position + p.position - p.body_rect().get_center()   # body centre on the spot
 		sw.update(0.016, [p])
 		th.check("stepping on the spot spawns one persistent pickup", sw.done and so.pickups.size() == before + 1)
 		var pk: Pickup = so.pickups[so.pickups.size() - 1]

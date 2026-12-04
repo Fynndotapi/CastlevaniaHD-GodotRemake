@@ -185,14 +185,6 @@ func _cam() -> PlayerCamera:
 	var c := get_viewport().get_camera_2d() if is_inside_tree() else null
 	return c as PlayerCamera
 
-# The player's body box in world space (the action box test 0x82372980 takes the player's rect; the box now sits 8 px above the floor point, so a point
-# test at the feet would miss. INFERRED: the body col_box is that rect).
-func _body_rect(p: Node2D) -> Rect2:
-	var cb := Rect2(-4, -44, 8, 43)
-	if p.has_method("col_box"):
-		cb = p.col_box()
-	return Rect2(p.position + cb.position, cb.size)
-
 func _physics_process(dt: float) -> void:
 	dt = minf(dt, Player.DT_MAX)
 	update_reflection()
@@ -202,7 +194,7 @@ func _physics_process(dt: float) -> void:
 			chosen = -1
 			for p in players:
 				for i in mirrors.size():
-					if is_instance_valid(p) and not p.get("dead") and box(i).intersects(_body_rect(p)):
+					if is_instance_valid(p) and not p.get("dead") and LeverSwitch.centre_in(box(i), p):   # 0x82372980
 						chosen = i
 						player = p
 			if prompt != null:

@@ -231,7 +231,7 @@ func _refresh_zone() -> void:   # region slot 0x8239d138 (mode 2): local player 
 	local_in_zone = false
 	for p in players:
 		if is_instance_valid(p) and p.has_method("body_rect"):
-			local_in_zone = zone.intersects(p.body_rect())
+			local_in_zone = LeverSwitch.centre_in(zone, p)   # 0x82372980
 		break
 
 # ---- hurt region (neutral list, players only)

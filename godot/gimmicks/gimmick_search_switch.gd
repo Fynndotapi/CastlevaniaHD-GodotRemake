@@ -79,19 +79,13 @@ static func mode_matches(m: int, st: int) -> bool:
 		6: return (st >= 0x16 and st <= 0x19) or st == 10
 	return false
 
-func _inside(p: Node2D) -> bool:
-	var r := rect()
-	if p.has_method("body_rect"):
-		return r.intersects(p.body_rect())
-	return r.has_point(p.position + Vector2(0, -1))
-
 func update(_dt: float, _players: Array) -> void:   # called by StageObjects.movers
 	if done:
 		return
 	for p in players:
 		if not is_instance_valid(p) or p.get("dead") == true:
 			continue
-		if _inside(p) and mode_matches(mode, state_id(p)):
+		if LeverSwitch.centre_in(rect(), p) and mode_matches(mode, state_id(p)):   # 0x82372980 (sensor 0x823a4bd8)
 			_fire()
 			return
 

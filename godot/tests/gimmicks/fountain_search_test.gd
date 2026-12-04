@@ -107,7 +107,7 @@ func _init() -> void:
 		if o.name == "searchSwitch":
 			s2 = GimmickSearchSwitch.add_to(so2, o)
 	th.check("stage02 mode 5", s2.mode == 5)
-	p.position = s2.position
+	p.position = s2.position + Vector2(0, 20)   # body centre on the switch
 	p.search_state = 1
 	s2.update(0.016, [p])
 	th.check("mode 5 ignores standing", not s2.done)
