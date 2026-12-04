@@ -97,9 +97,9 @@ func _init() -> void:
 	var fl: Debris = null
 	for c in root.get_children():
 		if c is Debris: fl = c
-	th.check("the head is flung straight up at 150 px/s (0x8236a858: 0x82247d00 launch vector (0, -150)), spin within +-2 pi, no gravity", fl != null and fl.vel == Vector2(0.0, -150.0) and fl.gravity == 0.0 and absf(fl.spin) <= TAU, str(fl.vel if fl else null))
+	th.check("the head is flung straight up at 150 px/s (0x8236a858: 0x82247d00 launch vector (0, -150)), spin within +-2 pi, no gravity", fl != null and d._head_v == Vector2(0.0, -150.0) and fl.gravity == 0.0 and absf(d._head_spin) <= TAU, str(d._head_v))
 	for i in 90: await physics_frame
-	th.check("a one-hit kill waits for the +0xfcf8 hit counter (>= 2) before the last explosion", not d.removed and d.hits == 1, str(d.hits))
+	th.check("a head that touches no terrain counts no contact (+0xfcf8 = 0, the kill hit does not count) and the last explosion waits", not d.removed and d.hits == 0, str(d.hits))
 	for i in 220: await physics_frame
 	th.check("nodes popped one by one, then removed (3 s cap when the counter stays under 2)", d.removed and not d.shown[0])
 	d.queue_free()

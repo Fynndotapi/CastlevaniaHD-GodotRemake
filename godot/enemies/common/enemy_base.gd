@@ -21,6 +21,13 @@ var is_solid: Callable = Callable()  # stage point probe (StageHit.point, set by
 var land_sweep := false               # base Move lands a falling body on the first floor row crossed (walkers with on_ground; stage_objects)
 var fall_v := 0.0
 var fall_t := 0.0                     # base fall timer T (0x82244bbc)
+# BT-1 (docs/ENEMY_AI.md "Base terrain per class"): the base collision `0x82243ea8` has one caller, the base Tick, so every class that registers probes goes
+# through this one path. A class sets `exe_terrain` (EnemyTerrain, probes from its Init: add_foot / add_wall / add_head / register_frame_box) and `exe_pt`
+# (the exe object point = position + exe_pt); the frame is then mover vt+0x74 (exe_terrain.move, 8 px cap) -> Think -> exe_terrain.resolve (while registered and not
+# petrified) -> exe_terrain.clear() when removed and not visible. exe_terrain.gravity_on mirrors +0x11d, exe_terrain.g is +0xe8.
+var exe_terrain: EnemyTerrain = null
+var exe_pt := Vector2.ZERO
+var _terr_prev := Vector2.INF         # +0x70 / +0x74: the object point at the end of the last update
 var own_move := false                # the subclass runs the exe mover itself (Gergoth: vt+0x74 before Think, EnemyTerrain)
 var wall_stop := false               # other walkers (Minotaur): walls stop the sideways move, y moves freely (V 2026-10-24)
 var wall_hw := 6.0                   # half width of the wall probe (_body_blocked); Minotaur 16 from its 33 px body box (INFERRED)
@@ -157,13 +164,17 @@ func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
 		_puppet_step(dt)
 		return
 	if removed:
+		_clear_terrain_hidden()
 		return
 	_ensure_init()
 	_tick_ailments(dt)
 	if removed:
 		return
-	if active and not petrified:
-		_think_scoped(dt)
+	if exe_terrain != null:
+		_terrain_frame(dt)
+		_update_scatter(dt)
+		return
+	_think_gated(dt)
 	_update_scatter(dt)
 	if ground_follow and hit != null:
 		_move_ground(dt)
@@ -183,6 +194,37 @@ func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
 			position += vel * dt
 		elif l > 0.0:
 			position += vel / l * cap
+
+func _think_gated(dt: float) -> void:   # Think runs while the enemy is active (+0x117) and not petrified (+0x220)
+	if active and not petrified:
+		_think_scoped(dt)
+
+func _clear_terrain_hidden() -> void:   # 0x822417e0: removed and not visible clears +0x125
+	if exe_terrain != null and not visible:
+		exe_terrain.clear()
+
+# The exe frame of a probed enemy: mover vt+0x74, Think, base collision 0x82243ea8 (only while +0x125 is set and the enemy is not petrified).
+func _terrain_frame(dt: float) -> void:
+	var o := position + exe_pt
+	if _terr_prev == Vector2.INF:
+		_terr_prev = o
+	exe_terrain.pos = o
+	exe_terrain.vel = vel
+	exe_terrain.move(dt)
+	position = exe_terrain.pos - exe_pt
+	_think_gated(dt)
+	if removed:
+		return
+	o = position + exe_pt
+	if hit != null and exe_terrain.registered and not petrified:
+		exe_terrain.pos = o
+		exe_terrain.prev = _terr_prev
+		exe_terrain.vel = vel
+		exe_terrain.resolve(hit, dt)
+		position = exe_terrain.pos - exe_pt
+		vel = exe_terrain.vel
+		o = exe_terrain.pos
+	_terr_prev = o
 
 # Ground walker vs the stage hit map (same rules as the player): walls block (front probes), slopes climbed up to 2 px per step,
 # stick to the floor over slopes (3 px), otherwise fall. Half width 6 px, height 40 px are estimates.
@@ -402,6 +444,7 @@ func _clear_scatter() -> void:
 
 func reset() -> void:   # vt+0x78
 	_clear_scatter()
+	_terr_prev = Vector2.INF
 	clear_ailments()
 	hp = max_hp
 	removed = false

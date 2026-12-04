@@ -25,7 +25,7 @@ const DIE_PARTS := [[-12, -34, 16, 8], [-11, -42, 16, 8], [-3, -37, 8, 16], [-16
 const DIE_GRAVITY := 400.0      # 0x821eb7e0
 const DIE_REST := 0.1           # 0x821037d8
 const LOW_DY := -20.0           # 0x821f8b00 (4 lanes)
-var parts: Array = []           # [sprite, velocity, spin (Godot), alpha, fade step, integrator delay]
+var parts: Array = []           # [sprite, velocity, spin (Godot), alpha, fade step, integrator delay, contact count]
 var die_wait := 0.0             # +0xf410 = 1.0: part 3 waits while it runs down (only part 3's turn counts it)
 var hit_from := Vector2.INF     # HitCheck.mark_attack
 var hit_knock := 0.0
@@ -181,38 +181,35 @@ func _on_death() -> void:   # OnDeath 0x8236f458
 				step = rng.randi_range(2, 4)
 			else:   # 0x8236fa9c: spin +-frand(pi / 2, 3 pi / 2), no velocity (it falls in place), fade step 2
 				spin = rng.randf_range(PI * 0.5, PI * 1.5) * _rand_sign()
-		parts.append([sp, v, spin, 255, step, delay])
+		parts.append([sp, v, spin, 255, step, delay, 0])
 
-# Part integrator 0x82247fd0 (as enemy_skeleton.gd): delay > 0 -> only the delay runs; pos += v dt; terrain contact pushes out along one axis, reflects it,
-# v and spin x 0.1 (v = 0 when 0.1 |v| < 1); else v.y += 400 dt; angle += spin dt.
+# Part integrator 0x82247fd0 (EnemyParts.step): delay > 0 -> only the delay runs; every contact counts +1 and runs the part hook vt+0xa4 0x823700a0.
 func _integrate_parts(dt: float) -> void:
-	for p in parts:
+	for i in parts.size():
+		var p: Array = parts[i]
 		var sp: Sprite2D = p[0]
 		if float(p[5]) > 0.0:
 			p[5] = float(p[5]) - dt
 			continue
-		var v: Vector2 = p[1]
-		var q := sp.global_position + v * dt
-		if hit != null and hit.floor_ofs(int(q.x), int(q.y)) != 0:
-			var px := hit.edge_r(int(q.x), int(q.y)) if v.x > 0.0 else hit.edge_l(int(q.x), int(q.y))
-			var py := hit.floor_ofs(int(q.x), int(q.y)) if v.y > 0.0 else hit.ceil_ofs(int(q.x), int(q.y))
-			if py != 0 and (px == 0 or absi(py) <= absi(px)):
-				q.y += py
-				v.y = -v.y
-			else:
-				q.x += px
-				v.x = -v.x
-			if DIE_REST * v.length() < 1.0:
-				v = Vector2.ZERO
-				p[2] = 0.0
-			else:
-				v *= DIE_REST
-				p[2] = float(p[2]) * DIE_REST
-		else:
-			v.y += DIE_GRAVITY * dt
-		p[1] = v
-		sp.global_position = q
+		var r := EnemyParts.step(hit, sp.global_position, p[1], float(p[2]), DIE_REST, DIE_GRAVITY, dt)
+		p[1] = r.vel
+		p[2] = r.spin
+		sp.global_position = r.pos
 		sp.rotation = wrapf(sp.rotation + float(p[2]) * dt, -PI, PI)
+		if r.contact:
+			p[6] = int(p[6]) + 1
+			_on_part_contact(i)
+
+# Part hook vt+0xa4 0x823700a0 (CONFIRMED listing): parts 3, 5, 6 do nothing; every other part only at its first contact (count < 2): slot alpha +0x34 = 0 and
+# the part alpha +0xf3c0 + 4 x index = 0, so it vanishes. The additive p_com00 puff (effect 0x82233840 at the slot point, life 0.1 s) is not drawn: which
+# anim / palette / layer vt+0x38(5), +0x58 = 5 and +0x66 = 8 select is unread (roadmap M4/ENEMY_ROUTINES "Part-contact hook").
+func _on_part_contact(i: int) -> void:
+	if i == 3 or i == 5 or i == 6:
+		return
+	var p: Array = parts[i]
+	if int(p[6]) < 2:
+		p[3] = 0
+		(p[0] as Sprite2D).modulate.a = 0.0
 
 # Think state 5 (0x8236e9e0): part 3 waits while +0xf410 runs down (counted on its own turn only); every other part (and part 3 after) loses its fade step
 # per update while alpha > 0; an update where no part faded ends the death (state 6, removed).

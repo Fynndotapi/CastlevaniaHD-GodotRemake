@@ -57,6 +57,23 @@ func add_foot(p: Vector2) -> void:   # 0x82243ac0
 	registered = true
 	n_feet += 1
 
+# Inline head add of buer / disk00 / evil / snip0 / axe_am: guard +0x1a8 < 2 (two records at most; the second is kept in the list, resolve reads head 0).
+func add_head(p: Vector2) -> void:
+	if n_heads > 1:
+		return
+	if heads.size() <= n_heads:
+		heads.resize(n_heads + 1)
+	heads[n_heads] = p
+	registered = true
+	n_heads += 1
+
+# 0x82243b08 / the adjusted 0x82243b90 calls: a frame box {x, y, w, h} of the part (box 0 of frame n) with the top / bottom moved by dy_top / dy_bottom
+# (minotaur +3 down, yorick +3, creature -44, une / plant -1 / -28 ...) goes to register_rect as (x, y + dy_top, x + w, y + h + dy_bottom).
+func register_frame_box(box: Dictionary, dy_top := 0, dy_bottom := 0) -> void:
+	var x := int(box.x)
+	var y := int(box.y)
+	register_rect(x, y + dy_top, x + int(box.w), y + int(box.h) + dy_bottom)
+
 func add_wall(p: Vector2) -> void:   # 0x82243a78
 	if n_walls > 9:
 		return

@@ -257,33 +257,20 @@ func _fling() -> void:
 		parts.append([s, Vector2(0.0, rng.randf_range(DIE_VY_MIN, DIE_VY_MAX)), 255, rng.randi_range(4, 7), 0])
 
 # The integrator probes the part slot point = sprite position + part vt+0x9c = the cell centre (0x823d5918, grasha.md), spin 0 here.
-# Think state 4: the part integrator 0x82247fd0 (pos += v dt; inside terrain: pushed out, the velocity component reflected x restitution, stops when
-# restitution x |v| < 1; else v.y += gravity x dt), then every part loses its fade step; all at 0 -> state 5.
+# Think state 4: the part integrator 0x82247fd0 (EnemyParts.step), then every part loses its fade step; all at 0 -> state 5.
+# Part hook vt+0xa4 0x823285e8 (PH-5): the first contact turns the slot off (the piece stops at the pushed-out point, no bounce, and keeps fading).
 func _dying(dt: float) -> void:
 	var any := false
 	for p in parts:
 		var s: Sprite2D = p[0]
-		var v: Vector2 = p[1]
-		var c := s.global_position + s.texture.get_size() * 0.5
-		var q := c + v * dt
-		if hit != null and hit.floor_ofs(int(q.x), int(q.y)) != 0:
-			var px := hit.edge_r(int(q.x), int(q.y)) if v.x > 0.0 else hit.edge_l(int(q.x), int(q.y))
-			var py := hit.floor_ofs(int(q.x), int(q.y)) if v.y > 0.0 else hit.ceil_ofs(int(q.x), int(q.y))
-			if py != 0 and (px == 0 or absi(py) <= absi(px)):
-				q.y += py
-				v.y = -v.y
-			else:
-				q.x += px
-				v.x = -v.x
-			if DIE_REST * v.length() < 1.0:
-				v = Vector2.ZERO
-			else:
-				v *= DIE_REST
-			p[4] += 1
-		else:
-			v.y += DIE_GRAVITY * dt
-		p[1] = v
-		s.global_position = q - s.texture.get_size() * 0.5
+		if int(p[4]) == 0:
+			var half := s.texture.get_size() * 0.5
+			var r := EnemyParts.step(hit, s.global_position + half, p[1], 0.0, DIE_REST, DIE_GRAVITY, dt)
+			p[1] = r.vel
+			s.global_position = r.pos - half
+			if r.contact:
+				p[4] = 1
+				p[1] = Vector2.ZERO
 		if p[2] > 0:
 			p[2] = maxi(p[2] - p[3], 0)
 			s.modulate.a = p[2] / 255.0

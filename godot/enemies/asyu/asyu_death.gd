@@ -258,7 +258,8 @@ func _release_cell(k: int) -> void:
 	s.v = Vector2(own.rng.randf_range(-25.0, 25.0), 0.0)
 	s.spin = own.rng.randf_range(-TAU, TAU)
 
-# generic cell mover 0x82259fe8: pos += v dt, angle += spin dt, a cell stops on a solid tile (bounce 0); released cells fall (vy += 400 dt)
+# base part integrator 0x82247fd0 (vt+0xac; the DLL wrapper's copy is 0x82259fe8): pos += v dt, angle += spin dt, released cells fall (vy += 400 dt); a cell
+# on a solid tile is pushed out (bounce 0) and calls the class hook vt+0xa4 `0x82266050`, see _cell_contact
 func _shard_update(dt: float) -> void:
 	for s in own._shards:
 		if not s.go or s.stop:
@@ -266,8 +267,18 @@ func _shard_update(dt: float) -> void:
 		s.v.y += 400.0 * dt
 		var nc: Vector2 = s.c + s.v * dt
 		if own._solid(nc):
-			s.stop = true
+			_cell_contact(s)
 			continue
 		s.c = nc
 		s.n.rotation = wrapf(s.n.rotation + s.spin * dt, -PI, PI)
 		s.n.position = _local(s.c)
+
+# part-contact hook 0x82266050 (PH-4): the slot goes off (the cell stays where it is), one p_com00 smoke 0x8222dd18 {life 0.8, scale frand(0.8, 1.2) ->
+# frand(1.8, 2.2), colour 0xdd990090, rise frand(20, 40), type 2, depth 65535} at the cell and the cue SE_GM_IWA_CHAKUTI at her point
+func _cell_contact(s: Dictionary) -> void:
+	s.stop = true
+	var sm := FxSprite.smoke(own, s.n.position, 0.8, own.rng.randf_range(0.8, 1.2), own.rng.randf_range(1.8, 2.2), own.rng.randf_range(20.0, 40.0), 0x90)
+	if sm != null:
+		sm.modulate = Color8(0xdd, 0x99, 0x00, 0x90)
+		sm.z_as_relative = false
+	own._se("SE_GM_IWA_CHAKUTI")

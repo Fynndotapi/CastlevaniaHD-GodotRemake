@@ -82,7 +82,13 @@ var frozen := false                  # +0xfce4: neck follow off (strike)
 var parity := 0                      # +0xfd0c
 var death_i := 0                     # +0x3f3c
 var death_t := 0.0
-var hits := 0                        # +0xfcf8: counted by the damaged hook 0x823694e8 (SE 0x72)
+var hits := 0                        # +0xfcf8: head-piece contacts, counted by the part-contact hook vt+0xa4 0x823694e8 (SE 0x72 each)
+const HEAD_REST := 0.6               # 0x82247d00 restitution of the flung head
+var _head_deb: Debris = null         # the head piece's look (fades 0.6 s, INFERRED); the slot below outlives it
+var _head_c := Vector2.ZERO          # slot point (world)
+var _head_v := Vector2.ZERO
+var _head_spin := 0.0
+var _head_live := false
 var final_wait := 0.0
 var spray: EnemySpray = null         # +0xfce8
 var spawn_shot: Callable = Callable()
@@ -582,6 +588,7 @@ func _strike_step(dt: float) -> bool:   # 0x8236b2e0: true while the nodes still
 	return moving
 
 func _death(dt: float) -> void:   # 0x8236a858
+	_head_step(dt)
 	match sub:
 		0:   # the head part is flung (0x82247d00; its speed / spin are INFERRED: one piece, enemy_base scatter ranges) and hidden
 			_fling_head()
@@ -599,8 +606,8 @@ func _death(dt: float) -> void:   # 0x8236a858
 				_explode(world(death_i), 0.1, float(sf.get_meta("frames")[5].w), 10)
 				shown[death_i] = false
 				death_i -= 1
-			else:   # last one at the head x 1.5 once the hit counter +0xfcf8 >= 2 (0x8236a9e8; INFERRED: the lethal hit counts too, and a 3 s cap
-				# so a kill with fewer hits cannot hang forever)
+			else:   # last one at the head x 1.5 once the head piece has touched terrain twice (+0xfcf8 >= 2, 0x8236a9e8; the 3 s cap is a Godot guard
+				# for a head that never touches terrain, INFERRED, roadmap M4/ENEMY_ROUTINES)
 				final_wait += DEATH_STEP
 				if hits < 2 and final_wait < 3.0:
 					return
@@ -630,9 +637,33 @@ func _fling_head() -> void:
 	d.z_index = DrawOrder.DEBRIS
 	# Death 0x8236a858 sub 0: every part of the head frame (+0xf8[1]) goes through 0x82247d00(spin frand(-2 pi, 2 pi), restitution 0.6, launch vector (0, -150)):
 	# straight up at 150 px/s. +0xf354 (the integrator's gravity) is never written by this class (INFERRED: the object is allocated zeroed), so no gravity.
-	d.vel = Vector2(0.0, -150.0)
+	d.vel = Vector2.ZERO   # the slot below moves it (EnemyParts.step), not Debris.step
 	d.gravity = 0.0
-	d.spin = rng.randf_range(-TAU, TAU)
+	d.spin = 0.0
+	_head_deb = d
+	_head_v = Vector2(0.0, -150.0)
+	_head_spin = rng.randf_range(-TAU, TAU)
+	_head_c = d.global_position + d.offset + d.texture.get_size() * 0.5
+	_head_live = true
+
+# The flung head piece through the base part integrator 0x82247fd0 (no gravity: +0xf354 is never written by this class); every contact calls the hook.
+func _head_step(dt: float) -> void:
+	if not _head_live:
+		return
+	var r := EnemyParts.step(hit, _head_c, _head_v, _head_spin, HEAD_REST, 0.0, dt)
+	if is_instance_valid(_head_deb):
+		_head_deb.global_position += r.pos - _head_c
+		_head_deb.rotation += float(r.spin) * dt
+	_head_c = r.pos
+	_head_v = r.vel
+	_head_spin = r.spin
+	if r.contact:
+		_on_part_contact()
+
+# Part-contact hook vt+0xa4 0x823694e8 (PH-2): SE 0x72 at body part 0 and +0xfcf8 + 1 on every contact of a head piece (not on a hit: vt+0x84 is the base stub).
+func _on_part_contact() -> void:
+	SePlayer.play(0x72, position)
+	hits += 1
 
 # Neck batch 0x8236c1d8 (listing): nodes 0..17 each draw ONE quad = OPD frame 5's rect (its offset ox, oy .. + w, h, from 0x823d7000)
 # rotated by the node angle x -facing about the node point, then x mirrored by the facing (y not): a left-facing neck is the
@@ -697,12 +728,7 @@ func contact_damage(player_rect: Rect2, player_def: float, player_mnd: float, pl
 		return CvDamage.enemy_hits_player(float(int(atk * NECK_ATK)), 0x40000001, player_def, player_mnd, player_max_hp, p_resist)
 	return 0.0
 
-func _on_hit_alive() -> void:   # damaged 0x823694e8: SE 0x72 at body part 0 and +0xfcf8 += 1
-	SePlayer.play(0x72, position)
-	hits += 1
-
 func _on_death() -> void:   # OnDeath 0x82369488: fire emitter off, +0xfcec -> state 5
-	hits += 1
 	final_wait = 0.0
 	_spray_off()
 	state = S_DEAD
@@ -710,6 +736,7 @@ func _on_death() -> void:   # OnDeath 0x82369488: fire emitter off, +0xfcec -> s
 
 func _reset() -> void:
 	hits = 0
+	_head_live = false
 	final_wait = 0.0
 	_spray_off()
 	position = spawn_pos
