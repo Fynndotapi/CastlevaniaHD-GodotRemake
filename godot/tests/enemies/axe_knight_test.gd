@@ -9,7 +9,6 @@ func _knight(target: Node2D, param := 0, floor_y := 200.0) -> EnemyAxeKnight:
 	k.param = param
 	k.position = Vector2(200, floor_y)
 	k.facing = 1
-	k.on_ground = func() -> bool: return true
 	k.is_solid = func(p: Vector2) -> bool: return p.y >= floor_y
 	k.spawn_bone = func(b) -> void: root.add_child(b); shots.append(b)
 	k.on_se = func(_id: int, _p: Vector2) -> void: pass

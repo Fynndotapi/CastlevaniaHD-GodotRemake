@@ -37,7 +37,7 @@ func _init() -> void:
 		await physics_frame
 		max_x = maxf(max_x, k.position.x)
 		if k.state == EnemyAxeKnight.S_CHARGE and k.sub == 2: k.at = 0.0   # keep charging into the wall
-	th.check("axe knight stops at the wall (body never past x 400 - 6)", max_x <= 400.0 - 6.0 + 0.01 and not h.solid(int(k.position.x) + 6, int(k.position.y) - 24), "max x %.1f" % max_x)
+	th.check("axe knight stops at the wall (exe wall probes: body never past x 400 - 8)", max_x <= 400.0 - 8.0 + 0.01 and not h.solid(int(k.position.x) + 8, int(k.position.y) - 24), "max x %.1f" % max_x)
 	var s := EnemySkeleton.new()
 	_walker(s, h, target, "res://assets/enemies/ya_skl")
 	s.position.x = 360.0   # inside the 160 px wake distance of the target, 40 px from the wall

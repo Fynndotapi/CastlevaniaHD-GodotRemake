@@ -36,7 +36,6 @@ func _init() -> void:
 		var k := EnemyAxeKnight.new()
 		k.position = Vector2(220 + 200 * i, FLOOR)
 		k.facing = 1 if i == 0 else -1
-		k.on_ground = func() -> bool: return true
 		k.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR
 		k.spawn_bone = func(b) -> void:
 			b.is_solid = func(p: Vector2) -> bool: return p.y >= FLOOR

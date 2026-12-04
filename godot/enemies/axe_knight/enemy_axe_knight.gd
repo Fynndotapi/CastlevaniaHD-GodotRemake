@@ -3,7 +3,7 @@
 # +0x6c axe release 0x822f3030, +0x70 Think 0x822f32d8 (states 0..8, bdzf chain at 0x822f35d4), +0x84 0x822f5ca8, +0x88 OnDeath 0x822f5cd8,
 # +0x8c guard hit 0x822f5d38, +0x9c boxes 0x822f6010, +0xb0 dash dust 0x822f5180, +0xb4 shield fall 0x822f53f8.
 # Coordinates: the exe object point (+0x58) is the OPD frame pivot (60, 71) = sprite part 0; the Godot position is the floor point 25 px below it (PART0).
-# Hooks (stage_objects): on_ground() -> bool, spawn_bone Callable(axe) (adds it to stage.bones), hit (StageHit) for the probes.
+# Hooks (stage_objects): spawn_bone Callable(axe) (adds it to stage.bones), hit (StageHit) for the probes.
 class_name EnemyAxeKnight extends EnemyBase
 
 const S_SETUP := 0
@@ -25,7 +25,6 @@ const SHIELD_AHEAD := 10.0           # Think start: +0xf3b8 = part 0 + (10 facin
 const PIVOT_X := {17: 46, 27: 40, 28: 40, 29: 40, 30: 8, 31: 47, 32: 47, 33: 47, 34: 47, 35: 47, 36: 47, 37: 47, 38: 47}
 const PIVOT_Y := {27: 40, 28: 40, 29: 40, 30: 16, 31: 47, 32: 47, 33: 47, 34: 47, 35: 47, 36: 47, 37: 47, 38: 47}
 
-var on_ground: Callable = Callable()
 var spawn_bone: Callable = Callable()
 var on_se: Callable = Callable()   # on_se(id, pos), wired by stage_objects
 var param := 0               # set.dat param (0x822f2870)
@@ -47,7 +46,6 @@ var counter := 2             # +0xf418: rand(2, 5) (hard rand(1, 4)), b exclusiv
 var crouch_n := 0            # +0xf3d8: anim 8 passes in state 4
 var released := false        # +0xf3ea
 var fade := 0.0              # +0xf3dc (death)
-var air_t := 0.0             # +0x120
 var shield: Sprite2D = null
 var sp := Vector2.ZERO       # +0xf3b8: shield point (world)
 var sv := Vector2.ZERO       # +0xf3c8: shield velocity, px per frame
@@ -69,6 +67,8 @@ var a_end := false           # the anim ended a pass this frame (+0x4a clear)
 
 func _init() -> void:
 	origin_shift = Vector2(-60, -96)
+	exe_terrain = EnemyTerrain.new()   # BT-2: the base terrain step (EnemyBase._terrain_frame) on the exe point = part 0
+	exe_pt = PART0
 
 # --- Init 0x822f28d8 -------------------------------------------------------------------------------------------------------------------------------------
 # Sprite lists mirrored by the set.dat facing; y = spawn y - 24 (0x821f8ee0) (stage_objects does this before the first-frame drop); floor probes
@@ -84,6 +84,14 @@ func _init_state() -> void:
 	counter = _rand(1, 4) if hard else _rand(2, 5)
 	state = S_SETUP
 	_make_shield()
+	_register_probes()
+
+func _register_probes() -> void:   # Init 0x822f28d8: feet (0, 24) (-8, 24) (10, 24) 0x82243ac0, walls (8, 10) (8, -5) (8, -12) 0x82243a78, head (0, -18) inline; +0x11d is the ctor 1
+	for f in [Vector2(0, 24), Vector2(-8, 24), Vector2(10, 24)]:
+		exe_terrain.add_foot(f)
+	for w in [Vector2(8, 10), Vector2(8, -5), Vector2(8, -12)]:
+		exe_terrain.add_wall(w)
+	exe_terrain.add_head(Vector2(0, -18))
 
 var _param_read := false
 func _read_param() -> void:   # vt+0x4c 0x822f2870 (other nibble values keep the ctor values: guard 0, edge 1)
@@ -242,16 +250,9 @@ func _tp() -> Vector2:
 		return part0()
 	return target.target_point() if target.has_method("target_point") else target.position
 
-# 0x82240348(this, -1, 0) = +0x126 (base collision 0x82243ea8, not read): Godot stands while one of the Init floor probes (0, -8, 10 px; x mirrored by
-# facing INFERRED) has floor at the feet row; without a stage the on_ground hook decides.
-const FLOOR_PROBES := [0.0, -8.0, 10.0]
+# 0x82240348(this, -1, 0) = the airborne flag +0x126 the base collision 0x82243ea8 keeps (EnemyTerrain.in_air; the -1 argument variant is read like the buer's 1: INFERRED)
 func _airborne() -> bool:
-	if hit != null:
-		for dx in FLOOR_PROBES:
-			if BodyProbe.on_floor(hit.point, position + Vector2(dx * facing, 0)):
-				return false
-		return true
-	return on_ground.is_valid() and not on_ground.call()
+	return exe_terrain.in_air
 
 func _same_room(p: Vector2) -> bool:
 	return hit == null or hit.room_px(part0()) == hit.room_px(p)
@@ -313,14 +314,9 @@ func _think(dt: float) -> void:
 	tp = _tp()
 	if not _airborne():
 		vel.x = dir.x * speed
-		if vel.y > 0.0:
-			vel.y = 0.0   # landed (base collision 0x82243ea8)
-		air_t = 0.0
 	else:
 		vel.x = 0.0   # 0x821f8ad0
-		vel.y += AIR_G * dt
-		air_t += dt
-		vel.y = EnemyBase.fall_step(vel.y, air_t, dt)   # base fall 0x82244bbc, +0x11d = 1
+		vel.y += AIR_G * dt   # on top of the base fall (EnemyTerrain.resolve, +0x11d = 1)
 	if guard:
 		sp = part0() + Vector2(SHIELD_AHEAD * facing, 0)
 	match state:
@@ -538,7 +534,7 @@ func _death(dt: float) -> void:
 			at = 0.0
 			_se(0x55)   # SE_EN_YOROI_SMALL_OUT at part 0
 			vel = Vector2.ZERO
-			air_t = 0.0
+			exe_terrain.air_t = 0.0
 			_play_from(5, 0.0, true)
 			guard = false
 			s_spin = float(facing)
@@ -549,7 +545,7 @@ func _death(dt: float) -> void:
 			at += dt
 			if int(at * 60.0) % 8 == 0:
 				_se(0xab)   # SE_EN_FIRE_OUT
-			air_t = 0.0
+			exe_terrain.air_t = 0.0
 			vel = Vector2.ZERO
 			sv = Vector2(s_spin, -1.0)
 			if tick() > 30:
@@ -559,7 +555,7 @@ func _death(dt: float) -> void:
 			at += dt
 			if int(at * 60.0) % 8 == 0 and at < 2.0:
 				_se(0xab)
-			air_t = 0.0
+			exe_terrain.air_t = 0.0
 			fade += dt * 30.0
 			vel = Vector2.ZERO
 			var a := int(255.0 - 8.0 * fade)

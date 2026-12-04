@@ -25,9 +25,7 @@ func _knight(hit: StageHit, x: float, facing: int, target: Node2D, param := 0) -
 	k.position = Vector2(x, 160)
 	k.facing = facing
 	k.hit = hit
-	k.land_sweep = true
 	k.is_solid = hit.point
-	k.on_ground = func() -> bool: return BodyProbe.on_floor(hit.point, k.position)
 	root.add_child(k)
 	k.setup("res://assets/enemies/axe_am", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/axe_am/enemy.json")), target)
 	k.position = Vector2(x, 160)

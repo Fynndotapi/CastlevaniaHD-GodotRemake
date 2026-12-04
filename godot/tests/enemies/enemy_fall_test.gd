@@ -53,6 +53,7 @@ func _init() -> void:
 			var y := int(e.position.y)
 			var nm: String = e.asset_dir.get_file()
 			var surf: bool = (hit.solid(x, y) or hit.solid(x, y + 1)) and not hit.solid(x, y - 2)
+			surf = surf or (e.exe_terrain != null and not e.exe_terrain.in_air)   # the base collision also stands on one-way / plate tiles (type 0x35 ...) that solid() does not report
 			# the Fleaman lands through the exe resolve 0x82243ea8 (EnemyTerrain, commit 83b938e1): foot probe 0 adds dy + 1 and the integer floor_ofs snap keeps
 			# the fraction, so a landing frame can sit one row + a fraction below its resting row (1504 -> 1505.75); the other walkers keep the task-65 1 px rule
 			var tol := 2.0 if nm == "nirus" or e.exe_terrain != null else 1.0   # EnemyBase.exe_terrain classes (BT-2) land through the same exe resolve
