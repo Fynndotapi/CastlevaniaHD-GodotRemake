@@ -15,9 +15,9 @@ enum Layout { XBOX, PLAYSTATION, KEYBOARD, NINTENDO }
 enum Style { CELL, FONT }
 const RANKTEX := "res://assets/ui/menu/ranktex_0.png"
 const CONVSYM := "res://assets/ui/fonts/convsym.fnt"
-# ranktex_0 cells (48 x 48, row v 32): A, B, X, Y; LB / RB in the top row (72 x 32). LT / RT / Back have no cell (only the convsym font has them).
+# ranktex_0 cells (48 x 48, row v 32): A, B, X, Y; LB / RB in the top row (80 x 32). LT / RT / Back have no cell (only the convsym font has them).
 const XBOX_CELLS := {"A": Rect2(0, 32, 48, 48), "B": Rect2(48, 32, 48, 48), "X": Rect2(96, 32, 48, 48), "Y": Rect2(144, 32, 48, 48),
-	"LB": Rect2(6, 0, 72, 32), "RB": Rect2(85, 0, 72, 32)}   # LB / RB: top row of ranktex_0 (opaque 7..75 / 86..154, rows 1..30)
+	"LB": Rect2(0, 0, 80, 32), "RB": Rect2(80, 0, 80, 32)}   # LB / RB: the exe's source rects (0x828fbc98 / 0x828fbca8, CONFIRMED)
 # convsym character per pad button (the exe button code 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 Back)
 const XBOX_CHARS := {"A": "A", "B": "B", "X": "X", "Y": "Y", "LB": "_", "RB": "`", "LT": "]", "RT": "^", "Back": "<"}
 const BUTTON_CODES := ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back"]

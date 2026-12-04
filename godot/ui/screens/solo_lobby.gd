@@ -58,6 +58,9 @@ const PEN_CHAPTER := Vector2(13.33, 12.67)  # name - (20, 19)
 const PEN_LOBBY := Vector2(13.33, 11.33)    # row - (20, 17)
 const LEGEND_CELL := Vector2(24.0, 10.0)    # label origin of set_buttons = legend text x - 24, bottom - 10 (25 px legend text)
 const CH_MAP_POS := Vector2(842.67, 266.67)
+# LB / RB cells beside the difficulty value, Hard unlocked only (0x82415010, CONFIRMED): top-left 1080p (528, 345) / (992, 345), own size x 2/3
+const LB_RB_CELLS := [[&"menu_lb", Vector2(352, 230)], [&"menu_rb", Vector2(661.33, 230)]]
+const LB_RB_SIZE := Vector2(53.33, 21.33)
 const BIO_PITCH := 30.0      # 720p line pitch of the biography (1080p 45 at scale 1.5)
 const POPUP_RECT := Rect2(423.33, 275.33, 744, 276)   # col_card banner (1120 x 416 incl. shadow) at 0.664 = parchment 717 px wide, V's Xenia capture 2026-10-25 (x1.28 from a 1000 px shot)
 # Select Character (V capture 2026-10-25): left page = ui_charaF_L0 (banner "Select Character" + frame), three rows of name / Kills / Play Time,
@@ -146,6 +149,7 @@ func _ready() -> void:
 	left.set_anchors_preset(Control.PRESET_FULL_RECT)
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.draw.connect(_draw_left)
+	ButtonPrompts.bind_redraw(left)
 	cmk_up = MenuMarker.make(MenuMarker.UP, Vector2(512.67, 272), left)   # Select a Chapter markers (MN-select-character-7 / MN-shared-6)
 	cmk_down = MenuMarker.make(MenuMarker.DOWN, Vector2(512.67, 605.33), left)
 	stats.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -299,7 +303,7 @@ func _enter(m: Mode) -> void:
 			list.tab_se = -1   # LB / RB: kind 2 only, played by _on_tab
 			_exe_hint_box()
 			legend_size = 25
-			set_buttons([["A", "OK", pt.pos(15) - LEGEND_CELL], ["B", "Back", pt.pos(16) - LEGEND_CELL]], "row_left")   # no "Difficulty" legend text in the exe
+			set_buttons([["A", "OK", pt.pos(15) - LEGEND_CELL], ["B", "Back", pt.pos(16) - LEGEND_CELL]], "row_left")   # cells CONFIRMED 0x82415010; no "Difficulty" legend text
 			map.position = CH_MAP_POS
 			map.size = Vector2(512.0, 400.0) * (2.0 / 3.0)
 			_chapter_rows(SaveData.sel_chapter)
@@ -739,6 +743,16 @@ static func format_best_chapter(cs: int) -> String:   # Select a Chapter Best Ti
 		return "--:--.--"
 	return "%2d:%02d.%02d" % [cs / 6000, (cs / 100) % 60, cs % 100]
 
+# the LB / RB cells of Select a Chapter as {action, rect}: none until Hard is unlocked
+func difficulty_cells() -> Array:
+	if mode != Mode.CHAPTERS or not SaveData.current().hard_unlocked():
+		return []
+	return LB_RB_CELLS.map(func(c): return {"action": c[0], "rect": Rect2(c[1], LB_RB_SIZE)})
+
+func _draw_difficulty_cells() -> void:
+	for c in difficulty_cells():   # draw_glyph takes the 48 px cell square (32 px) and centres the wider cell in it
+		ButtonPrompts.draw_glyph(left, c.action, Rect2((c.rect as Rect2).get_center() - Vector2(16, 16), Vector2(32, 32)))
+
 func _draw_left() -> void:
 	cmk_up.enabled = false
 	cmk_down.enabled = false
@@ -758,6 +772,7 @@ func _draw_left() -> void:
 			if save.hard_unlocked():   # exe: "Difficulty" + the value only when Hard is unlocked
 				ct.draw(left, 2, "Difficulty", INK)
 				ct.draw(left, 3, dn, INK)
+				_draw_difficulty_cells()
 			for k in list.visible_rows:
 				var r := list.top + k
 				if r >= list.rows.size():

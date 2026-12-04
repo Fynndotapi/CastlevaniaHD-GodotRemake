@@ -1,5 +1,5 @@
 # Headless test: godot --headless --path godot --script res://tests/ui/select_chapter_test.gd
-# Select a Chapter fix list MN-select-chapter-1..3 (docs/menus/select-chapter.md): layout, formats, scroll / LT / RT / LB / RB rules.
+# Select a Chapter fix list MN-select-chapter-1..3, -5, -6 (docs/menus/select-chapter.md): layout, formats, scroll / LT / RT / LB / RB rules.
 extends SceneTree
 var th := TestHarness.new(self)
 
@@ -39,6 +39,10 @@ func _init() -> void:
 	th.check_near("map x", lob.map.position.x, 842.67, 0.05)
 	th.check_near("map y", lob.map.position.y, 266.67, 0.05)
 	th.check_near("boss bat scale", lob.boss_icon.scale.x if lob.boss_icon != null else 2.0 / 3.0, 2.0 / 3.0, 0.05)
+	# MN-select-chapter-5: LB / RB cells while Hard is unlocked
+	var cells := lob.difficulty_cells()
+	th.check_eq("LB / RB cells", cells.map(func(k): return k.action), [&"menu_lb", &"menu_rb"])
+	th.check_eq("cell rects", cells.map(func(k): return k.rect), [Rect2(352, 230, 53.33, 21.33), Rect2(661.33, 230, 53.33, 21.33)])
 	# MN-select-chapter-2: formats
 	th.check_eq("unset score = 8 dashes", SoloLobby.format_score(-1), "--------")
 	th.check_eq("score", SoloLobby.format_score(1234), "1234")
@@ -79,6 +83,7 @@ func _init() -> void:
 	l.handle("menu_lb")
 	th.check_eq("LB toggles back, kind 2", [SaveData.sel_hard, SePlayer.played], [false, ["SE_SYS_CURSOL"]])
 	cur.set_cleared(6, false, false)
+	th.check_eq("Hard locked: no LB / RB cells", lob.difficulty_cells(), [])
 	SePlayer.played.clear()
 	l.handle("menu_rb")
 	th.check_eq("Hard locked: no toggle, no sound", [SaveData.sel_hard, SePlayer.played], [false, []])

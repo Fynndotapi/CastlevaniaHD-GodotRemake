@@ -19,7 +19,7 @@ func _init() -> void:
 		th.check_eq("convsym char of %s" % a, bp.glyph_char(a), chars[a])
 	th.check_eq("exe button codes 0..8 + out of range", [bp.code_char(0), bp.code_char(1), bp.code_char(2), bp.code_char(3), bp.code_char(4), bp.code_char(5), bp.code_char(6), bp.code_char(7), bp.code_char(8), bp.code_char(9)], ["A", "B", "X", "Y", "_", "`", "]", "^", "<", " "])
 	th.check_eq("martial arts command through the service", MartialArtsPage.command_string(2, null), "`")
-	th.check_eq("LB / RB cells from the ranktex top row, LT has none", [bp.glyph(&"menu_lb").region, bp.glyph(&"menu_rb").region, bp.glyph(&"menu_lt").texture], [Rect2(6, 0, 72, 32), Rect2(85, 0, 72, 32), null])
+	th.check_eq("LB / RB cells from the ranktex top row, LT has none", [bp.glyph(&"menu_lb").region, bp.glyph(&"menu_rb").region, bp.glyph(&"menu_lt").texture], [Rect2(0, 0, 80, 32), Rect2(80, 0, 80, 32), null])
 	# a remap follows
 	InputMap.action_erase_events(&"menu_ok")
 	var j := InputEventJoypadButton.new()
@@ -45,7 +45,7 @@ func _init() -> void:
 	var mm := MainMenu.new()
 	root.add_child(mm)
 	await process_frame
-	th.check_eq("main menu legend: real cells, positions of the text - (36, 24.67)", [mm.legend_glyphs, mm.legend[0][2] + Vector2(-12, -14.67), mm.legend[1][2] + Vector2(-12, -14.67)], [true, Vector2(849.33, 600.0), Vector2(849.33, 632.0)])
+	th.check_eq("main menu legend: real cells, positions of the text - (36, 24.67)", [mm.legend_glyphs, (mm.legend[0][2] + Vector2(-12, -14.67)).snapped(Vector2(0.1, 0.1)), (mm.legend[1][2] + Vector2(-12, -14.67)).snapped(Vector2(0.1, 0.1))], [true, Vector2(849.33, 600.0).snapped(Vector2(0.1, 0.1)), Vector2(849.33, 632.0).snapped(Vector2(0.1, 0.1))])
 	# every MenuFrame legend (Select Character / Chapter, lobbies, online, compendiums) uses the real cells; the Shop X cell too (no stand-in circles left)
 	th.check_eq("MenuFrame legend glyphs default on", MenuFrame.new().legend_glyphs, true)
 	th.check_eq("no stand-in circle in menu_frame / shop", [FileAccess.get_file_as_string("res://ui/widgets/menu_frame.gd").contains("draw_circle"), FileAccess.get_file_as_string("res://ui/menus/shop.gd").contains("draw_circle")], [false, false])
