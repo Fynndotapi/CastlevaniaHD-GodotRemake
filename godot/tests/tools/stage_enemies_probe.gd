@@ -6,7 +6,7 @@ func _init() -> void:
 	var sid := a[0] if a.size() > 0 else "00_01"
 	var secs := float(a[1]) if a.size() > 1 else 8.0
 	StageObjects.EMPTY_STAGES = []
-	var hit := StageHit.load_bin("res://assets/stage%s/stage%s_hit.bin" % [sid, sid])
+	var hit := StageHit.load_bin(StageLoader.stage_dir(sid) + "_hit.bin")
 	var p := Node2D.new()
 	p.position = Vector2(400, 400)
 	root.add_child(p)
