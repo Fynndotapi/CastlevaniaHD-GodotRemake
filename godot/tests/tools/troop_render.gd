@@ -8,10 +8,18 @@ var ms: Array = []
 var ps: Array = []
 var stage := Node2D.new()
 var pre := "user://troop"
-const FLOOR := 300.0
-const WALL_X := 760.0   # copy 1 throws toward this wall
+const FLOOR := 304.0   # a StageHit floor row (BT-6: the Gurkha Master is on the base terrain)
+const WALL_X := 768.0   # copy 1 throws toward this wall
 var _t_pieces := -1
 var _t_gone := -1
+
+var _map := _make_map()
+
+func _make_map() -> StageHit:   # floor row FLOOR, a solid column from WALL_X
+	var h := TestHarness.flat_floor(int(FLOOR), 100)
+	for ty in range(0, int(FLOOR) >> 4):
+		h.data[(ty * h.w + (int(WALL_X) >> 4)) * 2 + 1] = 3
+	return h
 
 func _init() -> void:
 	SePlayer.enabled = false
@@ -46,7 +54,8 @@ func _init() -> void:
 		var m := EnemyGurkhaMaster.new()
 		m.position = Vector2(300 + 360 * i, FLOOR)
 		m.facing = -1 if i == 0 else 1
-		m.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR or q.x >= WALL_X
+		m.hit = _map
+		m.is_solid = _map.point
 		stage.add_child(m)
 		m.setup("res://assets/enemies/troop", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/troop/enemy.json")), t)
 		ms.append(m)
@@ -100,11 +109,14 @@ func _physics_process(_d: float) -> bool:
 		730: _snap("slash")
 		800:
 			for m in ms: m._enter(EnemyGurkhaMaster.S_THROW)
-		940:
+		940:   # walk (root motion, vel +-1): copy 1 walks into the wall column and is pushed out by the base collision
+			for m in ms: m._enter(EnemyGurkhaMaster.S_FWD)
+		1100: _snap("walk_wall")
+		1400:
 			for m in ms: m.kill()   # the hand is away (released at step 6): it hangs during the death
-		980: _snap("death_anim")
-		1050: _snap("death_end")
-		1700:   # 5 s after the body is gone: nothing may be left
+		1440: _snap("death_anim")
+		1510: _snap("death_end")
+		2160:   # 5 s after the body is gone: nothing may be left
 			_snap("gone")
 			print("left: ", stage.get_children().filter(func(c): return c is FxSprite or c is HitSpark or (c is EnemyGurkhaMaster and not c.removed)).size())
 			return true

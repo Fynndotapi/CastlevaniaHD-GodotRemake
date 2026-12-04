@@ -2,12 +2,24 @@
 extends SceneTree
 var th := TestHarness.new(self)
 const DIR := "res://assets/enemies/troop"
+const FLOOR := 304.0   # a tile row: the base collision reads the StageHit map
+
+func _world() -> StageHit:
+	var h := StageHit.new()
+	h.w = 1000
+	h.h = (int(FLOOR) >> 4) + 8
+	h.data.resize(h.w * h.h * 2)
+	for tx in h.w:
+		for ty in range(int(FLOOR) >> 4, h.h):
+			h.data[(ty * h.w + tx) * 2 + 1] = 3
+	return h
 
 func _make(target: Node2D, x: float, f: int) -> EnemyGurkhaMaster:
 	var e := EnemyGurkhaMaster.new()
-	e.position = Vector2(x, 300)
+	e.position = Vector2(x, FLOOR)
 	e.facing = f
-	e.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0
+	e.hit = _world()
+	e.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR
 	e.on_se = func(_id: int, _p: Vector2) -> void: pass
 	root.add_child(e)
 	e.setup(DIR, JSON.parse_string(FileAccess.get_file_as_string(DIR + "/enemy.json")), target)
@@ -16,7 +28,7 @@ func _make(target: Node2D, x: float, f: int) -> EnemyGurkhaMaster:
 func _init() -> void:
 	SePlayer.enabled = false
 	var target := Node2D.new()
-	target.position = Vector2(2000, 300)
+	target.position = Vector2(2000, FLOOR)
 	root.add_child(target)
 	var e := _make(target, 1000, 1)
 	await physics_frame
@@ -31,7 +43,7 @@ func _init() -> void:
 	th.check("pts8 parity: 6 / 5 hurt, 7 / 6 contact on alternate updates", h0 + h1 == 11 and c0 + c1 == 13 and absi(h0 - h1) == 1,
 		"%d %d %d %d" % [h0, h1, c0, c1])
 	# Init is a stub, no first-frame drop: the set.dat point is kept (base collision only stands / falls)
-	th.check("no spawn drop: set.dat y kept on the floor", absf(e.position.y - 300.0) < 0.01, str(e.position.y))
+	th.check("no spawn drop: the base collision settles it 1..2 px into the floor row", e.position.y - FLOOR > -0.5 and e.position.y - FLOOR < 2.5, str(e.position.y))
 	# a state's entry (anim, velocity) runs on its first update (0x82364788 sets the entry flag only)
 	var ent := _make(target, 7000, -1)
 	await physics_frame
@@ -46,7 +58,7 @@ func _init() -> void:
 	target.position = wk.position + Vector2(0, -40.0 - 245.0)   # 245 px above the self point, 285 above the feet
 	for i in 140: await physics_frame
 	th.check("wake measured from the self point (245 px above it)", wk.awake)
-	target.position = Vector2(2000, 300)
+	target.position = Vector2(2000, FLOOR)
 	var hw := _make(target, 11000, -1)
 	await physics_frame
 	hw._on_hit_alive()
@@ -70,7 +82,7 @@ func _init() -> void:
 		if e.state == EnemyGurkhaMaster.S_FWD: walked = true
 		target.position = e.position + Vector2(200, 0)
 	th.check("awake at 200 px: walks toward the player", e.awake and walked and e.position.x > x0 + 10.0, str(e.position.x - x0))
-	th.check("feet on the floor", absf(e.position.y - 300.0) < 0.01, str(e.position.y))
+	th.check("feet on the floor", e.position.y - FLOOR > -0.5 and e.position.y - FLOOR < 2.5, str(e.position.y))
 	th.check("walking: velocity (facing, 0)", e.vel == Vector2(1, 0) or e.state != EnemyGurkhaMaster.S_FWD, str(e.vel))
 	# close: every pick appears (slash, both throws, back / forward walk)
 	var seen := {}
@@ -103,7 +115,10 @@ func _init() -> void:
 	th.check("player behind: turns to face", turned)
 	# wall in the boomerang's path: it bounces back early
 	var w := _make(target, 3000, 1)
-	w.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0 or q.x >= 3060.0
+	w.hit = _world()
+	for ty in range(0, int(FLOOR) >> 4):
+		w.hit.data[(ty * w.hit.w + 191) * 2 + 1] = 3   # a wall column at x 3056..3071
+	w.is_solid = w.hit.point
 	w.awake = true
 	await physics_frame
 	w._enter(EnemyGurkhaMaster.S_THROW)
@@ -116,9 +131,10 @@ func _init() -> void:
 	# path probe 0x82366fa8: 64 px ahead, 10 px up must be free, the tile 12 px lower (not 20) must be floor
 	var pr := _make(target, 5000, 1)
 	await physics_frame
-	pr.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0 and q.y < 306.0   # thin floor: the +12 probe (y 302) hits it, +20 (310) would not
+	pr.hit = null   # the path probe reads the callable when there is no map
+	pr.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR and q.y < FLOOR + 6.0   # thin floor: the +12 probe (y 302) hits it, +20 (310) would not
 	th.check("path probe: floor 12 px below the probe row passes", pr._path_ok(1) and pr._path_ok(-1))
-	pr.is_solid = func(q: Vector2) -> bool: return q.y >= 300.0 and q.x < 5064.0   # pit ahead
+	pr.is_solid = func(q: Vector2) -> bool: return q.y >= FLOOR and q.x < 5064.0   # pit ahead
 	th.check("path probe: pit ahead blocks", not pr._path_ok(1) and pr._path_ok(-1))
 	# spin: field -= spin x facing x dt for the boomerang / dead hand (0x82365880 fnmsubs), += for the hand-up throw (0x823651a8 fmadds);
 	# drawn mirrored when facing right -> the boomerang turns one way for both facings, the hand-up throw the other way

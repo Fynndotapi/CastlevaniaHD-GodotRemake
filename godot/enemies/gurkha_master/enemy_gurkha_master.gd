@@ -34,6 +34,7 @@ const OUT_V := Vector2(500.0, 16.0) # 0x821cbb08, 0x821bdd38: anim 5 hand launch
 const OUT_SPINS := 6.0              # 0x821bd5bc: anim 5 hand turns per flight (anim 4: 1)
 const HAND_PROBE := 10.0            # 0x821f89d0: tile probe 10 px ahead of the flying hand along its velocity
 const WALL_PROBES := [-16.0, -32.0, -48.0, -64.0, -72.0]   # 0x82367848: wall probes (8, y) (0x821d8270) while |vel.x| > 1e-5
+const FOOT_DX := [0.0, 8.0, -8.0]   # 0x82367848: 3 floor probes at the anchor foot - 1 px, x 0 / +8 / -8
 const SE_SPIN := 0xcb               # SE_EN_GURUKA_KAITEN_NAGE: slash step 4, anim 4 step 5, each anim 5 / dead hand turn
 const SE_LAUNCH := 0xcc             # SE_EN_GURUKA_KAITEN_TEMOTO: anim 4 release
 const SE_DEATH := 0x55              # SE_EN_YOROI_SMALL_OUT: death anim step 3
@@ -59,7 +60,6 @@ var _stepped := false               # a new anim step began (bit 3)
 var _anchor_prev := -1              # +0xf3bc: anchor joint of the last update's pose
 var parity := 0                     # +0xf40c: pts8 records, even / odd half per update
 var _reg: Array = []                # [type, Rect2] registered this update (0x82367268)
-var fall_on := true                 # base collision 0x82243ea8 with the 3 floor probes of 0x82367848 (INFERRED: fall rule)
 # thrown hand (+0xf3e8 pos, +0xf3dc start, +0xf3f0 v, +0xf3f8 a, +0xf3e4 angle field, +0xf400 spin, +0xf404 away, +0xf405 landed)
 var hand_away := false
 var hand_pos := Vector2.ZERO
@@ -73,6 +73,9 @@ var hand_flight := 0.0              # +0xf3d4: time the hand is away (durations 
 var _hand_landed := false
 var _hand_fade := 0.0
 var _pieces: Array = []
+
+func _init() -> void:
+	exe_terrain = EnemyTerrain.new()   # BT-6: the exe point is the position (the ground contact); the probes are registered at the end of every Think
 
 func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard := false) -> void:
 	super.setup(dir, enemy_json, p_target, is_hard)
@@ -231,7 +234,7 @@ func _think(dt: float) -> void:
 	if state < S_PIECES:
 		_root_move()   # Think copies the skeleton point every update (the death anim moves him too)
 	if state < S_GONE:
-		_floor(dt)     # 0x82367848 registers the probes every Think
+		_register_probes()   # 0x82367848 registers the probes every Think
 		if hand_away and state >= S_DEATH:
 			_place_hand()   # a hand away at death hangs at its world point until the body is removed
 	_reg_boxes()
@@ -243,8 +246,7 @@ func _idle(dt: float) -> void:   # 0x82364cf0: the decider once the timer has re
 		t += dt
 
 # Root motion (0x823d0e48) taken into the object after the skeleton update; an update whose pose anchor joint differs from the last one keeps the
-# object where it was (Think 0x823643d8: +0xf3bc vs 0x823cf6f8). Walls: the base collision with the 5 wall probes of 0x82367848 (8 px ahead,
-# 16..72 px up) while |vel.x| > 1e-5 (the collision response is INFERRED: the step is refused).
+# object where it was (Think 0x823643d8: +0xf3bc vs 0x823cf6f8). Walls and floors are the base collision's (BT-6, `_register_probes`).
 func _root_move() -> void:
 	var rm := jp.take_root_dx()
 	var a := int(jp.sk.poses[jp.from_pose].anchor)
@@ -252,26 +254,18 @@ func _root_move() -> void:
 	_anchor_prev = a
 	if rm == 0.0 or not same:
 		return
-	if absf(vel.x) > 1e-5:
-		var s := signf(rm)
-		for y in WALL_PROBES:
-			if _solid(position + Vector2(s * 8.0 + rm, y)):
-				return
 	position.x += rm
 
-# Base collision 0x82243ea8 (not read) with the 3 floor probes of 0x82367848 (anchor foot - 1 px, x 0 / +-8): Godot falls under the base fall step
-# (EnemyBase.fall_step) until one of them stands (INFERRED response).
-func _floor(dt: float) -> void:
-	if not fall_on or not is_solid.is_valid():
-		return
-	for dx in [0.0, 8.0, -8.0]:
-		if BodyProbe.on_floor(is_solid, position + Vector2(dx, 0.0)):
-			fall_t = 0.0
-			fall_v = 0.0
-			return
-	fall_t += dt
-	fall_v = EnemyBase.fall_step(fall_v, fall_t, dt)
-	position.y = BodyProbe.fall_y(is_solid, position, fall_v, dt)
+# 0x82367848 (end of Think, every update): the counts are cleared and the probes registered again: 3 floor probes at the anchor foot - 1 px (position = the
+# ground contact), x 0 / +8 / -8; 5 wall probes (8, -16 .. -72) while |vel.x| > 1e-5 (the base step mirrors them by the move direction). The base
+# collision (exe_terrain.resolve after Think) gives the fall, the landing, the slope follow and the wall push-out.
+func _register_probes() -> void:
+	exe_terrain.clear()
+	for dx in FOOT_DX:
+		exe_terrain.add_foot(Vector2(dx, -1.0))
+	if absf(vel.x) > 1e-5:
+		for y in WALL_PROBES:
+			exe_terrain.add_wall(Vector2(8.0, y))
 
 # --- the thrown hand -----------------------------------------------------------------------------------------------------
 func _anim_steps_ticks(a: int, s0: int, s1: int) -> float:   # +0x84 anim bytes: the two arm-less steps' durations
@@ -547,8 +541,9 @@ func _reset() -> void:
 	state = S_WAIT
 	_entry = true
 	_anchor_prev = -1
-	fall_t = 0.0
-	fall_v = 0.0
+	exe_terrain.clear()
+	exe_terrain.gravity_on = true
+	vel = Vector2.ZERO
 
 ## Guard-region clash (AL-P2-2; vt+0x30 `0x82366ca8`, base `0x82246df0`; shield.md "Enemy bodies / melee boxes on the guard"): only the boomerang hand going out (state S_THROW sub 1,
 ## speed > 0) and only its attack records (flags 0x40000021, joint HAND, not the body's 0x40000009): hit spark at the hand + 25 x the unit direction, velocity reversed
