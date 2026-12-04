@@ -17,7 +17,7 @@ signal closed(changed: bool)
 const K := 2.0 / 3.0
 const GUID := "res://assets/ui/opd_menu/ui_guid00"
 const EQUIP := "res://assets/ui/opd_menu/p_ui_equip0"
-const WIN := "res://assets/fx/surface/ui_win0"
+const WIN := GameWindow.FRAMES_DIR
 const EDIT_RATE_MS := 50.0                       # repeat object +0x1c in edit mode
 const BAR_Y := [353.0, 401.0, 449.0, 634.0, 682.0, 730.0, 841.0]
 const MARK_Y := [337.0, 385.0, 433.0, 618.0, 666.0, 714.0, 825.0]
