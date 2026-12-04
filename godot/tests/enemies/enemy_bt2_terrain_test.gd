@@ -19,6 +19,7 @@ static func _kinds() -> Dictionary:
 		"evil": [EnemyMalachi, "evil", 39.0, 1],
 		"zombi": [EnemyZombie, "zombi"],
 		"fu_sg": [EnemySkeletonGunman, "fu_sg", 0.0, 1],
+		"halfh": [EnemyDeadWarrior, "halfh", 37.0],
 	}
 
 func _map() -> StageHit:
@@ -37,6 +38,8 @@ func _drop(key: String, hit: StageHit, target: Node2D) -> void:
 	e.position = Vector2(400, FLOOR - 70 - feet)
 	e.hit = hit
 	e.is_solid = hit.point
+	if "staged" in e:
+		e.staged = true   # the stage runs the first-frame drop (EXE_DROP); the test drops it itself
 	if "spawn_bone" in e:
 		e.spawn_bone = func(b) -> void: b.queue_free()
 	root.add_child(e)

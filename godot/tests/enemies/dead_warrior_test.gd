@@ -4,6 +4,7 @@ extends SceneTree
 var th := TestHarness.new(self)
 const FLOOR := 400.0
 const FEET := 37.0
+var _hit := TestHarness.flat_floor(int(FLOOR), 250)
 
 func _solid(p: Vector2) -> bool:
 	return p.y >= FLOOR
@@ -17,6 +18,7 @@ func _make(target: Node2D, x: float, face := -1) -> EnemyDeadWarrior:
 	m.position = Vector2(x, FLOOR - FEET)
 	m.facing = face            # the stage's set.dat facing: flag 0 = -1 -> the exe runs right
 	m.is_solid = _solid
+	m.hit = _hit   # the base terrain step reads the StageHit
 	m.staged = true
 	root.add_child(m)
 	m.setup("res://assets/enemies/halfh", JSON.parse_string(FileAccess.get_file_as_string("res://assets/enemies/halfh/enemy.json")), target)
@@ -81,7 +83,7 @@ func _init() -> void:
 	var f16 := await _until(func(): return m.fp_frame == 16, 20)
 	th.check("frames 15 (> 0.1 s) and 16 (> 0.2 s)", f15 and f16)
 	var landed := await _until(func(): return m.state == EnemyDeadWarrior.S_WALK, 120)
-	th.check("lands into the gallop, body shown", landed and m.spr.visible and not m.fp_on and is_equal_approx(m.position.y + FEET, FLOOR), str(m.position))
+	th.check("lands into the gallop, body shown", landed and m.spr.visible and not m.fp_on and absf(m.position.y + FEET - FLOOR) < 2.5, str(m.position))   # the base landing (EnemyTerrain.resolve) settles within 2 px of the row
 
 	th.check("neigh SE 0x61 (SE_EN_D_TROOPER_UMA) at the jump", "SE_EN_D_TROOPER_UMA" in SePlayer.played, str(SePlayer.played))
 	# attack gate: no lunge unless armed and the timer is < 0.05

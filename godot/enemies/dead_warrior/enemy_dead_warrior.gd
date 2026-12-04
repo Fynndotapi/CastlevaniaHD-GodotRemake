@@ -11,6 +11,7 @@ const PIVOT := Vector2(75, 67)
 const FEET := 37.0                     # frame 0 body box bottom (canvas 104) below the pivot: the stage drop puts this on the floor
 func _init() -> void:
 	origin_shift = -PIVOT
+	exe_terrain = EnemyTerrain.new()   # BT-3: the base terrain step (EnemyBase._terrain_frame) on the exe point = the frame pivot = the position
 	art_dir = 1
 func _pivot_x() -> float:
 	return 0.0
@@ -55,9 +56,6 @@ var step_a := false                    # +0xf5b9
 var step_b := false                    # +0xf5ba
 var armed := false                     # +0xf5bb: set when a skid finished
 var hit_flag := false                  # +0xf5b0: written by vt+0x84, read nowhere
-var grav := true
-var grounded := false
-var fall_t2 := 0.0
 var staged := false
 var death_vel := Vector2.ZERO          # +0xf58c/90 copy of the velocity at death
 var fp := StepSprite.new()       # frame part 0 (frames 14..16)
@@ -108,6 +106,8 @@ func _init_state() -> void:
 	if not staged:
 		position.y = BodyProbe.drop_to_floor(_solid, position + Vector2(0, FEET)) - FEET
 	state = S_SETUP
+	exe_terrain.clear()
+	register_frame_box(0)   # Init 0x8232e910: 0x82243b08(this, 0), frame 0 box 0; +0x11d stays 1
 
 func hurt_boxes() -> Array:
 	return [] if state >= S_DEATH else boxes().slice(0, 1)
@@ -175,10 +175,8 @@ func _think(dt: float) -> void:
 			removed = true
 			visible = false
 	if state != S_GONE:
-		if not grounded:
+		if exe_terrain.in_air:
 			vel.y += AIR_ACCEL * dt * 60.0   # Think tail 0x82324498: airborne -> vy += 5
-		_move(dt)
-	position -= vel * dt   # the base adds vel * dt after _think; _move did it
 
 # ---- 1 gallop 0x82323778: footsteps at anim ticks 10 and 20 of the 30 tick cycle, vel.x = 240 dir, turn at home +- 70 or a wall 70 px ahead,
 # 1/20 per update lunge when the player is in the box and the skid just ended (timer < 0.05).
@@ -257,7 +255,7 @@ func _lunge(dt: float) -> void:
 				sub = 1
 		1:
 			vel.y = LUNGE_VY
-			grounded = false
+
 			sub = 2
 			_se(SE_NEIGH)
 			timer = 0.0
@@ -269,33 +267,11 @@ func _lunge(dt: float) -> void:
 			if timer <= 0.2:
 				fr = FRAME_LUNGE + 1 if timer > 0.1 else FRAME_LUNGE
 			_show_part(fr)
-			if grounded and vel.y >= 0.0:
+			if not exe_terrain.in_air and vel.y >= 0.0:
 				_set_lunge_view(false)
 				dir.y = 0.0
 				state = S_WALK
 				sub = 0
-
-# ---- base fall (g = 1, +0xe8 default) with wall / floor stops (INFERRED probes: body box 31 x 68)
-func _move(dt: float) -> void:
-	if grav and not (grounded and vel.y >= 0.0):
-		fall_t += dt
-		vel.y = EnemyBase.fall_step(vel.y, fall_t, dt)
-	var np := position + vel * dt
-	if vel.x != 0.0:
-		var sx := signf(vel.x) * 16.0
-		if _solid(np + Vector2(sx, 28)) or _solid(np + Vector2(sx, -10)) or _solid(np + Vector2(sx, -30)):
-			np.x = position.x
-	if vel.y >= 0.0:
-		var r := BodyProbe.land_row(_solid, np.x, int(floor(position.y + FEET)), int(floor(np.y + FEET)))
-		if r >= 0:
-			np.y = float(r) - FEET
-			vel.y = 0.0
-			fall_t = 0.0
-	position = np
-	grounded = BodyProbe.on_floor(_solid, position + Vector2(0, FEET))
-	if grounded and vel.y > 0.0:
-		vel.y = 0.0
-		fall_t = 0.0
 
 func _on_hit_alive() -> void:   # vt+0x84 0x82325660: one flag byte (+0xf5b0), never read
 	hit_flag = true
@@ -327,7 +303,7 @@ func _death(dt: float) -> void:
 		_se(SE_DEATH_B)
 		sub = 1
 		return
-	fall_t = 0.0
+	exe_terrain.air_t = 0.0   # +0x120 = 0
 	vel = Vector2.ZERO
 	spr.visible = false
 	fp.visible = false
@@ -387,6 +363,8 @@ func _piece_puffs(at: Vector2) -> void:
 
 func _reset() -> void:
 	state = S_SETUP
+	exe_terrain.clear()
+	register_frame_box(0)   # Init 0x8232e910: 0x82243b08(this, 0), frame 0 box 0; +0x11d stays 1
 	sub = 0
 	armed = false
 	timer = 0.0

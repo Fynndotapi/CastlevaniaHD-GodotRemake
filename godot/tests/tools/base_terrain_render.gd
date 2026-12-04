@@ -21,6 +21,7 @@ static func _kinds() -> Dictionary:
 		"malachi": [EnemyMalachi, "evil", 150.0, 39.0],
 		"zombie": [EnemyZombie, "zombi", 150.0],
 		"skeleton_gunman": [EnemySkeletonGunman, "fu_sg", 150.0],
+		"dead_warrior": [EnemyDeadWarrior, "halfh", 150.0, 37.0],
 	}
 var out := "user://render"
 var key := ""
