@@ -19,4 +19,14 @@ func _init() -> void:
 	th.check("uncapped override still moves when inactive", e.position == Vector2(1, 0), str(e.position))
 	e.spr.free()
 	e.free()
+	var n := EnemyBase.new()   # the non-terrain capped mover (same routine 0x82241f10)
+	n.vel = Vector2(60, 0)
+	n.active = false
+	n._physics_process(1.0 / 60.0)
+	th.check("inactive capped mover (no terrain) preserves position", n.position == Vector2.ZERO, str(n.position))
+	n.active = true
+	n._physics_process(1.0 / 60.0)
+	th.check("active capped mover (no terrain) advances", n.position == Vector2(1, 0), str(n.position))
+	n.spr.free()
+	n.free()
 	th.finish()
