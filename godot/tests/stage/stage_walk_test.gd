@@ -99,7 +99,7 @@ func _walk(id: String) -> void:
 		var bs: Array = e.boxes() if e.has_method("boxes") else []
 		var inside := false
 		if bs.is_empty():   # no body box: the origin (the row above it is free: feet / body centre)
-			inside = hit.solid(int(e.position.x), int(e.position.y) - (2 if e is EnemyDllBase else 1))
+			inside = hit.solid(int(e.position.x), int(e.position.y) - (2 if e is EnemyDllBase or e is EnemyFinalGuard else 1))   # the Final Guard's feet anchor is origin - 1: the base landing rests it 0..2 px into the floor row, origin = floor + 1 (enemy_bt6f_final_test "y 321")
 		elif ANCHORED.has(e.get_meta("set_name", "")):
 			var r: Rect2 = bs[0]
 			inside = hit.solid(int(r.get_center().x), int(r.position.y)) and hit.solid(int(r.get_center().x), int(r.end.y) - 1)
