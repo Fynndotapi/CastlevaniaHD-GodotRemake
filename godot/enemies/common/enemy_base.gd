@@ -176,7 +176,7 @@ func _physics_process(dt: float) -> void:   # vt+0x10 / vt+0x1c
 	_update_scatter(dt)
 	if wall_stop and hit != null:
 		position = Vector2(_step_x(vel.x * dt), position.y + vel.y * dt)
-	elif not own_move:
+	elif not own_move and active:   # the whole routine is gated on +0x117 (0x82241f10 line 23969)
 		# vt+0x74 Move 0x82241f10: step capped at dt x 60 x 8 (0x821c0328 = 8.0) = 480 px/s; v itself is not changed (FD-1)
 		var cap := dt * 60.0 * 8.0
 		var l := vel.length()
