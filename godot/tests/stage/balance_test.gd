@@ -5,6 +5,74 @@ var th := TestHarness.new(self)
 func _wait(s: float) -> void:
 	await create_timer(s, true, true).timeout
 
+# fixes 7-9: direction code + delay, probe on the return, tile-hit probe point. Weights are fed as an online host with no local player
+# would see them: here by stubbing weigh() through a subclass.
+class Weighted extends GimmickBalance:
+	var w := 0
+	func weigh(_players: Array) -> int:
+		return w
+
+# Steps until the pans move; returns the number of ticks that passed without motion.
+func _idle_ticks(b: GimmickBalance) -> int:
+	var from := b.offset
+	var n := 0
+	while b.offset == from and n < 120:
+		b.step(1.0 / 60.0, [])
+		n += 1
+	return n - 1
+
+func _direction_and_probe() -> void:
+	var b := Weighted.new()
+	b.setup(Vector2(200, 20), 96.0, 136.0)
+	b.w = 1
+	var first := _idle_ticks(b)
+	th.check("left player at rest: 0.4 s wait, then sinks (code 1)", first >= 23 and first <= 25 and b.offset > 0.0 and b.code == 1, str(first))
+	for i in 60: b.step(1.0 / 60.0, [])
+	b.w = 0
+	var back := _idle_ticks(b)
+	th.check("step off: 0.4 s wait before the return (code 2)", back >= 23 and back <= 25 and b.code == 2, str(back))
+	for i in 120: b.step(1.0 / 60.0, [])
+	th.check("level, code kept", b.offset == 0.0 and b.code == 2)
+	b.w = -1
+	th.check("right player after that return: no wait (same code)", _idle_ticks(b) == 0 and b.offset < 0.0)
+	for i in 60: b.step(1.0 / 60.0, [])
+	b.w = 0
+	for i in 180: b.step(1.0 / 60.0, [])
+	b.w = 1
+	th.check("left player after a rising return (code 1): no wait", b.offset == 0.0 and b.code == 1 and _idle_ticks(b) == 0)
+	# fix 8: a floor under the right pan's level position stops it on the way back down
+	var h := StageHit.new()
+	h.w = 40
+	h.h = 40
+	h.data.resize(40 * 40 * 2)
+	for tx in range(15, 19):
+		h.set_grid_type(tx, 16, 3)   # y 256..271, above the level top 277
+	b.hit = h
+	b.w = 0
+	b.code = 1
+	b.wait = 0.0
+	b.offset = 40.0
+	b.right.position = b.pan_pos(false)
+	for i in 180:
+		b.step(1.0 / 60.0, [])
+		b.left.position = b.pan_pos(true)
+		b.right.position = b.pan_pos(false)
+	th.check("return: the right pan stops at the floor", b.code == 2 and b.offset >= 21.0 and b.offset <= 23.0, str(b.offset))
+	# fix 9: the left pan's left end hangs over a gap: the floor probe runs at the tile cell the line hit
+	var g := StageHit.new()
+	g.w = 40
+	g.h = 40
+	g.data.resize(40 * 40 * 2)
+	for tx in range(9, 11):
+		g.set_grid_type(tx, 21, 3)
+	b.hit = g
+	b.code = 1
+	b.offset = 60.0
+	b.left.position = b.pan_pos(true)
+	th.check("probe at the walk point (x 148), not at the line's left end", b._probe(60.0, 62.0) == 58.0, str(b._probe(60.0, 62.0)))
+	for n in [b.left, b.right, b]:
+		n.free()
+
 func _init() -> void:
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
 	var so := StageObjects.new()
@@ -36,7 +104,7 @@ func _init() -> void:
 	th.check("the floor probe stops the left pan when its top reaches the floor tiles (y 2336): offset 62, not the +104 limit", b.left.position.y - y0 == 62.0, str(b.left.position.y - y0))
 	th.check("SE every 1 s while moving (1.55 s of travel: 2)", b.se_count == 2 and SePlayer.played.has(SePlayer.cue(0xf1)), str(b.se_count))
 	p.position.x = -1000; p.fx = -1000.0   # leave
-	await _wait(1.0)
+	await _wait(1.4)   # 0.4 s wait (the direction code changes), then 1 s of travel
 	var back := b.left.position.y - y0
 	th.check("empty -> returns to level at 40 px/s", back < 62 - 30 and back > 62 - 50, "%.1f" % back)
 	await _wait(2.5)
@@ -51,18 +119,19 @@ func _init() -> void:
 	var b2 := GimmickBalance.new()
 	b2.setup(Vector2(200, 20), 96.0, 136.0)   # left pan top 277 at level, box x 128..176
 	b2.hit = h2
-	b2.side = -1
+	b2.code = 1
 	b2.offset = 10.0
 	b2.left.position = b2.pan_pos(true)
 	th.check("probe: free below, the full step", b2._probe(10.0, 12.0) == 12.0)
 	b2.offset = 60.0
 	b2.left.position = b2.pan_pos(true)
 	th.check("probe: the top line (y 337 + 2 = 339) enters the floor row: depth 4, step 2 - 4 = -2 (the pan stops at the floor)", b2._probe(60.0, 62.0) == 58.0, str(b2._probe(60.0, 62.0)))
-	b2.side = 1
+	b2.code = 2
 	b2.offset = -60.0
 	b2.right.position = b2.pan_pos(false)
-	th.check("the right pan (side +1) probes its own box and sinks to -offset", b2._probe(-60.0, -62.0) == -58.0, str(b2._probe(-60.0, -62.0)))
+	th.check("the right pan (code 2) probes its own box and sinks to -offset", b2._probe(-60.0, -62.0) == -58.0, str(b2._probe(-60.0, -62.0)))
 	b2.free()
+	_direction_and_probe()
 	SePlayer.played.clear()
 	b.se.emit(0xf1)
 	# fix 4: draw (docs/gimmicks/balance.md "Draw read"): chapter 1 p0 96, p1 136

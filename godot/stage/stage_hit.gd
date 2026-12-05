@@ -255,7 +255,7 @@ func crawl_point(p: Vector2) -> bool:
 # a hit is a cell whose tile type (0x823c31d8) has a bit of mode & 0xb (mode 3 = floor-only, solid and slope tiles alike; the whole
 # 16 x 16 cell counts, no sub-tile slope test). Entering a new room it also tests that room's registered boxes (0x823c3d40) whose
 # flags share a bit of mode; Godot tests the movers (solid box = 0x20000003, one-way top = 0x20000001) the segment crosses, wherever
-# they are (room filter not kept). Mode bits 0x100 / 0x200 (skip tiles / skip room boxes) are honoured. Returns true on a hit.
+# they are (room filter not kept). Mode bits 0x100 (skip room boxes) / 0x200 (skip tiles) are honoured. Returns true on a hit.
 func ray_hit(a: Vector2, b: Vector2, mode := 3) -> bool:
 	if (mode & 0x300) != 0x100 and _movers_cross(a, b, mode & 0xb):
 		return true
