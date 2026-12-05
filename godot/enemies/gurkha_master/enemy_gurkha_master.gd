@@ -506,23 +506,9 @@ func contact_boxes() -> Array:
 
 # Record layout as Gergoth's / the Treant's (docs/JNT2.md pts8); a detached joint uses the hand's own position and angle.
 func _pts_box(r: Array) -> Rect2:
-	var j := int(r[5])
-	var jpos := jp.joint_pos(j)
-	var a: float = -float(jp.wa[j]) if jp.flip else float(jp.wa[j])
-	var ang := a * TAU / 65536.0
-	if hand_away and j == HAND:
-		jpos = hand_pos - position
-		ang = hand_angle
-	var th := ang + float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
-	var b4 := int(r[4])
-	var sx := -1.0 if jp.flip != (((b4 >> 3) & 1) == 1) else 1.0
-	var sy := -1.0 if (b4 & 0x10) != 0 else 1.0
-	var d := float(r[2])
-	var cx := position.x + jpos.x + sx * cos(th) * d
-	var cy := position.y + jpos.y + sy * sin(th) * d
-	var hw := float(int(r[3]) >> 1)
-	var hh := float(b4 >> 1)
-	return Rect2(cx - hw, cy - hh, hw * 2.0, hh * 2.0)
+	if hand_away and int(r[5]) == HAND:
+		return jp.attachment_box(r, position, hand_pos, hand_angle, jp.sprites[HAND].flip_v)
+	return jp.attachment_box(r, position)
 
 func _reset() -> void:
 	for p in _pieces:

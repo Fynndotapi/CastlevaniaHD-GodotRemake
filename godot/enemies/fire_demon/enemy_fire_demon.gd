@@ -527,22 +527,8 @@ func contact_boxes() -> Array:
 
 # Same record layout as the Treant / Gergoth (docs/JNT2.md pts8), relative to the jnt object.
 func _pts_box(r: Array) -> Rect2:
-	var j := int(r[5])
-	var jpos := jnt_point() + jp.joint_pos(j)
-	var a: float = -float(jp.wa[j]) if jp.flip else float(jp.wa[j])
-	var th := a * TAU / 65536.0 + float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
-	var b4 := int(r[4])
-	var sx := -1.0 if jp.flip != (((b4 >> 3) & 1) == 1) else 1.0
-	var sy := -1.0 if (b4 & 0x10) != 0 else 1.0
-	var d := float(r[2])
-	var cx := jpos.x + sx * cos(th) * d
-	var cy := jpos.y + sy * sin(th) * d
-	var hw := float(int(r[3]) >> 1)
-	var hh := float(b4 >> 1)
-	return Rect2(cx - hw, cy - hh, hw * 2.0, hh * 2.0)
+	return jp.attachment_box(r, jnt_point())
 
-# Hit handler 0x8231c6f8 (after the base 0x82246df0): a player attack (box flag bit 8) in idle (visible or hidden) takes that player as the
-# target (+0xf3e0) and wakes it (pointer only, no enter flag). `hit_attacker` (HitCheck.mark_attack) is that player; the base target when unknown (remote hit).
 func _on_hit_alive() -> void:
 	if state == S_IDLE or state == S_HIDDEN:
 		lock = hit_attacker if hit_attacker != null and is_instance_valid(hit_attacker) else target
