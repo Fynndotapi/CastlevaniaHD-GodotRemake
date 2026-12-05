@@ -1495,7 +1495,3 @@ func _ceiling_blocked(x: int, y: int) -> bool:
 			break
 		xx = mini(xx + 16, right)
 	return false
-
-# Wall test of the ground mover 0x82455ad0 (CONFIRMED): only the leading body edge column counts. The floor there may rise up to |edge| + 2 = 6 px above
-# the body bottom row (a slope or a small step is climbed); more is a wall. Otherwise the column from the body top to the bottom, shifted up by that rise,
-# is a wall at a solid cell. (Room objects: line probe 0x823c37d0, not modelled.)
