@@ -140,6 +140,18 @@ func _init() -> void:
 	f1.message(1, impact)
 	th.check("cracked ignores later messages", f1.state == 2)
 
+	# fix 6: dust spin = a rate; the angle += rate x age every frame
+	f1._dust(Vector2.ZERO, 1)
+	var du: FxSprite = f1.dust_last
+	du.set_physics_process(false)
+	th.check("dust spin: rate within +-pi/10, accumulating", du.spin_accumulates and absf(du.spin) <= PI / 10.0)
+	du.spin = 0.3
+	du.life = 10.0
+	du.rotation = 0.0
+	for i in 36: du._physics_process(1.0 / 60.0)
+	th.check("dust spin: rate 0.3, 36 frames -> 3.33 rad", absf(absf(du.rotation) - 3.33) < 0.01, str(du.rotation))
+	du.queue_free()
+
 	# Untouched floor stays solid
 	th.check("untouched floor stays solid", _row_solid(hit, f2) and f2.active() and f2.state == 0)
 	th.finish()

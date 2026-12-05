@@ -10,7 +10,7 @@
 # anim-0x1f crack ray (byte 0) turns a STOMPED floor into a CRACKED one: SE_GM_KABE_KOWARERU (0x102), the quads go, the pieces fall. Intact picture: the whole 448x16 frame; broken: the 11 OPD parts (ox, w) cut from that frame.
 # Dust (task M7/04): 4 puffs at the impact on a stomp, 2 per piece when it starts to fall (counts CONFIRMED); the dust effect values are read (fix 5, batch 5).
 # Piece motion read 2026-11-16 (docs/gimmicks/fafniFloor.md "Piece motion RE"): cracked = delay |P - I| x 0.002 + rand(0, 0.25), vy0 rand(60, 90), vy += t x 9.8 per tick, spin decay;
-# stomp = a static tilted pose; depth 20000 - w x 0.001 x i. Gaps: the pivot of the piece rotation (centre here). Only the message method exists here: Gergoth (roadmap 29) is not in Godot yet.
+# stomp = a static tilted pose; layer 3, depth 20000 - h6 x 0.001 x i; each piece turns about its own part centre. Only the message method exists here: Gergoth (roadmap 29) is not in Godot yet.
 class_name GimmickFafniFloor extends StageMover
 const DIR := "res://assets/gimmicks/gyuka0"
 const PARTS := [[0, 64], [32, 64], [96, 64], [80, 32], [144, 64], [232, 48], [264, 64], [304, 80], [176, 80], [352, 48], [384, 64]]   # p_hd_gyuka.opd frame 0: part ox, w (h 16)
@@ -65,7 +65,7 @@ static func add_to(so: Node, o: Dictionary) -> GimmickFafniFloor:
 	var x := (int(o.x) >> 4) << 4
 	var y := ((int(o.y) + 15) >> 4) << 4
 	f.position = Vector2(x, y)
-	f.z_index = DrawOrder.layer_depth(3, 20000.0)   # depth 20000 (the intact frame and the pieces); layer 3 INFERRED from the sibling objects
+	f.z_index = DrawOrder.layer_depth(3, 20000.0)   # layer 3, depth 20000 (the intact frame and the pieces)
 	f.hit = so.hit
 	f._so = so
 	f.solid = true
@@ -151,7 +151,7 @@ func _crack_stomped(impact: Vector2) -> void:
 	SePlayer.play(SE_BREAK, impact)
 
 # Dust 0x823b47c0 -> 0x8222df60 (batch 5 "Dust value roles", fix 5): p_com00 anim 0x21 played once (tween duration -1 = the anim length), colour 0x996633ff, at P + (frand(+-50), frand(+-50)),
-# velocity (frand(-120, 120), frand(-120, -30)), acceleration (0, 128), scale frand(1, 2) -> frand(2, 3), rotation 0 -> frand(-pi/10, pi/10), alpha 1 -> 0 (tween mode bits 1 + 4 + 8), layer 5.
+# velocity (frand(-120, 120), frand(-120, -30)), acceleration (0, 128), scale frand(1, 2) -> frand(2, 3), spin rate frand(-pi/10, pi/10) rad/s with the angle += rate x age every frame, alpha 1 -> 0 (tween mode bits 1 + 4 + 8), layer 5.
 const DUST_ANIM := 0x21
 var dust_last: FxSprite = null   # the last puff (tests)
 func _dust(at: Vector2, n: int, _spread := 0.0) -> void:
@@ -175,7 +175,8 @@ func _dust(at: Vector2, n: int, _spread := 0.0) -> void:
 		sp.accel = Vector2(0.0, 128.0)
 		sp.scale = Vector2.ONE * s0
 		sp.grow = (s1 - s0) / ln
-		sp.spin = rot / ln
+		sp.spin = rot   # rate w; the angle += w x age every frame (fix 6)
+		sp.spin_accumulates = true
 		sp.life = ln
 		sp.fade_out = true
 		sp.modulate = DUST_TINT
