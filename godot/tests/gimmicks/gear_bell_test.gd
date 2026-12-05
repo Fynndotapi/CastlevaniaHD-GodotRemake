@@ -12,6 +12,7 @@ func _init() -> void:
 	var gears := so.movers.filter(func(m): return m is GimmickGear)
 	var decos := so.get_children().filter(func(c): return c is GimmickGearDeco)
 	th.check("one solid gear0, 35 gearobj decorations", gears.size() == 1 and decos.size() == 35, "%d %d" % [gears.size(), decos.size()])
+	so.begin_stage()   # the gear turns from the stage start (no HUD / intro camera in this test)
 	var g: GimmickGear = gears[0]
 	th.check("gear0 radius 48, one turn per 6 s reversed", g.radius == 48.0 and absf(g.rate + TAU / 6.0) < 1e-4, str(g.rate))
 	th.check("gear0 is the one-way kind: not solid (jump through from below / the sides), top rim is a one-way floor", not g.solid_kind() and not hit.solid(2170, 1184 + 40) and not hit.solid(2170, 1184) and hit.oneway_floor(2170, 1184 - 48) and not hit.oneway_floor(2170, 1184 + 48) and not hit.oneway_floor(2170 + 60, 1184 - 40))

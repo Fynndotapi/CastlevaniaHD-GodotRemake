@@ -39,6 +39,8 @@ var arena_floors_broken := false
 var fafni_floors: Array = []   # GimmickFafniFloor nodes, handed to Gergoth (enemy_gergoth.gd)
 var foot_switches: Array = []
 var movers: Array = []                   # StageMover gimmicks (moveFloor, elevator, drawBridge ...), stepped before enemies
+var stage_started := false               # gimmick base +0x80 bit 0 cleared for every gimmick (0x8247c3b0, stage flow state 10: the intro camera ended = Hud.timer_started)
+var _start_calls: Array[Callable] = []   # gimmick stage_start() callbacks registered through on_stage_start()
 var waters: Array = []                   # GimmickSluiceWater volumes (collision mask 8 point test, enemies: is_water)
 var nodes_by_index := {}                 # set.dat object index -> node (parent links)
 var zones: Array = []
@@ -1113,8 +1115,33 @@ func _stage_boss_done() -> bool:
 		return ok.call(focus_enemy)
 	return bosses.all(ok)
 
+# Gimmick stage-start gate (docs/gimmicks/gearobj.md Pass 2): the exe's vt+0x50 "stage not started" is true from creation until the stage flow
+# state 10. A gimmick opts in by handing its `stage_start` callable here; it is called once when the stage starts (at once if it already has).
+func on_stage_start(call: Callable) -> void:
+	if stage_started:
+		call.callv([])
+	else:
+		_start_calls.append(call)
+
+# Stage start (0x8247c3b0): once per stage; solo without an intro camera and online clients follow Hud.timer_started.
+func _check_stage_start() -> void:
+	if stage_started or session == null or session.hud == null or not session.hud.timer_started:
+		return
+	begin_stage()
+
+func begin_stage() -> void:
+	if stage_started:
+		return
+	stage_started = true
+	var calls := _start_calls
+	_start_calls = []
+	for c in calls:
+		if c.is_valid():
+			c.callv([])
+
 func _physics_process(dt: float) -> void:
 	dt = minf(dt, Player.DT_MAX)   # measured frame time clamped to 2/59.94 (exe 0x82222c08, roadmap M1/08)
+	_check_stage_start()
 	_retarget()
 	for m in movers:
 		m.update(dt, players)

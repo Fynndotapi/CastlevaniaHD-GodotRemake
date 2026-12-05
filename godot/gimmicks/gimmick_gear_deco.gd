@@ -4,11 +4,18 @@
 class_name GimmickGearDeco extends StepSprite
 const DIR := "res://assets/gimmicks/gearobj/"
 
+var anim_name := ""
+
+# Stage start (0x8247c3b0, base flag vt+0x50 false): the anim clock begins (docs gearobj.md Pass 2, fix 9).
+func stage_start() -> void:
+	if anim_name != "":
+		play(anim_name)
+
 static func add_to(so: Node, o: Dictionary) -> Node2D:
 	var p: Array = o.params
 	var typ := int(p[0]) if p.size() > 0 else 0
 	if typ > 25:
-		return null   # type 0x1b is never loaded; 26 has no anim in the two files (INFERRED)
+		return null   # type 0x1b is never loaded; 26 reads the float at 0x821d6a50 as its path pointer (broken load), 27 is skipped; neither is placed (docs gearobj.md Pass 2)
 	var file := "p_gear00" if typ < 4 else "p_gear01"
 	var anim := typ if typ < 4 else typ - 4
 	var dir := DIR + file
@@ -23,7 +30,10 @@ static func add_to(so: Node, o: Dictionary) -> Node2D:
 	g.z_index = DrawOrder.gear_z(20131.072 if typ < 4 else 20065.535)   # p_gear00 [0x829225b4] / p_gear01 [0x829225b0]
 	var n := "a%03d" % anim
 	if g.sprite_frames.has_animation(n):
-		g.play(n)
+		g.animation = StringName(n)   # first frame, not playing: Draw passes play = (vt+0x50 == 0), the clock waits for the stage start
+		g.frame = 0
+		g.anim_name = n
+		so.on_stage_start(g.stage_start)
 		var flip := p.size() > 1 and int(p[1]) == 1
 		g.flip_h = flip
 		var off: Vector2 = g.sprite_frames.get_meta("offsets")[n][0]

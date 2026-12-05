@@ -2,11 +2,12 @@
 # p0 type 0..10 (table 0x821d6920: collider radius, OPD file, frame), p1 period s (rate 2 pi / p1, sign = direction).
 # Radius types: a ONE-WAY circle (room object kind 1, region slot 0x823933d8: stand on it from above, pass from below and the sides); riders are turned
 # round the centre by rate * dt each move (0x82393a88 / 0x82393898). Type >= 11 -> the ctor default type 1 (Init 0x823932a8).
-# Loop SE 0xf8 SE_GM_K_HAGURUMA_TOWER_LOOP at (x, y) for every type from the end of the load, stopped on unload (0x82393380).
+# Loop SE 0xf8 SE_GM_K_HAGURUMA_TOWER_LOOP at (x, y) for every type from the STAGE START (base flag vt+0x50, hook StageObjects.on_stage_start), stopped on unload (0x82393380).
+# The turning starts at the same moment; the one-way collider exists from the load.
 # Draw: layer 2 (BG band), depth runtime global [0x82922670] (radius types) / [0x82922664]: values read 2026-11-16: 20196.608 (radius types) / 20000.0, DrawOrder.gear_z (BG band: in front of the fg tiles, behind the candles).
 # Direction CONFIRMED 2026-11-16 (rim move 0x82393898): a positive rate (p1 > 0) carries riders COUNTER-clockwise on screen, negative clockwise
 # (chapter 1: p1 = -6 turns clockwise). Riders get a tangent step normalize(d.y, -d.x) x (radius x rate x dt), not a rotation. The picture sign (OPD +0x38) is
-# INFERRED = the rim sign.
+# the rim sign (CONFIRMED 2026-11-16, FACTS "Sprite angle handedness").
 class_name GimmickGear extends StageMover
 const TYPES := [[48, "p_gear0", 0], [0, "p_gear0", 1], [0, "p_gear0", 2], [0, "p_gear0", 3], [48, "p_gear1", 0], [0, "p_gear1", 1],
 	[0, "p_gear1", 2], [0, "p_gear1", 3], [0, "p_gear2", 0], [0, "p_gear2", 1], [104, "p_lgear0", 0]]
@@ -16,6 +17,7 @@ var rate := 0.0
 var angle := 0.0
 var spr: Sprite2D = null
 var loop: AudioStreamPlayer2D = null     # +0x124
+var started := false                     # stage_start() called (base flag vt+0x50 false)
 const SE_LOOP := 0xf8
 
 static func add_to(so: Node, o: Dictionary) -> Node2D:
@@ -39,8 +41,13 @@ static func add_to(so: Node, o: Dictionary) -> Node2D:
 		so.hit.movers.append(g)
 	so.movers.append(g)
 	g.build(t[1], t[2])
-	g.loop = SePlayer.play_loop(SE_LOOP, g.position)   # state 1 -> 2: every type, handle kept
+	so.on_stage_start(g.stage_start)   # Update state 1 waits for the base flag vt+0x50 (stage not started)
 	return g
+
+# Stage start (0x8247c3b0): state 1 -> 2, every type: the loop SE (handle kept) and the turning / rider step begin (docs gearobj.md Pass 2, fix 10).
+func stage_start() -> void:
+	started = true
+	loop = SePlayer.play_loop(SE_LOOP, position)
 
 func _exit_tree() -> void:   # Unload 0x82393380: the loop SE stops
 	SePlayer.stop(loop)
@@ -79,6 +86,10 @@ func _riding(p) -> bool:   # standing on the rim: feet just above the circle
 	return d >= radius - 2.0 and d <= radius + 3.0
 
 func update(dt: float, players: Array) -> void:
+	if started:   # angle stays 0 and riders are not carried until the stage start
+		_turn(dt, players)
+
+func _turn(dt: float, players: Array) -> void:
 	var riders := players.filter(_riding)
 	var da := rate * dt
 	angle = fposmod(angle + da, TAU)

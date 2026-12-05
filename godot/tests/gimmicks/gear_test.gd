@@ -27,9 +27,33 @@ func _init() -> void:
 	th.check("type 0: radius 48 one-way circle (not solid)", g0.radius == 48.0 and not g0.solid_kind() and g0.enabled and g0 in h.movers)
 	th.check("top row of the circle: centre y - r at the centre, higher up the rim lower", g0.oneway_y(400) == 252 and g0.oneway_y(400 + 48) == 300 and g0.oneway_y(400 + 49) == -1 and g0.oneway_y(400 + 30) > 252)
 	th.check("one-way floor on the top rim, none below the centre line or outside", h.oneway_floor(400, 252) and not h.oneway_floor(400, 348) and not h.oneway_floor(400 + 60, 252) and not h.solid(400, 300))
-	th.check("loop SE 0xf8 started", SePlayer.cue(0xf8) != "" and SePlayer.cue(0xf8) in SePlayer.played, SePlayer.cue(0xf8))
 	var g1: GimmickGear = _gear(so, 1, 6.0)
+	# stage-start hook (fixes 8-10): nothing runs before the intro camera ends
+	var deco: GimmickGearDeco = GimmickGearDeco.add_to(so, {"x": 0, "y": 0, "params": [0, 0]})
+	var has_anim := deco.sprite_frames != null
+	g0.update(0.5, [])
+	so._check_stage_start()
+	th.check("before the stage start: no loop SE, angle 0, not turning, collider present", SePlayer.played.is_empty() and g0.loop == null and g0.angle == 0.0 and g0.enabled and not so.stage_started)
+	th.check("gearobj before the stage start: first frame, not playing", not has_anim or (not deco.is_playing() and deco.frame == 0))
+	var calls := [0]
+	so.on_stage_start(func(): calls[0] += 1)
+	var sess := StageSession.new()
+	sess.hud = Hud.create([])
+	so.session = sess
+	so._check_stage_start()
+	th.check("hud clock not started: still no hook", not so.stage_started and calls[0] == 0)
+	sess.hud.timer_started = true
+	so._check_stage_start()
+	so._check_stage_start()
+	th.check("stage start hook: called once for every registered gimmick", so.stage_started and calls[0] == 1)
+	th.check("loop SE 0xf8 started at the stage start", SePlayer.cue(0xf8) != "" and SePlayer.cue(0xf8) in SePlayer.played and g0.started, SePlayer.cue(0xf8))
+	th.check("gearobj plays after the stage start", not has_anim or deco.is_playing())
 	th.check("non-solid type 1 (no collider) also starts the loop SE", g1.radius == 0.0 and not g1.enabled and SePlayer.played.count(SePlayer.cue(0xf8)) == 2, str(SePlayer.played.count(SePlayer.cue(0xf8))))
+	g0.rate = 1.0
+	g0.update(0.5, [])
+	th.check("gear turns after the stage start", absf(g0.angle - 0.5) < 1e-5)
+	var late: GimmickGear = _gear(so, 1, 6.0)
+	th.check("a gimmick added after the stage start is started at once", late.started and SePlayer.played.count(SePlayer.cue(0xf8)) == 3)
 	var g11: GimmickGear = _gear(so, 11, 6.0)
 	th.check("type 11 -> the ctor default type 1 (kept, no collider)", g11 != null and g11.radius == 0.0 and not g11.enabled)
 	var g99: GimmickGear = _gear(so, 99, 6.0)
