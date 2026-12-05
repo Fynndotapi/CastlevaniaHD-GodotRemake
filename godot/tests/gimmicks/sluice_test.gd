@@ -32,7 +32,8 @@ func _init() -> void:
 	for i in 150: await physics_frame
 	th.check("level falls linearly over 5 s + start anim", absf(water.level - (1.0 - water.t / (5.0 + water.start_len))) < 0.001 and absf(water.start_len - 0.5) < 0.001, "%.3f start=%.3f" % [water.level, water.start_len])
 	th.check("pool B fills from the end of the start anim", absf(water.fill - (water.t - 0.5) * 0.2) < 0.001, str(water.fill))
-	th.check("depths: strips layer 2 / 20000 (BG band), body quad layer 3 / 20262.152 (in front of the players)", water.z_index == DrawOrder.BG_OBJECT and water.body_node != null and water.body_node.z_index == DrawOrder.layer_depth(3, 20262.152) and water.body_node.z_index > DrawOrder.PLAYER)
+	th.check("fix 10 depths: strips / waterfall layer 3 / depth 0 (ENEMY_BACK), body quad layer 3 / 20262.152 (in front of the players)", DrawOrder.effective_z(water) == DrawOrder.ENEMY_BACK and water.body_node != null and water.body_node.z_index == DrawOrder.layer_depth(3, 20262.152) and water.body_node.z_index > DrawOrder.PLAYER)
+	th.check("fix 13: body quad drawn after every duck holder (same z, later in the tree)", water.drift.all(func(d): return d[0].get_parent() == water and water.body_node.get_index() > d[0].get_index() and d[0].z_index == water.body_node.z_index))
 	th.check("waterfall loops with splash after the start anim", water.fall_anim == GimmickSluiceWater.A_LOOP and water.splash, "anim=%d" % water.fall_anim)
 	th.check("fall reaches pool B surface", absf(water.fall_length() - (GimmickSluiceWater.surface(GimmickSluiceWater.POOL_B, water.fill) - 1568.0)) < 0.01, str(water.fall_length()))
 	th.check("splash emitter on (+0x15d)", water.emitting)
@@ -61,6 +62,15 @@ func _init() -> void:
 		if dx >= 0.0: pos_n += 1
 		else: neg_n += 1
 	th.check("emitter ranges (x +-30, y +-5, s0 1..1.5, vy -30..20, |vx| 10..60, spin +-pi/2, alpha 208) and vx sign follows the x offset", okr and pos_n > 40 and neg_n > 40, "%d/%d" % [pos_n, neg_n])
+	var one := water.emit_particle(rr)
+	th.check("fix 11: puff z = layer 3 / depth 65535 (EFFECT_ORTHO)", one.z_index == DrawOrder.EFFECT_ORTHO and one.spin_accumulates)
+	one.set_physics_process(false)
+	one.spin = 1.0
+	one.life = 10.0
+	one.rotation = 0.0
+	for i in 36: one._physics_process(1.0 / 60.0)
+	th.check("fix 12: spin accumulates (w 1, 36 frames -> sum k / 60 = 11.1 rad)", absf(absf(one.rotation) - 11.1) < 0.01, str(one.rotation))
+	one.queue_free()
 	for i in 200: await physics_frame
 	th.check("ducks stay visible while draining (they do not vanish with the level)", water.drift[0][0].visible, "lv=%.2f" % water.level)
 	th.check("emitter off by 0.3 s into the end anim", not water.emitting or water.t < 0.3)

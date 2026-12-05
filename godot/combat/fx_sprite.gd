@@ -10,6 +10,7 @@ static var _mat: ShaderMaterial = null
 var vel := Vector2.ZERO
 var accel := Vector2.ZERO
 var spin := 0.0                  # rad/s
+var spin_accumulates := false    # p_com00 tween mode bit 8 (class 0x8222df60): the draw 0x82233bd8 adds spin x age to the angle every frame (y-up rate), so it grows quadratically (sluice.md "Reads 2026-12-05")
 var grow := 0.0                  # scale per second
 var life := -1.0                 # < 0: until the anim ends
 var fade_out := false            # alpha 1 -> 0 over `life`
@@ -106,14 +107,19 @@ func _place() -> void:
 		flip_v = flip_y
 	offset = o
 
+func _spin_delta(dt: float) -> float:
+	if spin_accumulates:
+		return -spin * _age   # angle += w x age (y-up), Godot's rotation is y-down
+	return spin * dt
+
 func _physics_process(dt: float) -> void:
 	super(dt)
 	position += vel * dt
 	vel += accel * dt
-	rotation += spin * dt
+	_age += dt
+	rotation += _spin_delta(dt)
 	if grow != 0.0:
 		scale += Vector2.ONE * grow * dt
-	_age += dt
 	if life > 0.0:
 		if fade_out:
 			modulate.a = alpha * clampf((life - _age) / (life - fade_hold), 0.0, 1.0)
