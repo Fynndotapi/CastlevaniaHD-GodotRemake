@@ -26,6 +26,10 @@ static func any(boxes: Array, r) -> bool:   # some box of the list overlaps r (R
 	return first(boxes, r) != null
 
 static func overlap(a, b) -> bool:   # Rect2 / HitQuad / HitCircle pair (two quads: bounding rect of one, not needed by any caller yet)
+	if a is HitCircle and b is HitCircle:
+		# Native pair dispatcher 0x823c5528: do not substitute one circle's bounds.
+		var radius: float = a.radius + b.radius
+		return a.center.distance_squared_to(b.center) <= radius * radius
 	if a is HitCircle:
 		return a.intersects(b if b is Rect2 else b.bounds())
 	if b is HitCircle:

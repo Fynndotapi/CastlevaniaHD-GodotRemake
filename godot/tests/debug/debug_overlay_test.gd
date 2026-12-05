@@ -59,6 +59,9 @@ func _init() -> void:
 	d._add(HitQuad.new(PackedVector2Array([Vector2(0, 0), Vector2(10, 2), Vector2(8, 12), Vector2(-2, 10)])), "attack")
 	d._add(HitQuad.new(PackedVector2Array([Vector2(5, 5), Vector2(5, 5), Vector2(5, 5), Vector2(5, 5)])), "attack")   # degenerate: listed, drawn as outline only
 	th.check("HitQuad boxes listed with corners and bounds", d.boxes().size() == nb + 2 and d.boxes()[nb].has("pts") and d.boxes()[nb].rect == Rect2(-2, 0, 12, 12), str(d.boxes().slice(nb)))
+	var nc := d.boxes().size()
+	d._add(HitCircle.new(Vector2(20, 30), 6.0), "hurt")
+	th.check("circle keeps its collision shape instead of drawing its bounding square", d.boxes()[nc].get("center") == Vector2(20, 30) and d.boxes()[nc].get("radius") == 6.0)
 	var ev := InputEventKey.new()
 	ev.keycode = KEY_F3
 	ev.pressed = true
