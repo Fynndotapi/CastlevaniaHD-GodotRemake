@@ -94,6 +94,36 @@ func _init() -> void:
 	var l0 := GimmickBreakWall.add_to(so, {"x": 64, "y": 64, "params": [0, 0, 0, 0, 0, 0, 0, 0, 0.0]})
 	var lf := GimmickBreakWall.add_to(so, {"x": 64, "y": 64, "params": [0, 0, 0, 0, 0, 0, 0, 3, 0.0]})
 	th.check("p7 = 0 -> layer 0, other -> FRONT; reveal markers one step above", l0.layer == 0 and lf.layer == 5 and lf._markers.z_index == lf.z + 1)
+	# fix 13: Init 0x8237b750 snaps x like y (down to 16 px)
+	var sx := GimmickBreakWall.add_to(so, {"x": 1240, "y": 64, "params": [0, 0, 0]})
+	th.check("fix 13: a wall placed at x 1240 sits at 1232", sx.position == Vector2(1232, 64), str(sx.position))
+	# fix 14: with a p3..p6 rect the picture stays at the placed position; cells / hit box / wall point use the rect
+	var left_before := hit.tile_px(320 + 1, 321)
+	var rw := GimmickBreakWall.add_to(so, {"x": 320, "y": 320, "params": [0, 0, 0, 16, 0, 48, 64]})
+	var cells_ok := hit.tile_px(320 + 16 + 1, 321) == GimmickBreakWall.CELL_SOLID and hit.tile_px(320 + 1, 321) == left_before
+	th.check("fix 14: picture at the placed position, rect (16, 0, 48, 64) from x + 16", rw.spr.position == Vector2.ZERO and rw.position == Vector2(320, 320) \
+		and rw.rect() == Rect2(336, 320, 32, 64) and rw.hurt_rect() == rw.rect() and cells_ok, "%s %s" % [rw.rect(), cells_ok])
+	# fix 12: hit dust = 4 puffs on each diagonal of the picture box (0x8237cc78 -> 2 x 0x82372ef0)
+	seed(12345)
+	var pb := sx.picture_box()
+	var diag := [[pb.position + pb.size * Vector2(0.2, 0.2), pb.position + pb.size * Vector2(0.8, 0.8)], [pb.position + pb.size * Vector2(0.2, 0.8), pb.position + pb.size * Vector2(0.8, 0.2)]]
+	var dp := sx.dust()
+	var per := [0, 0]
+	var near_ok := dp.size() == 8
+	for i in dp.size():
+		var ab: Array = diag[i / 4]
+		var s: float = (ab[0] as Vector2).distance_to(ab[1]) / 3.0
+		var d: Vector2 = ((ab[1] as Vector2) - (ab[0] as Vector2)).normalized()
+		var rel: Vector2 = (dp[i] as Node2D).position - (ab[0] as Vector2)
+		var along := rel.dot(d)
+		var off := absf(rel.dot(Vector2(-d.y, d.x)))
+		if off <= 0.8 * s + 0.01 and absf(along - float(i % 4) * s) <= 0.2 * s + 0.01:
+			per[i / 4] += 1
+		else:
+			near_ok = false
+	th.check("fix 12: dust = 4 puffs per picture diagonal, each within 0.8 s of its line and 0.2 s of its step", near_ok and per == [4, 4], str(per))
+	for p in dp:
+		(p as Node).queue_free()
 	# online: the host relay applies the hit on every console, the item spawns there too (world events)
 	var ow := GimmickBreakWall.add_to(so, {"x": 3200, "y": 160, "params": [0, 0, 0x00d0017, 0, 0, 0, 0]})
 	var got2 := [-1]

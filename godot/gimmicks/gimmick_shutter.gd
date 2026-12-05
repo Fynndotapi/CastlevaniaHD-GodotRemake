@@ -145,7 +145,7 @@ func step(dt: float) -> void:
 				state = 2
 				dir = not dir
 				t = 0.0
-				SePlayer.play(SE_START, Vector2(sx, y))   # 0xef
+				SePlayer.play(SE_START, rect().get_center())   # 0xef at the collider centre (fix 5)
 		2:
 			t += dt
 			var k := t / dur
@@ -154,7 +154,7 @@ func step(dt: float) -> void:
 				state = 3
 				t = 0.0
 				k = 1.0
-				SePlayer.play(SE_END, Vector2(sx, y))   # 0xee
+				SePlayer.play(SE_END, rect().get_center())   # 0xee at the collider centre, last frame's box (y is updated below; fix 5)
 			if not dir:
 				k = 1.0 - k
 			y = y_closed + (y_open - y_closed) * k

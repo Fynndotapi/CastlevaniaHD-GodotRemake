@@ -54,6 +54,7 @@ const VOICE_SUFFIX := {1: "ATK1", 2: "ATK2", 3: "ATK3", 4: "ATK4", 5: "ATK5", 6:
 static var _data: Dictionary = {}
 static var _host: Node = null
 static var played: Array = []      # last cues started (tests / debug), newest last
+static var played_pos: Array = []  # their positions (null = non-positional), same order as played (tests)
 static var enabled := true
 static var _loops: Array = []   # looping players handed out by play_loop_cue (stop_loops cuts the ones still alive)
 ## [0x8291cb80]: the XACT variable index 7..11 (CameraMode_01_Small .. CmaeraMode_05_All) picked by the camera zoom at every SetMode (0x82598bb8)
@@ -264,8 +265,11 @@ static func play_cue(cue_name: String, pos = null) -> void:
 	if cue_name == "":
 		return
 	played.append(cue_name)
+	played_pos.append(pos)
 	if played.size() > 64:
 		played.pop_front()
+	while played_pos.size() > played.size():   # tests clear `played` alone; keep the two aligned at the newest end
+		played_pos.pop_front()
 	if not enabled:
 		return
 	var s := stream(cue_name)

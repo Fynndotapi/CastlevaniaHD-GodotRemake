@@ -56,6 +56,19 @@ func _init() -> void:
 	s2.message(true)
 	s2.step(1.0 / 60.0)
 	th.check("SE 0xef when the move starts", SePlayer.played.has(SePlayer.cue(0xef)) and not SePlayer.played.has(SePlayer.cue(0xee)), SePlayer.cue(0xef))
-	for i in 70: s2.step(1.0 / 60.0)
+	var i_start := SePlayer.played.rfind(SePlayer.cue(0xef))
+	var want_start := s2.rect().get_center()
+	th.check("fix 5: SE 0xef at the collider centre (x + 7.5, y + 1 + (h - 34) / 2)", i_start >= 0 and SePlayer.played_pos[i_start] is Vector2 \
+		and (SePlayer.played_pos[i_start] as Vector2).distance_to(want_start) < 0.01 and absf(want_start.x - (s2.sx + 7.5)) < 0.01, "%s vs %s" % [SePlayer.played_pos[i_start] if i_start >= 0 else null, want_start])
+	var prev_box := s2.rect()
+	var end_pos = null
+	for i in 70:
+		prev_box = s2.rect()
+		var n0 := SePlayer.played.size()
+		s2.step(1.0 / 60.0)
+		if end_pos == null and SePlayer.played.size() > n0 and SePlayer.played[-1] == SePlayer.cue(0xee):
+			end_pos = SePlayer.played_pos[-1]
+			break
 	th.check("SE 0xee when it ends", SePlayer.played.has(SePlayer.cue(0xee)), SePlayer.cue(0xee))
+	th.check("fix 5: SE 0xee at the last frame's collider centre", end_pos is Vector2 and (end_pos as Vector2).distance_to(prev_box.get_center()) < 0.01, "%s vs %s" % [end_pos, prev_box.get_center()])
 	th.finish()

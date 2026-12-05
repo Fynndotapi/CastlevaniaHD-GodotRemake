@@ -1,5 +1,6 @@
 # attackBreakWall (class 14, ctor 0x8237b500, vtable 0x821e58a0), docs/gimmicks/attackBreakWall.md.
-# Position snapped down to 16 px; picture data/gimmick/bwall/bwall<p0>_<p1>; rect = p3..p6 when given, else the picture size.
+# Position: x and y snapped down to 16 px (Init 0x8237b750); picture data/gimmick/bwall/bwall<p0>_<p1>, drawn at the snapped position with its texture
+# size (draw 0x8237c278); rect = p3..p6 (offset from the position) when given, else the picture box: cells, hit box and wall point use the rect.
 # Solid while standing: every 16 px cell of the rect is written into the stage collision grid as tile type 3 (request +0x1ac = 1) and as type 0
 # at the break (request 2), listing 0x8237ba94..0x8237bac4, so players, enemies and shots all collide with it (no mover). Player attacks:
 # 3 hits (+0x19c), each new hit starts a cool-down = the hitting region's re-hit time (+0x1a0; 0.5 s when it has none; power 0 counts); hits
@@ -10,8 +11,8 @@
 # Reveal (+0x1b0, 0x8237ba10): set while the local player has a soul of class 0x0b (Peeping Eye) in equip word 13, 12, 6 or 7 (table 0x821d7a30); the
 # draw 0x8237ced0 then keeps 3 pulsing markers at the wall point (+0x104 / +0x108), staggered by -0.4 s (0x821dfbd0) on a 1.2 s cycle (0x821c0710):
 # k = clamp(t / 1.2), v = sin(2 pi k + pi / 4), colour alpha = 192 + 48 v, second alpha 64 + 48 v, size 14 + 2 v (0x821c0324, 0x82103bec,
-# 0x821d6c94, 0x821d8f38 = 2, 0x821da734); the markers copy the wall's (layer, depth) + 100 / + 200. INFERRED: the wall point taken as the rect
-# centre; the marker sprite (object 0x82234c70 with anim 5, sheet not traced) is drawn as a white ring.
+# 0x821d6c94, 0x821d8f38 = 2, 0x821da734); the markers copy the wall's (layer, depth) + 100 / + 200. The wall point = position + rect centre (Init,
+# CONFIRMED); the markers are drawn as filled discs (fix 10).
 # Grid debris + markers read 2026-11-16 (docs/gimmicks/attackBreakWall.md "Grid debris emitter RE"); marker discs = yellow centre / white rim gradient, debris puff = p_com00 anim 0x21 (batch 5, fix 10-11).
 class_name GimmickBreakWall extends StageMover
 signal broke(wall, item_id)
@@ -22,7 +23,9 @@ var cool := 0.0                     # +0x1a0
 var next_rehit := 0.0               # the hitting region's re-hit time (hit record +0x1c), set by the attack right before take_hit; 0 = none
 var broken := false
 var item_id := 0
-var size := Vector2(64, 64)
+var size := Vector2(64, 64)         # rect size (p3..p6, else the picture size)
+var rect_off := Vector2.ZERO        # rect offset (p3, p4) from the snapped position
+var pic_size := Vector2(64, 64)     # picture box size = texture size (dust, draw)
 var spr: Sprite2D = null
 var hit_grid: StageHit = null       # the stage collision grid the cells are written into
 var layer := 5                      # +0x1b4 (Init p7: 0 -> 0, 1 -> 2, else 5; default 5 FRONT)
@@ -46,7 +49,8 @@ const DEBRIS_MAX := 5.0                # +0x4c
 # Dust on a hit that does not break the wall (0x8237cc78 -> 2 x 0x82372ef0(0.2, 0.8, .., 4) -> 0x82372d80, CONFIRMED 2026-10-24; was read as a
 # "shake"): 8 puffs, each a p_com00 particle (class 0x8222dd18) with anim 0x21 (ani_smoke02), colour 0xcccccc, life rand(0.5, 1.5) s fading out,
 # scale rand(0.5, 0.8) growing by rand(0.2, 1.0), rising at rand(2, 16) px/s (0x82103838, 0x821c67c8, 0x821c497c, 0x82103d38, 0x821d8f38,
-# 0x821bdd38). INFERRED: the puffs are spread over the wall rect (the two point ranges come from stack values the decompile does not show).
+# 0x821bdd38). Placement (fix 12, read 2026-12-05): 4 puffs on each diagonal of the picture box (snapped position, texture size, not the rect),
+# A1 = (0.2 w, 0.2 h) -> B1 = (0.8 w, 0.8 h) and A2 = (0.2 w, 0.8 h) -> B2 = (0.8 w, 0.2 h); see puff_line().
 const DUST_ANIM := 0x21
 const DUST_COUNT := 8
 const COM := "res://assets/fx/common/com00"
@@ -67,7 +71,7 @@ class Markers extends Node2D:
 	func _draw() -> void:
 		if wall == null or not wall.revealed:
 			return
-		var c := wall.size * 0.5
+		var c := wall.rect_off + wall.size * 0.5   # the wall point +0x104 / +0x108
 		for i in 3:
 			var t := fposmod(wall.reveal_t + GimmickBreakWall.REVEAL_STAGGER * i, GimmickBreakWall.REVEAL_PERIOD)
 			var m := GimmickBreakWall.marker(t)
@@ -89,7 +93,7 @@ static func z_for(lay: int, dep: float) -> int:
 static func add_to(so: Node, o: Dictionary) -> GimmickBreakWall:
 	var p: Array = o.params
 	var b := GimmickBreakWall.new()
-	b.position = Vector2(int(o.x), (int(o.y) >> 4) << 4)
+	b.position = Vector2((int(o.x) >> 4) << 4, (int(o.y) >> 4) << 4)   # fix 13: Init snaps x like y
 	var tex := "%s/bwall%02d_%02d.png" % [DIR, int(p[0]), int(p[1])]
 	if ResourceLoader.exists(tex):
 		b.spr = Sprite2D.new()
@@ -97,8 +101,9 @@ static func add_to(so: Node, o: Dictionary) -> GimmickBreakWall:
 		b.spr.texture = load(tex)
 		b.add_child(b.spr)
 		b.size = b.spr.texture.get_size()
+		b.pic_size = b.size
 	if p.size() >= 7 and int(p[3]) < int(p[5]) and int(p[4]) < int(p[6]):   # rect only when x0 < x1 and y0 < y1 (Init 0x8237b750)
-		b.position += Vector2(int(p[3]), int(p[4]))
+		b.rect_off = Vector2(int(p[3]), int(p[4]))   # fix 14: the picture stays at the position, only the rect moves
 		b.size = Vector2(int(p[5]) - int(p[3]), int(p[6]) - int(p[4]))
 	if p.size() >= 8:   # p7 = draw layer: 0 -> 0, 1 -> 2 (BG), else 5 (FRONT)
 		b.layer = 0 if int(p[7]) == 0 else (2 if int(p[7]) == 1 else 5)
@@ -138,7 +143,21 @@ func _write_cells(t: int) -> void:
 	hit_grid.invalidate_movers()
 
 func rect() -> Rect2:
-	return Rect2(position, size)
+	return Rect2(position + rect_off, size)
+
+func picture_box() -> Rect2:
+	return Rect2(position, pic_size)
+
+# Puff line 0x82372ef0 (n puffs from a to b): puff i at a + d (i s + rand(-0.2, 0.2) s) + nrm rand(-0.8, 0.8) s, d = unit(b - a), nrm = its normal,
+# s = |b - a| / (n - 1). Used twice by the hit dust 0x8237cc78 (the two picture diagonals).
+static func puff_line(a: Vector2, b: Vector2, n: int) -> Array:
+	var out := []
+	var s := a.distance_to(b) / float(maxi(n - 1, 1))
+	var d := (b - a).normalized() if a != b else Vector2.RIGHT
+	var nrm := Vector2(-d.y, d.x)
+	for i in n:
+		out.append(a + d * (float(i) * s + randf_range(-0.2, 0.2) * s) + nrm * (randf_range(-0.8, 0.8) * s))
+	return out
 
 func hurt_rect() -> Rect2:
 	return rect()
@@ -257,8 +276,8 @@ func _debris(push: Vector2) -> Array:
 			var uv := PackedVector2Array()
 			for v in q:
 				rel.append(v - mid)
-				uv.append(v / tsz)   # draw_polygon uvs are normalised; the wall's texture pixels = rect pixels
-			d.pieces.append({"c": position + mid, "vel": dir.rotated(randf_range(-DEBRIS_SPREAD, DEBRIS_SPREAD)) * randf_range(DEBRIS_SPEED.x, DEBRIS_SPEED.y),
+				uv.append((v + rect_off) / tsz)   # draw_polygon uvs are normalised; the picture sits at the position, the rect at + rect_off
+			d.pieces.append({"c": position + rect_off + mid, "vel": dir.rotated(randf_range(-DEBRIS_SPREAD, DEBRIS_SPREAD)) * randf_range(DEBRIS_SPEED.x, DEBRIS_SPEED.y),
 				"ang": 0.0, "spin": randf_range(DEBRIS_SPIN.x, DEBRIS_SPIN.y), "poly": rel, "uv": uv, "alpha": 1.0, "alive": true})
 			out.append(d.pieces[-1])
 	_so.add_child(d)
@@ -273,7 +292,11 @@ func dust() -> Array:
 	if _com == null:
 		_com = OpdLoader.load_object(COM)
 		_com_mat = OpdLoader.make_material(COM)
-	var r := rect()
+	var pb := picture_box()
+	var o := pb.position
+	var w := pb.size
+	var spots: Array = puff_line(o + w * Vector2(0.2, 0.2), o + w * Vector2(0.8, 0.8), DUST_COUNT / 2) \
+		+ puff_line(o + w * Vector2(0.2, 0.8), o + w * Vector2(0.8, 0.2), DUST_COUNT / 2)
 	var n := "a%03d" % DUST_ANIM
 	for i in DUST_COUNT:
 		var s := StepSprite.new()
@@ -284,7 +307,7 @@ func dust() -> Array:
 		s.offset = _com.get_meta("offsets")[n][0]
 		s.frame_changed.connect(func(): s.offset = _com.get_meta("offsets")[n][s.frame])
 		s.self_modulate = Color8(0xcc, 0xcc, 0xcc)
-		s.position = Vector2(randf_range(r.position.x, r.end.x), randf_range(r.position.y, r.end.y))
+		s.position = spots[i]
 		s.z_index = DrawOrder.FRONT
 		var life := randf_range(0.5, 1.5)
 		var s0 := randf_range(0.5, 0.8)
