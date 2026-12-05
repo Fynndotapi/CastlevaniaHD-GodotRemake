@@ -115,10 +115,57 @@ func _run() -> void:
 	for r in b.records:
 		th.check("glow records all dead", r.dead)
 		break
+	# fix 11: a Final Guard box on the master beam is found first and hides the crossing
+	a.set_angle(deg_to_rad(60.0))
+	b.set_angle(deg_to_rad(60.0))
+	await _frames(2)
+	th.check("both at 60 deg: crossing on again", b.crossing)
+	var fg := SomaSoulFinalGuard.new()
+	fg.position = b.lamp() + b.beam_dir() * 100.0
+	so.add_child(fg)
+	var sparks0: int = b.sparks
+	await _frames(30)
+	th.check("Final Guard box on the master beam: no crossing, no sparks", not b.crossing and b.sparks == sparks0, str(b.sparks, " ", sparks0))
+	fg.finish()
+	await _frames(2)
+	th.check("box gone: a new contact, crossing on with the clocks restarted", b.crossing and b.c_spark < 0.1 and b.c_point < 0.1, str(b.c_spark))
+	var fg2 := SomaSoulFinalGuard.new()   # a box that does not touch the master beam does not hide it
+	fg2.position = b.lamp() + Vector2(0, 300)
+	so.add_child(fg2)
+	await _frames(2)
+	th.check("Final Guard box off the beam: crossing stays", b.crossing)
+	fg2.finish()
+	# fix 12: stage start gate (the stepper and the crossing wait for the stage start)
+	var so2 := StageObjects.new()
+	root.add_child(so2)
+	so2.session = StageSession.new()
+	so2.session.hud = Hud.create([])
+	var a2 := GimmickSearchLight.add_to(so2, {"x": 1344, "y": 1952, "params": [4294967295]})
+	var b2 := GimmickSearchLight.add_to(so2, {"x": 2624, "y": 1952, "params": [1]})
+	a2.message(true)
+	await _frames(5)
+	th.check("before the stage start: a press does not step the index", a2.index == 0 and not a2.started)
+	b2.index = 6
+	b2.set_angle(deg_to_rad(60.0))
+	a2.manual = true
+	a2.set_angle(deg_to_rad(60.0))
+	await _frames(3)
+	th.check("before the stage start: no crossing", not b2.crossing)
+	so2.session.hud.timer_started = true
+	await _frames(3)
+	th.check("after the stage start: the crossing runs", a2.started and b2.started and b2.crossing)
+	a2.manual = false
+	a2.message(true)
+	await _frames(3)
+	th.check("after the stage start: a press steps the index", a2.index == 1, str(a2.index))
 	# removing the lamps: no glow-record / effect node of theirs stays behind
 	a.queue_free()
 	b.queue_free()
 	await _frames(5)
+	for i in 600:   # the effects of the last crossing live out their own 0.8 s
+		if so.get_children().filter(func(c): return c is FxSprite).is_empty():
+			break
+		await physics_frame
 	var left := 0
 	for c in so.get_children():
 		if c is FxSprite or c is GimmickSearchLight:

@@ -9,7 +9,7 @@
 #   3: 0.1 s, side = target, side message to the children, 0x20c to the sender (unlock) -> 1.
 # - No collision, hit, sound or save. Draw 0x82395c38: three quads (wpicture00_01 / _02 / _03), the first two rotated by the tilt, the third not,
 #   the first additive. Quad helper 0x823961a0 (read 2026-11-14, docs "RE pass 2"): the cone is centred 59 px above the lamp point (oy = 5 - h / 2), _02 / _03 centred on it, the
-#   quads turn about the lamp point by +tilt, layer 3 depths 5065.536 / 5131.072 / 5196.608 (behind the actors). Only the rotation sign follows DirectXMath (INFERRED).
+#   quads turn about the lamp point by +tilt, layer 3 depths 5065.536 / 5131.072 / 5196.608 (behind the actors). The first quad's blend `0x82931b60` = 0x00010106 (additive); the quad offsets default to (0, 0) (`0x82931ac0`); rotation sign CONFIRMED (0x8228e288 roll = FACTS Sprite angle handedness; docs light.md Pass 3).
 class_name GimmickLight extends Node2D
 
 const DIR := "res://assets/gimmicks/wpicture00/"
@@ -106,7 +106,7 @@ class LampLayer extends Node2D:
 		var r := Rect2(c - sz * 0.5, sz)
 		draw_texture_rect(tex, r, false)
 
-func _apply_tilt() -> void:   # quads 1 and 2 turn by the tilt about the lamp point, quad 3 does not; rotation = +tilt (y-up z-roll by -tilt, DirectXMath sign INFERRED)
+func _apply_tilt() -> void:   # quads 1 and 2 turn by the tilt about the lamp point, quad 3 does not; rotation = +tilt (y-up z-roll by -tilt, sign CONFIRMED, docs light.md Pass 3)
 	if body == null:
 		return
 	var kids := body.get_children()

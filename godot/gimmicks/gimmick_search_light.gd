@@ -5,7 +5,7 @@
 #   target = index x 10 deg, the angle turns at 10 deg/s. Beam from L along (-sin(m a), -cos(m a)), 1280 long, 30 wide (neutral region, flags 8, power 0).
 # - The master lamp alone queries the crossing (own beam vs the other beam), makes the effects (5 sparks / 0.02 s, a ring / 0.2 s), the glow records (0.3 s) and the one
 #   circle (r 48, flags 0x80080804, power 500, re-hit 5 s) that wakes Death (flag 0x80000). No sounds. Draw: frame 0 behind, frame 1 in front, additive beam, glow records.
-# INFERRED: the contact test is the overlap of the two 30 px beam quads (the exe queries the neutral region list); the effect anim ids / palette row 8 / lives are CONFIRMED (docs "Crossing effects re-read").
+# Contact test = neutral-list query (docs Pass 3): same as the two-quad overlap except the Final Guard case (fix 11); stage start gate: the stepper and the crossing wait for it (fix 12). The effect anim ids / palette row 8 / lives are CONFIRMED (docs "Crossing effects re-read").
 class_name GimmickSearchLight extends Node2D
 
 const DIR := "res://assets/gimmicks/search00"
@@ -37,10 +37,11 @@ var just_pressed := false          # +0x185
 var turning := false               # +0xe9
 var manual := false                # tests only: set_angle() freezes the stepper
 var other: GimmickSearchLight = null
+var started := true                # base flag vt+0x50 false: the stepper and the crossing run only after the stage start (state 1 -> 2); no stage = started
 var so: StageObjects = null
 var crossing := false              # +0x186
 var was_crossing := false          # +0x187
-var cross_pt := Vector2.ZERO       # +0x1a4 / +0x1a8 (global; never set before the first 0.3 s tick: INFERRED origin)
+var cross_pt := Vector2.ZERO       # +0x1a4 / +0x1a8 (global; exe: uninitialised heap bytes until the first 0.3 s tick; (0, 0) kept, docs Pass 3)
 var c_spark := 0.0                 # +0x190
 var c_ring := 0.0                  # +0x18c
 var c_point := 0.0                 # +0x188
@@ -74,7 +75,13 @@ static func add_to(so: Node, o: Dictionary) -> GimmickSearchLight:
 	g.so = so as StageObjects
 	so.add_child(g)
 	g.build()
+	if g.so != null:
+		g.started = false
+		g.so.on_stage_start(g.stage_start)
 	return g
+
+func stage_start() -> void:   # 0x8247c3b0: Update state 1 -> 2 (beam region and draw run from the load)
+	started = true
 
 func build() -> void:
 	if not FileAccess.file_exists(DIR + "/object.json"):
@@ -170,6 +177,23 @@ func crossing_point() -> Vector2:
 	var r = Geometry2D.segment_intersects_segment(lamp(), beam_end(), other.lamp(), other.beam_end())
 	return r if r != null else Vector2.INF
 
+# Contact test 0x823c4e00 (docs Pass 3): a Final Guard box on the master beam, in the room R at the beam centre or a neighbour of R, is found before room 0 (the other
+# beam), fails the owner check and ends the test: no crossing that update. Without room data every overlap counts.
+func _guard_hides_beam() -> bool:
+	var q := _quad()
+	var centre := (q[0] + q[1] + q[2] + q[3]) * 0.25
+	for n in get_tree().get_nodes_in_group(SomaSoulFinalGuard.GROUP):
+		var g := n as SomaSoulFinalGuard
+		var r := g.guard_rect()
+		if g.dead or Geometry2D.intersect_polygons(q, _rect_poly(r)).is_empty():
+			continue
+		if so == null or so.hit == null or so.hit.scope_sees_px(centre, r.get_center()):
+			return true
+	return false
+
+static func _rect_poly(r: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
 func _beams_touch() -> bool:
 	if other == null:
 		return false
@@ -241,7 +265,8 @@ func _fx(anim: int, at: Vector2, life_s: float) -> FxSprite:
 
 func _physics_process(dt: float) -> void:
 	dt = minf(dt, Player.DT_MAX)
-	_step_angle(dt)
+	if started:
+		_step_angle(dt)
 	for r in records:   # glow records: life 1 s, scale 0.1 -> 1.1
 		if not r.dead:
 			r.alpha -= dt
@@ -252,14 +277,14 @@ func _physics_process(dt: float) -> void:
 		rehit[e] -= dt
 		if rehit[e] <= 0.0 or not is_instance_valid(e):
 			rehit.erase(e)
-	if master:
+	if master and started:
 		_crossing(dt)
 	was_crossing = crossing
 	if beam_node != null:
 		beam_node.queue_redraw()
 
 func _crossing(dt: float) -> void:
-	crossing = _beams_touch()
+	crossing = not _guard_hides_beam() and _beams_touch()
 	if not crossing:
 		return
 	if not was_crossing:

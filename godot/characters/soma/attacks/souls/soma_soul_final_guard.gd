@@ -11,6 +11,7 @@ const RECT_HALF_Y := 24.0
 const RIPPLE_TIME := 0.4
 const COOLDOWN := 0.5
 const SE_RIPPLE := 0x30
+const GROUP := &"final_guard"   # the neutral-list region the SearchLight contact test can find first (docs SearchLight.md Pass 3)
 const TILT := 1.2217305   # 70 degrees
 
 var body_centre := Callable()
@@ -24,6 +25,7 @@ var ripples := 0
 var dead := false
 
 func _ready() -> void:
+	add_to_group(GROUP)
 	z_index = DrawOrder.ENEMY_FIRE
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
