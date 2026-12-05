@@ -57,10 +57,13 @@ static var _queue: Queue
 
 static func queue() -> Queue:
 	if not is_instance_valid(_queue):
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree == null or tree.root == null:
+			return Queue.new()   # no scene tree yet (a test's _init, tools): a throwaway queue that is never processed, so a push is a safe no-op
 		_queue = Queue.new()
 		_queue.name = "RumbleQueue"
 		_queue.process_mode = Node.PROCESS_MODE_ALWAYS   # the exe reader runs every frame
-		(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(_queue)
+		tree.root.add_child.call_deferred(_queue)
 	return _queue
 
 # 0x82444f20(amplitude, duration, motor, shape): ignored while Vibration is off. `save` defaults to the current save.
