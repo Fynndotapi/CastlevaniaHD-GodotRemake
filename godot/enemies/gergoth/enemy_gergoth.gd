@@ -891,21 +891,7 @@ func _turn_boxes() -> Array:
 # half extents (width >> 1, height >> 1) x object scale (1); sx = -1 when the facing mirror XOR the joint's flags bit 3, sy = -1 for its
 # flags bit 4 (jnt2 joint table byte 2 = skeleton.json flipX / flipY; none set on fafni's box joints). Not pts8 byte 4 (the old reading).
 func _pts_box(r: Array) -> Rect2:
-	var j := int(r[5])
-	var flip: bool = jp.flip
-	var jx: float = jp.joint_pos(j).x
-	var a: float = -float(jp.wa[j]) if flip else float(jp.wa[j])
-	var th := a * TAU / 65536.0 + float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
-	var b4 := int(r[4])
-	var jf: Dictionary = jp.sk.joints[j]
-	var sx := -1.0 if flip != bool(jf.get("flipX", false)) else 1.0
-	var sy := -1.0 if bool(jf.get("flipY", false)) else 1.0
-	var d := float(r[2])
-	var cx := position.x + jx + sx * cos(th) * d
-	var cy := position.y + jp.joint_pos(j).y + sy * sin(th) * d
-	var hw := float(int(r[3]) >> 1)
-	var hh := float(b4 >> 1)
-	return Rect2(cx - hw, cy - hh, hw * 2.0, hh * 2.0)
+	return jp.attachment_box(r, position)
 
 func _reset() -> void:
 	_init_legs()

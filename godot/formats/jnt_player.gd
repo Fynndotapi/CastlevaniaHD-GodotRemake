@@ -19,7 +19,6 @@ var step := 0
 var loop := true           # caller flag (bit1 of the play request), not in the file
 var finished := false
 var timer := 0.0
-var _acc := 0.0
 
 func _init() -> void:
 	process_physics_priority = 1000
@@ -74,17 +73,31 @@ func load_dir(dir: String) -> void:
 		sprites.append(s)
 	for k in frames.size():
 		frames[k]["tex"] = load(dir + "/" + frames[k].png) if frames[k].png != null else null
-	# draw order (0x823d01a0): the list is walked from its end, each sprite 0.001 nearer than the last;
-	# list[0] is drawn last = on top.
+	# 0x823d01a0 walks the list backwards, assigning base depth then
+	# subtracting 0.001 for each earlier entry. The render queue sorts ascending
+	# (0x8261bc20) and draws forward (0x8261ae30): list[0] is BEHIND.
+	# Non-positive local ranks preserve that order without lifting enemy parts
+	# above objects at the next global depth band.
 	var d: Array = sk.draw
 	for i in n:
 		sprites[i].visible = false
 	for k in d.size():
-		sprites[int(d[k])].z_index = d.size() - k
+		sprites[int(d[k])].z_index = k - (d.size() - 1)
 		sprites[int(d[k])].set_meta("drawn", true)
 	cur_a.resize(n); prev_a.resize(n); cur_l.resize(n); prev_l.resize(n); wa.resize(n)
 	wx.resize(n); wy.resize(n)
 	_set_pose(0)
+
+# Authored relative depth of a joint; use when restoring temporary overlays.
+func joint_draw_z(j: int) -> int:
+	var order: Array = sk.draw
+	var rank := order.find(j)
+	return rank - (order.size() - 1) if rank >= 0 else 0
+
+# Lowest z the player assigns to its joints (the rearmost one, draw list[0]); an overlay
+# the exe draws at "joint depth - 0.001" goes at min_draw_z() - 1 in the owner's space.
+func min_draw_z() -> int:
+	return 1 - maxi(sk.draw.size(), 1)
 
 func anim_count() -> int:
 	return sk.anims.size()
@@ -99,7 +112,7 @@ func use_canvas_rest() -> void:
 	cur_a = keep_a; cur_l = keep_l; prev_a = keep_p; prev_l = keep_pl; from_pose = keep_f
 	_solve()
 
-func play(i: int, do_loop := true, start_step := 0) -> void:
+func play(i: int, do_loop := true, start_step := 0, snap := true) -> void:
 	if i < 0 or i >= sk.anims.size():
 		return
 	anim = i
@@ -107,7 +120,14 @@ func play(i: int, do_loop := true, start_step := 0) -> void:
 	step = clampi(start_step, 0, sk.anims[i].steps.size() - 1)
 	timer = 0.0
 	finished = false
-	_set_pose(int(sk.anims[i].steps[step].pose))
+	if snap:
+		_set_pose(int(sk.anims[i].steps[step].pose))
+	else:
+		# 0x823d13f8, request byte +0x78 == 0: retain current local pose
+		# and use it as the interpolation origin, rather than snapping all parts.
+		from_pose = int(sk.anims[i].steps[step].pose)
+		prev_a = cur_a.duplicate()
+		prev_l = cur_l.duplicate()
 	to_pose = _next_pose()
 	_solve()
 
@@ -132,15 +152,14 @@ func _set_pose(p: int) -> void:
 # Advances on the physics step with the clamped dt (like StepSprite / PlayerBodyAnim), after every logic node (priority 1000), so a boss's
 # logic reads the pose the last step left; docs/ARCHITECTURE.md "Timing".
 func _physics_process(delta: float) -> void:
-	_acc += minf(delta, Player.DT_MAX)
-	while _acc >= TICK:
-		_acc -= TICK
-		tick()
+	# 0x823d1070 adds speed * dt * 60 once per host update. Quantizing
+	# into whole tick() calls changes fractional poses and boundary handling.
+	tick(minf(delta, Player.DT_MAX))
 
 # 0x823d1070 plus the root motion of the anchor joint (see _root_dx)
-func tick() -> void:
+func tick(dt := TICK) -> void:
 	var before := wx.duplicate() if ground_anchor else wx
-	_tick()
+	_tick(dt)
 	if ground_anchor:
 		var a := int(sk.poses[from_pose].anchor)
 		if a >= 0 and a < wx.size():
@@ -152,12 +171,15 @@ func take_root_dx() -> float:
 	_root_dx = 0.0
 	return d
 
-func _tick() -> void:
-	if anim < 0 or finished:
+func _tick(dt := TICK) -> void:
+	if anim < 0:
+		return
+	if finished or speed * dt == 0.0:
+		_solve()   # 0x823d0e48 still solves a held/paused pose
 		return
 	var st := _steps()
 	var dur := float(st[step].dur)
-	timer += speed
+	timer += speed * dt * 60.0
 	if timer >= dur:
 		timer -= dur
 		step += 1
@@ -215,6 +237,28 @@ func _anchor() -> void:
 # joint position in node space (facing applied, anchor offset included)
 func joint_pos(j: int) -> Vector2:
 	return Vector2(-wx[j] if flip else wx[j], wy[j]) + anchor_off
+
+# Shared pts8 hit-region decoder 0x823cf090. Bytes 3/4 are width/height;
+# flip bits belong to the joint table, not to either extent byte.
+# Native pose solve 0x823cffc8 mirrors the solved angle when facing flips.
+# Detached parts supply their own point/rotation and only the vertical flip.
+func attachment_box(r: Array, origin := Vector2.ZERO, detached_point: Variant = null, detached_angle := 0.0, detached_flip_y := false) -> Rect2:
+	var j := int(r[5])
+	var offset := float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
+	var point := origin + joint_pos(j)
+	var angle := (-float(wa[j]) if flip else float(wa[j])) * TAU / 65536.0 + offset
+	var jf: Dictionary = sk.joints[j]
+	var sx := -1.0 if flip != bool(jf.get("flipX", false)) else 1.0
+	var sy := -1.0 if bool(jf.get("flipY", false)) else 1.0
+	if detached_point != null:
+		point = detached_point
+		angle = detached_angle + offset
+		sx = 1.0
+		sy = -1.0 if detached_flip_y else 1.0
+	var distance := float(r[2]) * body_scale
+	var center := point + Vector2(sx * cos(angle), sy * sin(angle)) * distance
+	var half := Vector2(float(int(r[3]) >> 1), float(int(r[4]) >> 1)) * body_scale
+	return Rect2(center - half, half * 2.0)
 
 # Hide / show the skeleton sprite of joint j (an overlay part draws it instead).
 func set_hidden(j: int, on: bool) -> void:

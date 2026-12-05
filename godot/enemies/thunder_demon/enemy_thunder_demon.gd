@@ -105,6 +105,7 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	jp.load_dir(dir)
 	jp.use_pivot = true   # 0x823d01a0 -> 0x823d2648: each joint frame's pivot on its joint point (frdm.md "Draw")
 	jp.position = BODY
+	spr.z_index = jp.z_index + jp.min_draw_z() - 1   # wings: depth jnt - 0.001, behind every joint
 	husk.setup(sf.get_meta("frames")[30] if sf.has_meta("frames") else {}, dir, spr.material)
 	husk.visible = false
 	add_child(husk)
@@ -518,19 +519,7 @@ func contact_boxes() -> Array:
 
 # Same record layout as the Treant / Gergoth (docs/JNT2.md pts8), relative to the jnt object.
 func _pts_box(r: Array) -> Rect2:
-	var j := int(r[5])
-	var jpos := jnt_point() + jp.joint_pos(j)
-	var a: float = -float(jp.wa[j]) if jp.flip else float(jp.wa[j])
-	var th := a * TAU / 65536.0 + float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
-	var b4 := int(r[4])
-	var sx := -1.0 if jp.flip != (((b4 >> 3) & 1) == 1) else 1.0
-	var sy := -1.0 if (b4 & 0x10) != 0 else 1.0
-	var d := float(r[2])
-	var cx := jpos.x + sx * cos(th) * d
-	var cy := jpos.y + sy * sin(th) * d
-	var hw := float(int(r[3]) >> 1)
-	var hh := float(b4 >> 1)
-	return Rect2(cx - hw, cy - hh, hw * 2.0, hh * 2.0)
+	return jp.attachment_box(r, jnt_point())
 
 # Hit handler 0x8235f2d8 (after the base 0x82246df0): a player attack (box flag bit 8) in idle (visible or hidden) takes that player as the
 # target (+0xf3e0) and wakes it (pointer, timer 0 and the enter flag). Godot's receive_hit has no attacker: the base target stands in.

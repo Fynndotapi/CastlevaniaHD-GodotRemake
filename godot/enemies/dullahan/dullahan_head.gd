@@ -211,7 +211,7 @@ func _flame(at: Vector2, scale: float, v: Vector2, base_angle := 0.0) -> void:
 			own._flame_mat.set_shader_parameter("palette_offset", own.FLAME_SHIFT)
 			own._flame_mat.set_shader_parameter("shift_all", true)
 	f.material = own._flame_mat
-	f.z_index = DrawOrder.ENEMY - 1
+	f.z_index = own.z_index + own.jp.z_index + own.jp.min_draw_z() - 1   # behind every body joint (the effect lives in the enemy's parent)
 	f.scale = Vector2.ONE * scale
 	f.flip_x = own.rng.randf_range(0.0, 100.0) < 50.0
 	f._place()

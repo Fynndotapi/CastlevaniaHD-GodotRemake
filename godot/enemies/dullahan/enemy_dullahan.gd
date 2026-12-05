@@ -617,19 +617,7 @@ func contact_boxes() -> Array:   # EnemyBase.contact_damage ignores a dead enemy
 
 # pts8 record as Gergoth's / the Gurkha Master's (docs/JNT2.md)
 func _pts_box(r: Array) -> Rect2:
-	var j := int(r[5])
-	var jpos := jp.joint_pos(j)
-	var a: float = -float(jp.wa[j]) if jp.flip else float(jp.wa[j])
-	var th := a * TAU / 65536.0 + float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
-	var b4 := int(r[4])
-	var sx := -1.0 if jp.flip != (((b4 >> 3) & 1) == 1) else 1.0
-	var sy := -1.0 if (b4 & 0x10) != 0 else 1.0
-	var d := float(r[2])
-	var cx := position.x + jpos.x + sx * cos(th) * d
-	var cy := position.y + jpos.y + sy * sin(th) * d
-	var hw := float(int(r[3]) >> 1)
-	var hh := float(b4 >> 1)
-	return Rect2(cx - hw, cy - hh, hw * 2.0, hh * 2.0)
+	return jp.attachment_box(r, position)
 
 # pts4 record (0x823cf310): u16 angle, distance, joint (INFERRED layout, as pts8 without the size bytes)
 func _pts4_point(r: Array) -> Vector2:
