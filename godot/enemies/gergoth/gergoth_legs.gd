@@ -40,7 +40,7 @@ func _init_legs() -> void:
 		own.jp.frame_override = {}
 		for j in [6, 14]:
 			if own.jp.sprites.size() > j:
-				own.jp.sprites[j].z_index = 0
+				own.jp.sprites[j].z_index = own.jp.joint_draw_z(j)
 	own.leg_a_broken = false
 	own.leg_b_broken = false
 	own.armour_a = own.max_hp * (EnemyGergoth.ARMOUR_FRAC_HARD if own.hard else EnemyGergoth.ARMOUR_FRAC)

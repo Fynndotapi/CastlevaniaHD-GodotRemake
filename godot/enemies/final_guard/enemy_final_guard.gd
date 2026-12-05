@@ -195,7 +195,7 @@ func _go(s: int) -> void:
 	entering = true
 
 func _anim(i: int, loop: bool) -> void:   # jnt +0x6c / +0x74 (0x62 loop, 0x60 once), pause bit cleared
-	jp.play(i, loop)
+	jp.play(i, loop, 0, false)   # exe requests +0x78 = 0: blend from current pose
 	jp.speed = 1.0
 	_prev_step = jp.step
 	_stepped = false

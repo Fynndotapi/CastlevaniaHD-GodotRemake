@@ -1004,21 +1004,8 @@ func receive_hit(power: float, flags := 0, dragon_helm: Array = [], berserker: A
 	return d
 
 # ---- boxes (0x822a81b8) ----
-func _pts_box(r: Array) -> Rect2:   # as Gergoth: 0x823cf090 attachment record
-	var j := int(r[5])
-	var flip: bool = jp.flip
-	var jx: float = jp.joint_pos(j).x
-	var a: float = -float(jp.wa[j]) if flip else float(jp.wa[j])
-	var th := a * TAU / 65536.0 + float((int(r[0]) << 8) | int(r[1])) * TAU / 65536.0
-	var b4 := int(r[4])
-	var sx := -1.0 if flip != (((b4 >> 3) & 1) == 1) else 1.0
-	var sy := -1.0 if (b4 & 0x10) != 0 else 1.0
-	var d := float(r[2]) * SCALE
-	var cx := position.x + jx + sx * cos(th) * d
-	var cy := position.y + jp.joint_pos(j).y + sy * sin(th) * d
-	var hw := float(int(r[3]) >> 1) * SCALE
-	var hh := float(b4 >> 1) * SCALE
-	return Rect2(cx - hw, cy - hh, hw * 2.0, hh * 2.0)
+func _pts_box(r: Array) -> Rect2:
+	return jp.attachment_box(r, position)
 
 func boxes() -> Array:   # body + contact boxes (all 16 records have flags 3)
 	if state == S_DEATH or jp == null or jp.wx.is_empty():

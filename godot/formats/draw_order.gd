@@ -15,10 +15,12 @@ const STAGE_BG := -2100      # _bg.arc, depth 10000
 const GEAR_DECO := -2005     # gearobj / gear0: layer 2 (BG band), depths 20000 / 20065.535 / 20131.072 / 20196.608 (runtime globals [0x82922664 / b0 / b4 / 70], read 2026-11-16): in front of the fg tiles (15065.536), behind the candles (20589.824); gear_z() = + 0 .. 3
 const STAGE_FG := -2050      # _fg.arc (walls / floors), depth 15065.536
 const BG_OBJECT := -2000     # candles: layer obj+0x128 = 2, depth 20589.824 + index*0.001 (in front of the tiles)
+# Reserve at least 255 local ranks below ENEMY for the joint format's byte-sized draw list.
+# Local joint depth must not cross ENEMY_LOW or the background/gimmick bands.
 # layer 3 SRN2D_ORTHO2D: characters, enemies, shots (sprite default layer 3, ctor 0x823d2280)
-const ENEMY_BACK := -40      # enemy parts given a small explicit depth by part vt+0x78 (Moldy Corpse threads 1.1, cap pieces 0.8): first in layer 3
-const ENEMY_LOW := -25       # enemy parts at depth 5000 (DLC FuHbsr / FcGuillotine part records): behind the other enemies, in front of the gimmicks
-const GIMMICK := -30        # Godot gimmicks without their own value: behind the characters (INFERRED, per-class layers in STAGES.md)
+const ENEMY_BACK := -1000      # enemy parts given a small explicit depth by part vt+0x78 (Moldy Corpse threads 1.1, cap pieces 0.8): first in layer 3
+const ENEMY_LOW := -400       # enemy parts at depth 5000 (DLC FuHbsr / FcGuillotine part records): behind the other enemies, in front of the gimmicks
+const GIMMICK := -700        # Godot gimmicks without their own value: behind the characters (INFERRED, per-class layers in STAGES.md)
 const ENEMY := -20           # enemy sprite parts: depth 10000 + index*0.001 (0x8223f810)
 const ENEMY_FIRE := -15      # Bone Pillar fireball: explicit depth 10000 (0x8292b0d0) + 65.536 / + 131.07 (draw 0x824da8e8): in front of the enemy parts, behind the players
 const PLAYER := 0            # player sprite: depth 15000 + player slot (0x824476b8)
