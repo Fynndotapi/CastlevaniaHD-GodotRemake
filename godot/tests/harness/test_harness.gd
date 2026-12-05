@@ -96,6 +96,12 @@ func wait_seconds(seconds: float) -> void:
 		await tree.physics_frame
 		frames += 1
 
+# ---- stand-ins
+# A player that StageObjects.setup can take: gimmicks (lever, fountain, push box, ...) read body_rect(), a bare Node2D raises SCRIPT ERRORs.
+class BodyStandIn extends Node2D:
+	func body_rect() -> Rect2:
+		return Rect2(position + Vector2(-4, -39), Vector2(8, 39))
+
 # ---- stage maps
 # A hit map with one solid floor row (type 3) whose top is at floor_y (a multiple of 16), `tiles` tiles wide: the ground of the base terrain tests.
 static func flat_floor(floor_y: int, tiles := 100) -> StageHit:

@@ -124,7 +124,7 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	add_child(jp)
 	jp.load_dir(dir)
 	jp.z_index = 1
-	spr.z_index = -1          # wings: depth -0.001 behind the skeleton (Init 0x8234d5f0)
+	spr.z_index = jp.z_index + jp.min_draw_z() - 1   # wings: depth -0.001 behind the skeleton (Init 0x8234d5f0), i.e. behind every joint
 	_place_sprite()
 
 func _pivot_x() -> float:

@@ -729,6 +729,7 @@ func contact_damage(player_rect: Rect2, player_def: float, player_mnd: float, pl
 func _pts_box(r: Array) -> Rect2:
 	return jp.attachment_box(r, jnt_point())
 
+# pts4 record (0x823cf310): u16 angle, distance, joint (INFERRED layout, as pts8 without the size bytes)
 func _pts4_point(r: Array) -> Vector2:
 	# Attached pts4 decoder 0x823cf310 shares the pts8 centre calculation.
 	return jp.attachment_box([r[0], r[1], r[2], 0, 0, r[3], 0, 0], jnt_point()).get_center()

@@ -5,7 +5,7 @@ var th := TestHarness.new(self)
 
 func _init() -> void:
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
-	var p := Node2D.new()
+	var p := TestHarness.BodyStandIn.new()
 	p.position = Vector2(400, 400)
 	root.add_child(p)
 	var so := StageObjects.new()

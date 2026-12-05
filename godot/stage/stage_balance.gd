@@ -1,15 +1,14 @@
 ﻿# balance (scale with two pans, set.dat class 5, ctor 0x8237d620, vtable 0x821e5968), docs/gimmicks/balance.md, roadmap M1/46.
 # p0 = gap between the pans' inner edges (x -/+ p0/2), p1 = chain length, max travel = max(p1 - 32, 0) (+0xfc).
 # Weigh 0x8237ed70: sum of rider weights, left minus right. Move 0x8237dae0: heavier pan sinks, other rises at 40 px/s
-# (0x821d8f34), 0.4 s delay when the heavy side changes (0x821c06c4), empty -> back to level at 40 px/s.
+# (0x821d8f34), empty -> back to level at 40 px/s; 0.4 s wait (0x821c06c4) whenever the direction code changes.
 # SE_GM_TENBIN_KASHIGU 0xf1 every 1.0 s while moving (counted in `se_count` / signal `se`, played at the scale's position).
 # Pan box 0x8237f228 (CONFIRMED): [cx-24, ty]..[cx+24, ty+8], cx = x -/+ (p0/2 + 24), ty = y + p1 + 121 + off (left) / - off (right);
 # positive off = left pan lower (constants 0x821df934 = 121, 0x821cba90 = 24). The pans are the ONE-WAY kind (0x20000001, collider 0x82372cf8; stand from above, solid = false).
-# Move probe (0x8237dae0, read 2026-11-14): when the integer offset changes by d, the SINKING pan's box (x0 + 4 .. x1 - 4) shifted down by d is probed: the bottom line
+# Move probe (0x8237dae0, read 2026-11-14): when the integer offset changes by d (also on the return), the SINKING pan's box (x0 + 4 .. x1 - 4) shifted down by d is probed: the bottom line
 # (y1 + d) with 0x823c37d0 mode 0x201 (room boxes only: other platforms; StageHit.ray_hit takes 0x200 as "skip tiles"), else the top line (y0 + d) with mode 0x101
-# (tiles only); on a hit the floor probe 0x823c2d80 at the line's left end (a room-box hit: INFERRED the same point) gives depth = -ofs (minus 8 when > 8) and the
-# step becomes d - depth (depth 0 = no change). So the pan stops when its TOP reaches the floor tiles. Each player weighs 1 (0x204 weight +0x1c = 1, the player move step 0x82457b80, CONFIRMED 2026-11-15);
-# the delay also applies when starting from level/rest (INFERRED).
+# (tiles only); on a hit the floor probe 0x823c2d80 (tile: at the walk point that hit; room box: at the line's left end) gives depth = -ofs (minus 8 when > 8) and the
+# step becomes d - depth (depth 0 = no change). So the pan stops when its TOP reaches the floor tiles. Each player weighs 1 (0x204 weight +0x1c = 1, the player move step 0x82457b80, CONFIRMED 2026-11-15).
 # Enemies are never weighed (they never send 0x204, FAITHFUL). Online: weigh / net_recv replicate the weights (host total + per-slot list; layout M5/30 INFERRED).
 # Draw 0x8237e1b8 (read 2026-11-16, balance.md "Draw read", CONFIRMED unless tagged; `BalanceDraw`): beam frame 0 rotated off / 24 rad at (X -+ half, Y + 48); hooks anim 1 / 2 (9 / 10
 # while moving) at (X -+ half, Y); pans frame 3 + frame 8 at (X -+ (half + 24), Y + 48 + len +- off); chain = one textured item (libra_chain 2 x 2 atlas, links tile-size quads): top run
@@ -30,7 +29,7 @@ var dist := 0.0       # p0
 var chain := 0.0      # p1
 var max_travel := 0.0 # +0xfc
 var offset := 0.0     # +0x100: positive = left pan lower, right pan higher
-var side := 0         # current heavier side: -1 left heavy, +1 right heavy, 0 balanced/empty
+var code := 0         # +0x10c direction code: 1 offset rising, 2 falling, 0 not moved yet
 var wait := 0.0
 var se_t := 0.0
 var se_count := 0
@@ -142,28 +141,35 @@ func net_recv(word: int, slot: int) -> void:
 
 func step(dt: float, players: Array) -> void:   # 0x8237dae0
 	var wsum := weigh(players)
-	var s := 0 if wsum == 0 else (-1 if wsum > 0 else 1)
-	if s != side:
-		side = s
-		wait = DELAY if s != 0 else 0.0
-	var target := 0.0
-	if side == -1: target = max_travel      # left heavy: left sinks (offset > 0)
-	elif side == 1: target = -max_travel
+	var c := _direction(wsum)
+	if c != code:   # also the start of a return to level
+		code = c
+		wait = DELAY
 	if wait > 0.0:
 		wait -= dt
 		_set_moving(false, dt)
 		return
+	var target := max_travel * signf(wsum)   # left heavier: left sinks (offset > 0); empty: level
 	var before := offset
 	offset = move_toward(offset, target, SPEED * dt)
-	if side != 0 and int(offset) != int(before):
+	if int(offset) != int(before):
 		offset = _probe(before, offset)
 	_set_moving(offset != before, dt)
 
-# 0x8237dae0 probe of the sinking pan (left when side == -1, right when side == +1): returns the offset after the floor stop.
+# Direction code +0x10c: 1 = offset rising (left heavier, or empty below level), 2 = falling; empty and level keeps the old code.
+func _direction(wsum: int) -> int:
+	if wsum > 0 or (wsum == 0 and offset < 0.0):
+		return 1
+	if wsum < 0 or offset > 0.0:
+		return 2
+	return code
+
+# 0x8237dae0 probe of the pan moving down (code 1: left, code 2: right): returns the offset after the floor stop.
+# The floor probe runs where the line probe hit: the walk point for a tile, the line's left end for a room box (0x8237df50).
 func _probe(old: float, new: float) -> float:
 	if hit == null:
 		return new
-	var pan: Pan = left if side == -1 else right
+	var pan: Pan = left if code == 1 else right
 	var d := absi(int(new) - int(old))
 	var r := pan.rect()
 	var x0 := int(r.position.x) + 4
@@ -175,18 +181,17 @@ func _probe(old: float, new: float) -> float:
 	hit.movers = hit.movers.filter(func(m): return m != left and m != right)
 	var hit_it := hit.ray_hit(Vector2(x0, y1), Vector2(x1, y1), 0x201)   # room boxes only (other platforms)
 	hit.movers = own
-	var py := y1
+	var at := Vector2(x0, y1)
 	if not hit_it:
-		hit_it = hit.ray_hit(Vector2(x0, y0), Vector2(x1, y0), 0x101)   # tiles only
-		py = y0
-	if not hit_it:
+		at = hit.ray_cast(Vector2(x0, y0), Vector2(x1, y0), 0x101)   # tiles only
+	if at == Vector2.INF:
 		return new
-	depth = -hit.floor_ofs(x0, py)
+	depth = -hit.floor_ofs(int(at.x), int(at.y))
 	if depth > 8:
 		depth -= 8
 	if depth == 0:
 		return new
-	return old + (d - depth) if side == -1 else old - (d - depth)
+	return old + (d - depth) if code == 1 else old - (d - depth)
 
 func _set_moving(m: bool, dt: float) -> void:
 	if m and not moving:

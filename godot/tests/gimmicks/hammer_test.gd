@@ -61,13 +61,16 @@ func _init() -> void:
 	h.message(true)   # a pull while not ready is stored: the exe clears the trigger only in state 1
 	var t2 := _until(h, 3, 1.0)
 	th.check("release lasts 0.2 s then the swing starts", absf(t2 - 0.2) < 0.03 and h.strike_on, "t=%.3f" % t2)
+	th.check("fix 12: latch fully slid at the end of the release", h.latch_k == 0.0, str(h.latch_k))
 	var ts := _until(h, 4, 5.0)
 	th.check("swing reaches A1 = 1.0996 (pendulum time)", h.state == 4 and absf(h.angle - GimmickHammer.A1) < 1e-5 and not h.strike_on, "t=%.3f" % ts)
 	th.check("swing time 1.5..3.5 s (pendulum from -pi/2)", ts > 1.5 and ts < 3.5, "t=%.3f" % ts)
 	var tr := _until(h, 5, 2.0)
 	th.check("rebound 0.4 s", absf(tr - 0.4) < 0.03, "t=%.3f" % tr)
-	var tst := _until(h, 6, 2.0)
-	th.check("settle 0.2 s then waits for the gear", absf(tst - 0.2) < 0.03 and h.state == 6, "t=%.3f" % tst)
+	_run(h, 0.1)
+	th.check("fix 12: latch half way back 0.1 s into the settle", h.state == 5 and absf(h.latch_k - 0.5) < 0.1, str(h.latch_k))
+	var tst := _until(h, 6, 2.0) + 0.1
+	th.check("settle 0.2 s then waits for the gear", absf(tst - 0.2) < 0.03 and h.state == 6 and h.latch_k == 1.0, "t=%.3f" % tst)
 	_run(h, 1.0)
 	th.check("stays down without gear hits", h.state == 6)
 	# gear: one hit per crank; extra hits while pending are lost

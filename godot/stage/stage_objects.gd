@@ -551,7 +551,8 @@ func gimmick_vars_apply(node: Object, vars: Dictionary) -> void:
 	var own := gimmick_vars(node)
 	for k in vars:
 		if k == "visible":
-			node.visible = bool(vars[k])
+			if "visible" in node:   # plain Node gimmicks (balance) have none
+				node.visible = bool(vars[k])
 		elif own.has(k) and typeof(own[k]) == typeof(vars[k]):
 			node.set(k, vars[k])
 	if node.has_method("net_vars_applied"):

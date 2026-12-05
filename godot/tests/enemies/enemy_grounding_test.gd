@@ -11,7 +11,7 @@ func _grounded(p: Vector2) -> bool:
 
 func _init() -> void:
 	hit = StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
-	var p := Node2D.new()
+	var p := TestHarness.BodyStandIn.new()
 	p.position = Vector2(-5000, -5000)   # far away: enemies stay in their idle/patrol states
 	root.add_child(p)
 	var so := StageObjects.new()

@@ -2,8 +2,8 @@
 # Water volumes (docs/gimmicks/sluice.md "Water volumes"): load 0x823b54d0 fills two 16-byte rects from .rdata 0x821f9500..0x821f9570
 # (CONFIRMED values): pool A x 1104..1392 y 1408..1568, lower room B x 1296..1712 y 1776..1904; collider update 0x823b5898 makes each
 # a type 8 collider (point test 0x823c4300 mask 8, used by the Merman only). Record A carries the drain level (+0x100, 1 -> 0),
-# record B the second value (+0x128, (t - base) * 0.2 clamped, 0 -> 1); the FAQ says the switch "dumps the nearby water into a pool below",
-# so B is read as the pool that fills (INFERRED). Water in a rect is the part under its surface y1 - level * (y1 - y0) (INFERRED).
+# record B the second value (+0x128, (t - base) * 0.2 clamped, 0 -> 1), the pool that fills. Water in a rect is the part under its
+# surface y1 - level * (y1 - y0) (both CONFIRMED by the rect writer 0x823b6400).
 # Drain time T = 5 s + the length of the waterfall "start" anim (+0x148 = +0x14c + 5; +0x14c = anim 3 length, 0x823b6298 via 0x823d3460):
 # level = 1 - t / T, fill = (t - start length) x 0.2, both clamped 0..1 (update 0x823b5b60).
 class_name GimmickSluiceWater extends Node2D
@@ -80,8 +80,8 @@ func _physics_process(dt: float) -> void:
 				state = 4
 
 # ---- look (V 2026-10-24: "the water is still not there"). p_hd_sluice0 anims wave0 (frames 3..10, 288x8, 7 ticks each = pool A width) and wave1
-# (frames 11..18, 416x8, 5 ticks = pool B width) are the surface strips (CONFIRMED widths = pool widths); the body below the strip is a translucent
-# fill (INFERRED colour: the exe uses the shader constant dchd_constant_color, value untraced). Drift pieces (p_drift) and foam (awa) not drawn.
+# (frames 11..18, 416x8, 5 ticks = pool B width) are the surface strips (CONFIRMED widths = pool widths); the body below the strip is the
+# translucent constant-colour quad (BODY).
 const SPR_DIR := "res://assets/gimmicks/sluice"
 const BODY := Color(0.0, 68.0 / 255.0, 128.0 / 255.0, 76.0 / 255.0)   # constant-colour quad word 0x0044804c (draw 0x823b5db0 via 0x82474098): RGBA, low byte alpha = (0, 68, 128, 76) (sluice.md fix 8); the shader's alpha handling is INFERRED plain
 const SE_NAGARE := 0x19c   # SE_GM_WATER_NAGARE loop at (0x530, 0x620)
@@ -100,8 +100,8 @@ var _clock := 0.0
 # ---- gate waterfall (draw 0x823b5db0): parts 2 and 3 play anim +0x150 at (0x530, 0x620) = the gate; anim 3 "start", then 4 "loop2" while
 # draining, 8 "end" after, then nothing (+0x154 = anim finished). During loop2 the quad is cut to the fall length +0x158 (v scaled the same,
 # so the art is cropped, not stretched) and part 3 insets its u by 0.08 per side (0x821c5f20). Part 4 = anim 0 "shibuki" splash while +0x15c,
-# part 5 = anim 9 "awa" foam while loop2, both at x 0x550 = 1360. INFERRED: fall length and splash/foam y (VMX helpers 0x823b6400 /
-# 0x823b6778 not decompiled) = down to pool B's surface; the loop2 art is 336 px = gate 1568 .. B floor 1904.
+# part 5 = anim 9 "awa" foam while loop2, both at x 0x550 = 1360. Fall length and splash / foam y = pool B's current surface (CONFIRMED,
+# 0x823b6400); the loop2 art is 336 px = gate 1568 .. B floor 1904.
 const FALL_POS := Vector2(1328, 1568)
 const SPLASH_X := 1360.0
 const A_SHIBUKI := 0
@@ -126,7 +126,7 @@ var _foam_spr: Sprite2D = null
 
 # Splash emitter 0x823b6538 (docs/gimmicks/sluice.md "Splash emitter and particle class read"): one p_com00 smoke puff (anim 0x21, life 0.6 s) per 60 Hz frame while +0x15d.
 # x = 1360 + a, a = rand(-30, 30); y = 1568 + fall length (+0x158) + rand(-5, 5); s0 = rand(1, 1.5), s1 = rand(1.5, 2.5); vy = rand(-30, 20); vx = rand(10, 60) with the sign of a;
-# spin w = rand(-pi/2, pi/2) rad/s; colour 0xffffffd0 (alpha 208 -> 0 linear). The layer / depth (effect-base defaults) are INFERRED: layer 3, depth 0 (DrawOrder.ENEMY_BACK).
+# spin rate w = rand(-pi/2, pi/2) rad/s, the angle += w x age every frame; colour 0xffffffd0 (alpha 208 -> 0 linear). Layer 3, depth 65535 (0x823b6688; sluice.md "Reads 2026-12-05").
 func _emit(dt: float) -> void:
 	if not emitting:
 		_emit_acc = 0.0
@@ -152,8 +152,9 @@ func emit_particle(rng: RandomNumberGenerator = null) -> FxSprite:
 		return null
 	f.vel = Vector2(v if a >= 0.0 else -v, vy)
 	f.spin = w
+	f.spin_accumulates = true   # fix 12
 	f.set_meta("sluice_splash", true)
-	f.z_index = DrawOrder.ENEMY_BACK
+	f.z_index = DrawOrder.layer_depth(3, 65535.0)   # in front of the players (fix 11)
 	return f
 
 var _rng := RandomNumberGenerator.new()
@@ -191,7 +192,7 @@ func fall_length() -> float:
 	return clampf(surface(POOL_B, fill) - FALL_POS.y, 0.0, POOL_B.end.y - FALL_POS.y)
 
 func _ready() -> void:
-	z_index = DrawOrder.layer_depth(2, 20000.0)   # strips / waterfall instances: layer 2, depth 20000 (read 2026-11-16): in front of the fg tiles, behind the candles
+	z_index = DrawOrder.layer_depth(3, 0.0)   # strips / waterfall / splash / foam keep the sprite default layer 3, depth 0 (fix 10): behind enemies and players
 	body_node = Node2D.new()   # the constant-colour quad 0x82474098: layer 3, depth [0x82923d9c] = 20262.152 (read 2026-11-16), colour word 0x0044804c
 	body_node.z_index = DrawOrder.layer_depth(3, 20262.152)
 	body_node.z_as_relative = false
@@ -225,6 +226,7 @@ func _ready() -> void:
 		s.material = mat
 		add_child(s)
 	_make_drift()
+	move_child(body_node, -1)   # same z as the ducks: the translucent body quad is sorted after them and covers them (fix 13)
 
 # Drift ducks (docs/gimmicks/sluice.md "Drift ducks RE": record 0x70, count 0x823b68f8, init 0x823b72c0, step 0x823b6a50, draw 0x823b71b0).
 class Duck:
@@ -243,6 +245,7 @@ class Duck:
 	var bob_step := 0.5       # +0x5c = rand(0, 1)
 	var bob := 0.0            # +0x60
 	var dir := 0              # +0x64
+	var anim_start := 0.0     # part time +0x6c = rand(0, length of anim 3), ticks (0x823b72c0, fix 14)
 
 	# One step (dt = the frame time; the "per frame" terms of the exe run once per call). a_level / b_level = the pool levels (0..1).
 	func step(dt: float, a_level: float, b_level: float) -> void:
@@ -347,6 +350,7 @@ func _make_drift() -> void:
 		dk.y = surface(POOL_A, level) + 4.0 * dk.scale
 		dk.creep = randf_range(0.2, 0.3)
 		dk.bob_step = randf()
+		dk.anim_start = randf() * float(_drift_ticks())
 		var holder := Node2D.new()
 		holder.z_index = DrawOrder.layer_depth(3, 20262.145 + 0.001 * i)
 		holder.z_as_relative = false
@@ -364,16 +368,20 @@ func _step_drift(dt: float) -> void:
 			dk.sink = true
 		dk.step(dt, level, fill)
 
+func _drift_ticks() -> int:   # length of the duck anim
+	var total := 0
+	for a in _drift_anim: total += a[1]
+	return total
+
 func _update_drift() -> void:
 	if _drift_anim.is_empty():
 		return
-	var total := 0
-	for a in _drift_anim: total += a[1]
+	var total := _drift_ticks()
 	for dr in drift:
 		var h: Node2D = dr[0]
 		var dk: Duck = dr[1]
 		h.visible = dk.visible
-		var k := fmod(_clock * 60.0 + dk.bob_step * float(total), float(total))   # anim 3 looping from a random time (+0x5c stands in for the random start)
+		var k := fmod(_clock * 60.0 + dk.anim_start, float(total))   # anim 3 looping from a random time
 		var fi := 0
 		for a in _drift_anim:
 			k -= a[1]

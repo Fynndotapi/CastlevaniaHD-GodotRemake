@@ -187,6 +187,15 @@ func _run() -> void:
 		spd_min = minf(spd_min, p.vel.length())
 		spd_max = maxf(spd_max, p.vel.length())
 	th.check("pieces: life 1.2 x 32 / 8 = 4.8, decay rate 1..8, spin +-3 pi, fan +-40 deg, speed rand(-100, 100) + 200", okv and spd_max <= 300.0 + 1e-3, "%.0f .. %.0f" % [spd_min, spd_max])
+	var pc: Dictionary = c.pieces[0]
+	th.check("fix 19: a piece starts as its square: corner node (4, 4), edge midpoint (0, 4)", c.piece_node(pc, 2).is_equal_approx(Vector2(4, 4)) and c.piece_node(pc, 1).is_equal_approx(Vector2(0, 4)))
+	var mid_off := 0.0
+	for i in 90:
+		c._burst_step(DT)
+		mid_off = maxf(mid_off, absf(c.piece_node(pc, 1).length() - 4.0))
+	var cr: Vector2 = c.piece_node(pc, 2)
+	th.check("fix 19: after 1.5 s the corner is within 1 px of radius s on the diagonal", cr.distance_to(Vector2(1, 1).normalized() * 4.0) < 1.0 and absf(cr.x - cr.y) < 1e-3, str(cr))
+	th.check("fix 19: the edge midpoints stay within 1 px of s, the centre pinned", mid_off < 1.0 and c.piece_node(pc, 4) == Vector2.ZERO, str(mid_off))
 	var y0: float = c.pieces[0].pos.y
 	var vy: float = c.pieces[0].vel.y
 	c.step(DT)

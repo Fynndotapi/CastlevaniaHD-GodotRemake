@@ -241,6 +241,13 @@ func _init() -> void:
 		if root.get_child(ci) is GergothDust:
 			puffs += 1
 	th.check("dust: one call = 3 GergothDust puffs", puffs == 3 and dz.dust_n == 3, "n=%d" % puffs)
+	var spun := GergothDust.spawn(root, Vector2.ZERO, Vector2.ZERO, 1.0, 1.0, 1.0)
+	spun.set_physics_process(false)
+	spun.life = 10.0
+	for k in 36:
+		spun._physics_process(1.0 / 60.0)
+	th.check("dust: spin accumulates (rate 1, 36 frames -> sum k / 60 = 11.1 rad)", absf(spun.rotation + 11.1) < 0.01, str(spun.rotation))
+	spun.free()
 	for ch3 in root.get_children():
 		if ch3 is GergothDust:
 			for k in 60:

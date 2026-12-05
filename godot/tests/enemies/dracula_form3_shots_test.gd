@@ -319,8 +319,12 @@ func _run() -> void:
 	th.check("S7 Hard: six pillars at x = 96 / 128 / 160 / 480 / 512 / 544, life 0.5 s, extra warning 0.5 s, ATK x 1.25", xs == [96.0, 128.0, 160.0, 480.0, 512.0, 544.0] and pil[0].life_max == 0.5 and pil[0].extra_delay == 0.5 and absf(pil[0].atk - fh.atk * 1.25) < 0.001, str(xs))
 	th.check("... floor snapped (the 256 px ray down: y = 450 here)", pil.all(func(p): return p.base_pt.y == 450.0))
 	shots.clear()
+	fh.hit = TestHarness.flat_floor(1600)   # the row wall is a tile ray on the hit map, not is_solid
+	for ty in fh.hit.h:
+		fh.hit.set_type(0, ty, 3)   # wall cell column 0 (x 0..15): face at 16
 	fh.latch = "fire"
 	fh._aux()
+	fh.hit = null
 	var ctl := shots.filter(func(s): return s is DraculaPillarCtl)
 	var ths := shots.filter(func(s): return s is DraculaThor)
 	th.check("S9 Hard: the pillar row point = (left wall x + 24, P.y - 64), type 2, to the right", ctl.size() == 1 and ctl[0].type == 2 and absf(ctl[0].base.y - (fh.position.y - 64.0)) < 0.01 and absf(ctl[0].base.x - 40.0) < 0.01, str(ctl[0].base if ctl.size() > 0 else null))

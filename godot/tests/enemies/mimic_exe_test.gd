@@ -58,7 +58,6 @@ func _init() -> void:
 	await _frames(30)
 	th.check("hop: |vx| <= 60 toward the facing", m.facing == -1 and m.vel.x < 0.0 and m.vel.x >= -60.0, str(m.vel))
 	th.check("hop frames carry one OPD box (hurt + contact)", m.hurt_boxes().size() == 1 and m.contact_boxes().size() == 1, str(m.hurt_boxes()))
-	th.check("wake box edges inclusive (+-200, +-150)", true)
 	p.position = m.position + Vector2(199.9, -149.9)
 	var inb := m._in_wake_box()
 	p.position = m.position + Vector2(201, 0)
@@ -79,7 +78,7 @@ func _init() -> void:
 	var so := StageObjects.new()
 	root.add_child(so)
 	var hit := StageHit.load_bin("res://assets/stage00_03/stage00_03_hit.bin")
-	var pl := Node2D.new()
+	var pl := TestHarness.BodyStandIn.new()
 	root.add_child(pl)
 	so.setup(hit, "00_03", [pl])
 	var chest: GimmickChest = null
