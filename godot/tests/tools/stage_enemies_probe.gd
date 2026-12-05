@@ -7,11 +7,7 @@ func _init() -> void:
 	var secs := float(a[1]) if a.size() > 1 else 8.0
 	StageObjects.EMPTY_STAGES = []
 	var hit := StageHit.load_bin(StageLoader.stage_dir(sid) + "_hit.bin")
-	var p := Node2D.new()
-	var stand_in := GDScript.new()   # gimmicks read the player's body_rect(): a bare Node2D raised SCRIPT ERRORs
-	stand_in.source_code = "extends Node2D\nfunc body_rect() -> Rect2:\n\treturn Rect2(position + Vector2(-4, -39), Vector2(8, 39))\n"
-	stand_in.reload()
-	p.set_script(stand_in)
+	var p := TestHarness.BodyStandIn.new()
 	p.position = Vector2(400, 400)
 	root.add_child(p)
 	var so := StageObjects.new()
