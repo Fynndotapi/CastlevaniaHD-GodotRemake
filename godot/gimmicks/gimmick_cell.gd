@@ -8,8 +8,7 @@
 # - Init: tile byte 3 written under every 16 x 16 cell of the block from (x - w/2 + 1, y - h/2 + 1); region = the block + 4 px each side.
 # - Strength: player-side region 200 along the attack direction; flagged enemy-side region = |knock| capped at 600.
 # Player attack direction (0x82227f00, read 2026-12-05): the attack region's knock vector (swings: held x / facing +-1, 0; shots: their velocity), centre difference only for a zero vector.
-# INFERRED (kept open in the doc): the enemy region knock vector / strength (Menace's regions carry no knock here: region centre -> cell centre, strength 200), the border-kick parity (edge nodes with even index, side rows with even index), the UV mapping (rest-grid fraction), the
-# piece alpha (min(life, 1)), the mini-jelly start (rest, never kicked), the normal-map shader (n . L, as viscera), the draw layer (behind the characters), vertex colours of types 3..5 (white).
+# INFERRED (kept open in the doc): the normal-map shader body (n . L stand-in, as viscera).
 # Online (M4/09 relays, cellController.md fix 6): a hit goes 0x205 -> the controller (GimmickCellController.relay_hit) -> net_send of the quantized event word; every console's
 # copy breaks from the broadcast (the controller's net_recv -> message_impulse); only the attacker's console (types 0..2) / the host (types 3..5) runs the hit check.
 class_name GimmickCell extends Node2D
@@ -168,14 +167,14 @@ func _mesh_setup() -> void:
 	jclock = 0.0
 	quiver_t = 0.0
 
-func _neighbours() -> PackedInt32Array:   # 4 entries per node: up, down, left, right; a missing neighbour is the node itself (contributes disp - disp = 0 to the spring sum)
+static func _neighbours(w := NODES) -> PackedInt32Array:   # w x w grid, 4 entries per node: up, down, left, right; a missing neighbour is the node itself (contributes disp - disp = 0 to the spring sum)
 	var out := PackedInt32Array()
-	for n in NODES * NODES:
-		var col := n % NODES
-		out.append(n - NODES if n >= NODES else n)
-		out.append(n + NODES if n < NODES * (NODES - 1) else n)
+	for n in w * w:
+		var col := n % w
+		out.append(n - w if n >= w else n)
+		out.append(n + w if n < w * (w - 1) else n)
 		out.append(n - 1 if col > 0 else n)
-		out.append(n + 1 if col < NODES - 1 else n)
+		out.append(n + 1 if col < w - 1 else n)
 	return out
 
 # kick 0x823852f8: inner node velocity += (frand(-40, 40), frand(-40, 40)); border nodes += normalize(rest) x 130 under the parity rules (INFERRED reading)
@@ -329,12 +328,50 @@ func _start_burst() -> void:   # 0x82385748
 		var sp := randf_range(-100.0, 100.0) + strength
 		pieces.append({"col": col, "row": row, "pos": Vector2(col * q + q * 0.5 - size / 2.0, row * q + q * 0.5 - size / 2.0), "rate": randf_range(1.0, 8.0),
 			"life": PIECE_LIFE * size / 8.0, "scale_k": randf_range(0.5, 2.0), "vel": dir.rotated(ang) * sp, "angle": 0.0, "spin": randf_range(-3.0 * PI, 3.0 * PI)})
+		_piece_mesh(pieces[k])
 	timer = 0.0
 	SePlayer.play(SE_BURST_ENEMY if type >= 3 else SE_BURST_SMALL, position)   # the type table's word +4
 
+# Each piece is a 3 x 3 mini-jelly (pass 5, y up, spacing s = h / 8 about the piece centre): every node but the pinned centre rests at distance s, and starts displaced back onto the square.
+func _piece_mesh(p: Dictionary) -> void:
+	var s := size * 0.125
+	var prest := PackedVector2Array()
+	var pdisp := PackedVector2Array()
+	var pvel := PackedVector2Array()
+	for n in 9:
+		var sq := Vector2(n % 3 - 1, 1 - n / 3) * s
+		var r := sq.normalized() * s
+		prest.append(r)
+		pdisp.append(sq - r)
+		pvel.append(Vector2.ZERO)
+	p["rest"] = prest
+	p["disp"] = pdisp
+	p["jvel"] = pvel
+
+func _piece_springs(p: Dictionary, nb: PackedInt32Array, dt: float) -> void:
+	var pdisp: PackedVector2Array = p.disp
+	var pvel: PackedVector2Array = p.jvel
+	var d := pow(DAMP, 60.0 * dt)
+	for n in 9:
+		if n == 4:
+			continue
+		var sum := Vector2.ZERO
+		for m in 4:
+			sum += pdisp[nb[n * 4 + m]] - pdisp[n]
+		pvel[n] = pvel[n] * d + sum * K * dt
+	for n in 9:   # positions move only after every velocity is updated
+		pdisp[n] += pvel[n] * dt
+	p.disp = pdisp
+	p.jvel = pvel
+
+func piece_node(p: Dictionary, n: int) -> Vector2:   # mini-jelly node (row-major from the top left), y up, from the piece centre
+	return p.rest[n] + p.disp[n]
+
 func _burst_step(dt: float) -> bool:   # 0x82385ce0: false when every piece's life is 0
 	var alive := false
+	var nb := _neighbours(3)
 	for p in pieces:
+		_piece_springs(p, nb, dt)
 		p.life = maxf(p.life - p.rate * dt, 0.0)   # rate = frand(1, 8): the raw life is in 1.2 x h / 8 units
 		p.vel.y += GRAVITY * dt   # gravity 500 px/s^2 (y down here; the exe works y up with y -= 500 dt)
 		p.pos += p.vel * dt
@@ -480,8 +517,7 @@ func alpha_of(life: float) -> float:   # n = life x 8 / h; 1 when n >= 0.3 (0x82
 	var n := life * 8.0 / size
 	return 1.0 if n >= 0.3 else clampf(n * 3.3333, 0.0, 1.0)
 
-func _draw_burst() -> void:   # 0x82386328: 8 x 8 quads; each piece = 2 x 2 quads of its 3 x 3 mini-jelly (rest), rotated by the spin angle, corners truncated to whole pixels
-	var q := size / 4.0
+func _draw_burst() -> void:   # 0x82386328: 8 x 8 quads; each piece = 2 x 2 quads of its 3 x 3 mini-jelly (rest + displacement), rotated by the spin angle, corners truncated to whole pixels
 	for p in pieces:
 		if p.life <= 0.0:
 			continue
@@ -491,7 +527,8 @@ func _draw_burst() -> void:   # 0x82386328: 8 x 8 quads; each piece = 2 x 2 quad
 			for sc in 2:
 				var pts := PackedVector2Array()
 				for cn in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
-					var lp: Vector2 = Vector2((sc + cn.x - 1.0) * q * 0.5, (sr + cn.y - 1.0) * q * 0.5).rotated(rot) + p.pos
+					var nd := piece_node(p, (sr + int(cn.y)) * 3 + sc + int(cn.x))
+					var lp: Vector2 = Vector2(nd.x, -nd.y).rotated(rot) + p.pos
 					var wp := position + lp
 					pts.append(Vector2(int(wp.x), int(wp.y)) - position)
 				_quad(pts, _uvs(int(p.col) * 2 + sc, int(p.row) * 2 + sr, 8, 8), col)
