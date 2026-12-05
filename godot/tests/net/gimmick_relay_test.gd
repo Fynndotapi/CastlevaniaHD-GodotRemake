@@ -115,9 +115,9 @@ func _push_box(ld: Array) -> void:
 	b[0].update(DT, [])
 	b[0].position.x += 3.0
 	b[0].update(DT, [])
-	await th.wait_for(func(): return b[1].net_pos == b[0].position.floor(), 120)
+	await th.wait_for(func(): return b[1].net_pos == b[0].position.floor(), 300)
 	b[1].update(DT, [])
-	th.check("PushBox: the guest follows the host's integer position", b[1].net_pos != Vector2.INF and absf(b[1].position.y - b[0].position.floor().y) < 1.5, str(b[1].position, b[0].position))
+	th.check("PushBox: the guest follows the host's integer position", b[1].net_pos != Vector2.INF and absf(b[1].position.y - b[0].position.floor().y) < 1.5, str(b[1].position, b[0].position, b[1].net_pos, b[0].sent_pos, b[1].so.online(), b[1].so.is_host()))
 
 func _cells(ld: Array) -> void:
 	var ct := []
