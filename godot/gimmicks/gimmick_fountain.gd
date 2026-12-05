@@ -42,9 +42,9 @@ const RING_R := [16.0, 24.0]             # ring radius (0x821bdd38 / 0x821cba90)
 const LETTER := 8.0                      # quad size (0x821c0328) = one 8x8 cell of hd_menuwords
 const SPARKS := 5
 # Draw depths (docs/gimmicks/menuSwitch.md fix 4 + 5, layer 3): pedestal + book 5000, kira burst 5032.768 (over the book, under the rings), rings 5065.536, sparkles 0 (behind all).
-const Z_BOOK := -25     # DrawOrder.layer_depth(3, 5000.0) = ENEMY_LOW
-const Z_RING := -24     # depth 5065.536: one band above the book
-const Z_SPARK := -40    # DrawOrder.layer_depth(3, 0.0) = ENEMY_BACK
+var z_book := DrawOrder.layer_depth(3, 5000.0)       # = ENEMY_LOW
+var z_ring := DrawOrder.layer_depth(3, 5065.536) + 1  # depth 5065.536: one band above the book
+var z_spark := DrawOrder.layer_depth(3, 0.0)          # = ENEMY_BACK
 const KIRA_GAP := Vector2(5.0, 10.0)     # idle pedestal sparkle repeats every rand(5, 10) s (0x82399608 state 2: 0x821d8700, 0x82103b00)
 class Ring:
 	var n := 16
@@ -105,7 +105,7 @@ func build() -> void:
 		pedestal.material = mat
 		pedestal.texture = load(DIR + "/" + fr.png)
 		pedestal.position = Vector2(fr.ox, fr.oy)
-		pedestal.z_index = Z_BOOK
+		pedestal.z_index = z_book
 		add_child(pedestal)
 		kira = StepSprite.new()
 		kira.sprite_frames = sf
@@ -116,7 +116,7 @@ func build() -> void:
 		kira.centered = false
 		kira.modulate.a = 128.0 / 255.0
 		sf.set_animation_loop("a005", false)
-		kira.z_index = Z_BOOK   # depth 5032.768 (fix 5): same z band as the book, drawn after it (tree order, moved below), under the rings (Z_RING)
+		kira.z_index = z_book   # depth 5032.768 (fix 5): same z band as the book, drawn after it (tree order, moved below), under the rings (z_ring)
 		add_child(kira)
 		kira.animation_finished.connect(func():
 			kira.visible = false
@@ -126,7 +126,7 @@ func build() -> void:
 		book.material = mat
 		book.centered = false
 		book.visible = false
-		book.z_index = Z_BOOK
+		book.z_index = z_book
 		add_child(book)
 		sf.set_animation_loop("a001", true)
 		sf.set_animation_loop("a004", false)
@@ -145,7 +145,7 @@ func _build_fx() -> void:
 	if ResourceLoader.exists(WORDS):
 		words_tex = load(WORDS)
 		ring_node = Node2D.new()
-		ring_node.z_index = Z_RING
+		ring_node.z_index = z_ring
 		add_child(ring_node)
 		ring_node.draw.connect(_draw_rings)
 		for g in 2:
@@ -174,7 +174,7 @@ func _build_fx() -> void:
 			sp.spr.material = mat
 			sp.spr.centered = false
 			sp.spr.visible = false
-			sp.spr.z_index = Z_SPARK
+			sp.spr.z_index = z_spark
 			add_child(sp.spr)
 			_respawn_spark(sp)
 			sparks.append(sp)
