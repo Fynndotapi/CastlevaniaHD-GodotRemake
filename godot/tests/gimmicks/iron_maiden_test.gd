@@ -127,6 +127,7 @@ func _init() -> void:
 	_run(mb, [], 3.0, func(): return is_equal_approx(pb.position.x, 300.0))
 	th.check("boss request: placed at the maiden when the door anim ends", is_equal_approx(pb.position.x, 300.0), str(pb.position))
 	th.check("boss path releases with damage", _run(mb, [], 6.0, func(): return pb.damage.taken > 0.0), str(pb.damage.taken))
+	_local_only(gs, ds)
 	# removed while holding: the player is freed
 	var mr := _maiden([0, 0])
 	var pr := _player(gs, ds, Vector2(300, 300))
@@ -135,4 +136,47 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 	th.check("maiden removed: the held player is freed and shown", pr.held_by == null and not pr.in_maiden and pr.visible)
+	await _real_player()
 	th.finish()
+
+# fix 6: only the local player (StageObjects.local_player() = players[0] offline) walks in / is placed / is damaged; remote copies are still held, hidden and shown
+func _local_only(gs: GDScript, ds: GDScript) -> void:
+	var sw := StageObjects.new()
+	root.add_child(sw)
+	var loc := _player(gs, ds, Vector2(100, 100))
+	var rem := _player(gs, ds, Vector2(300, 300))
+	sw.players = [loc, rem]
+	var m := GimmickIronMaiden.add_to(sw, {"x": 300, "y": 300, "params": [0, 0]})
+	_run(m, sw.players, 0.3)
+	th.check("fix 6: a remote player in the rect does not start a walk-in", m.who == null and rem.held_by == null and m.state == 2)
+	m.boss_request(rem)
+	_run(m, sw.players, 12.0)
+	th.check("fix 6: a boss request on a remote player: it is not moved and takes no damage", rem.position == Vector2(300, 300) and rem.damage.taken == 0.0, str(rem.position))
+	th.check("fix 6: the remote copy was hidden / shown by the request but is shown again", rem.visible and not rem.in_maiden and rem.held_by == null)
+	sw.free()
+
+# fix 4 / 5 / 6 with a real Player on a real floor: feet at maiden y - 1 while held, then the knockback hop with no speed and the landing
+func _real_player() -> void:
+	GameInput.setup()
+	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
+	var p := Player.new()
+	p.def = load("res://characters/soma/soma.tres")
+	p.hit = hit
+	root.add_child(p)
+	var so := StageObjects.new()
+	root.add_child(so)
+	so.setup(hit, "00_00", [p])
+	var m := GimmickIronMaiden.add_to(so, {"x": 2860, "y": 2113, "params": [0, 0]})
+	p.fx = 2860.0
+	p.fy = m.position.y
+	p.position = Vector2(p.fx, p.fy)
+	await th.wait_until(func(): return m.state == 3, 60, "walk-in")
+	await th.wait_until(func(): return m.state == 4, 400, "state 4")
+	th.check("fix 4: held player's feet at maiden y - 1 in state 4", m.state == 4 and p.fy == m.position.y - 1.0 and p.fx == m.position.x and p.vel == Vector2.ZERO, "%s %s" % [p.fy, m.position.y])
+	await th.wait_until(func(): return m.state == 5, 120, "state 5")
+	await physics_frame
+	th.check("fix 4: ... and in state 5 before the release", m.state == 5 and p.fy == m.position.y - 1.0, "%s" % p.fy)
+	await th.wait_until(func(): return p.knock, 120, "release hop")
+	th.check("fix 5: right after the release the player is in the knockback hop with zero speed, airborne", p.knock and p.knock_vx == 0.0 and p.vel == Vector2.ZERO and not p.on_ground and p.held_by == null and p.visible)
+	await th.wait_until(func(): return p.on_ground, 180, "landing")
+	th.check("fix 5: it lands on the next steps (knock cleared) at the maiden's feet", not p.knock and absf(p.fy - (m.position.y - 1.0)) < 3.0, "%s %s" % [p.fy, m.position.y])

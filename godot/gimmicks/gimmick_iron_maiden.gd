@@ -4,8 +4,9 @@
 # anim 2 "temae" held 0.6 s, anim 3 "open"; the caught player is held (0x82449328), pulled to the maiden x over 0.27 s, hidden and immune (DLL
 # vt+0x3b0(1): draw skip 0x824476b8, resolver 0x8244bf10 returns -1), released at 0.35 x the open anim length with direct damage (0x82452010 kind 5)
 # = max HP x 0.4 + 0.5 (Normal) / max HP + 0.5 (Hard), then the blood anim (p_puppet anim 15 "brood", 4 px up). SE 0xf9 (closing), 0x154 (release),
-# 0xfa (empty reopen). A PushBox on top seals it (0x82395468). INFERRED: the end of state 5 (the exe waits for the door anim flag +0x124, which
-# can follow the release (fixed: state 5 now ends at the door anim end)), the player warp offset of 0x82395288.
+# 0xfa (empty reopen). A PushBox on top seals it (0x82395468). The warp packet 0x82395288 puts the standing body rect's bottom at y - 2 (= feet y - 1) and, at the
+# release, the player into the knockback hop (DLL state 0x1c) with no speed; only the local player is placed / released / damaged (0x82372980, 0x82452010).
+# State 5 ends at the door anim end (+0x124).
 class_name GimmickIronMaiden extends StageMover
 const DIR := "res://assets/gimmicks/ironma"
 const BLOOD_DIR := "res://assets/enemies/boss_puppet"
@@ -124,7 +125,7 @@ func _anim_len(anim: int) -> float:   # 0x823d3460: anim length in seconds
 	var l := 0.0
 	for k in sf.get_frame_count(n):
 		l += sf.get_frame_duration(n, k)
-	return (l - 1.0) / 59.94   # 0x823d3460: (ticks + part +0xa8 (taken 0, INFERRED) - 1) x 1/59.94
+	return (l - 1.0) / 59.94   # 0x823d3460: (ticks + part +0xa8 - 1) x 1/59.94; +0xa8 = 0 for gimmick parts (only the player body adds to it, 0x8244a068), ironMaiden.md
 
 func rect() -> Rect2:   # trigger rect +0xf8..+0x100: x - 8 .. x + 8, y - 32 .. y
 	return Rect2(position + Vector2(-8, -32), Vector2(16, 32))
@@ -151,9 +152,19 @@ func _release_player() -> void:   # 0x824493f0 + vt+0x3b0(0)
 		who.visible = true
 	hidden_player = false
 
-func _put_player(x: float) -> void:   # 0x82395288: the warp packet places the body on the maiden's floor
-	if who != null and is_instance_valid(who):
-		who.position = Vector2(x, position.y)
+## The player this console owns (0x82372980: remote copies follow the player stream); a stage-less maiden (tests) treats every player as local.
+func _is_local(p: Node2D) -> bool:
+	var so := get_parent() as StageObjects
+	return so == null or so.local_player() == p
+
+## 0x82395288 + 0x824626f0: the warp packet puts the standing body rect's bottom 2 px above the maiden point = feet y - 1 (Godot's rect bottom = feet - 1); velocity 0 while placed.
+func _put_player(x: float) -> void:
+	if who != null and is_instance_valid(who) and _is_local(who):
+		who.position = Vector2(x, position.y - 1.0)
+		if who is Player:
+			who.fx = x
+			who.fy = position.y - 1.0
+			who.vel = Vector2.ZERO
 
 # Boss event 0x211 (0x82395020 offline: the local player) -> taken from anywhere.
 ## The boss AI runs on the host only (clients' bosses are puppets), so online the event goes through the world-event path (StageObjects.act, kind "boss",
@@ -204,7 +215,7 @@ func update(dt: float, players: Array) -> void:
 		sealed = box_on_top.is_valid() and box_on_top.call(position)
 		if not sealed and param0 == 0 and not pending and who == null and not asked:
 			for p in players:
-				if catchable(p, true) and LeverSwitch.centre_in(rect(), p):   # 0x82372980
+				if _is_local(p) and catchable(p, true) and LeverSwitch.centre_in(rect(), p):   # 0x82372980: the local player only
 					_walk_in(p)
 					break
 	match state:
@@ -277,9 +288,7 @@ func update(dt: float, players: Array) -> void:
 				var p := who
 				_release_player()
 				_put_player(position.x)
-				if p != null and is_instance_valid(p) and "damage" in p and p.damage != null:
-					var mhp: float = float(p.get("max_hp"))
-					p.damage.drain(float(int(mhp * 0.4 + 0.5)) if not hard else float(int(mhp + 0.5)))   # 0x82452010 kind 5
+				_hurt_released(p)
 				_show_blood()
 				t = 0.0
 			if door_t >= ln:   # door part at its end (+0x124)
@@ -293,6 +302,16 @@ func update(dt: float, players: Array) -> void:
 				_reset()
 		7:
 			_reset()
+
+## Release on the owning console only: the knockback hop (DLL state 0x1c, velocity 0; 0x82395288(.., 0)) and the direct damage (0x82452010 kind 5).
+func _hurt_released(p: Node2D) -> void:
+	if p == null or not is_instance_valid(p) or not _is_local(p):
+		return
+	if p is Player:
+		p.knock_still()
+	if "damage" in p and p.damage != null:
+		var mhp: float = float(p.get("max_hp"))
+		p.damage.drain(float(int(mhp * 0.4 + 0.5)) if not hard else float(int(mhp + 0.5)))
 
 func _hide_player() -> void:   # DLL vt+0x3b0(1): not drawn, no damage, not targeted
 	if who != null and is_instance_valid(who):
