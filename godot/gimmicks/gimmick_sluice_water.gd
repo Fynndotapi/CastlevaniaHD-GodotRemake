@@ -2,8 +2,8 @@
 # Water volumes (docs/gimmicks/sluice.md "Water volumes"): load 0x823b54d0 fills two 16-byte rects from .rdata 0x821f9500..0x821f9570
 # (CONFIRMED values): pool A x 1104..1392 y 1408..1568, lower room B x 1296..1712 y 1776..1904; collider update 0x823b5898 makes each
 # a type 8 collider (point test 0x823c4300 mask 8, used by the Merman only). Record A carries the drain level (+0x100, 1 -> 0),
-# record B the second value (+0x128, (t - base) * 0.2 clamped, 0 -> 1); the FAQ says the switch "dumps the nearby water into a pool below",
-# so B is read as the pool that fills (INFERRED). Water in a rect is the part under its surface y1 - level * (y1 - y0) (INFERRED).
+# record B the second value (+0x128, (t - base) * 0.2 clamped, 0 -> 1), the pool that fills. Water in a rect is the part under its
+# surface y1 - level * (y1 - y0) (both CONFIRMED by the rect writer 0x823b6400).
 # Drain time T = 5 s + the length of the waterfall "start" anim (+0x148 = +0x14c + 5; +0x14c = anim 3 length, 0x823b6298 via 0x823d3460):
 # level = 1 - t / T, fill = (t - start length) x 0.2, both clamped 0..1 (update 0x823b5b60).
 class_name GimmickSluiceWater extends Node2D
@@ -80,8 +80,8 @@ func _physics_process(dt: float) -> void:
 				state = 4
 
 # ---- look (V 2026-10-24: "the water is still not there"). p_hd_sluice0 anims wave0 (frames 3..10, 288x8, 7 ticks each = pool A width) and wave1
-# (frames 11..18, 416x8, 5 ticks = pool B width) are the surface strips (CONFIRMED widths = pool widths); the body below the strip is a translucent
-# fill (INFERRED colour: the exe uses the shader constant dchd_constant_color, value untraced). Drift pieces (p_drift) and foam (awa) not drawn.
+# (frames 11..18, 416x8, 5 ticks = pool B width) are the surface strips (CONFIRMED widths = pool widths); the body below the strip is the
+# translucent constant-colour quad (BODY).
 const SPR_DIR := "res://assets/gimmicks/sluice"
 const BODY := Color(0.0, 68.0 / 255.0, 128.0 / 255.0, 76.0 / 255.0)   # constant-colour quad word 0x0044804c (draw 0x823b5db0 via 0x82474098): RGBA, low byte alpha = (0, 68, 128, 76) (sluice.md fix 8); the shader's alpha handling is INFERRED plain
 const SE_NAGARE := 0x19c   # SE_GM_WATER_NAGARE loop at (0x530, 0x620)
@@ -100,8 +100,8 @@ var _clock := 0.0
 # ---- gate waterfall (draw 0x823b5db0): parts 2 and 3 play anim +0x150 at (0x530, 0x620) = the gate; anim 3 "start", then 4 "loop2" while
 # draining, 8 "end" after, then nothing (+0x154 = anim finished). During loop2 the quad is cut to the fall length +0x158 (v scaled the same,
 # so the art is cropped, not stretched) and part 3 insets its u by 0.08 per side (0x821c5f20). Part 4 = anim 0 "shibuki" splash while +0x15c,
-# part 5 = anim 9 "awa" foam while loop2, both at x 0x550 = 1360. INFERRED: fall length and splash/foam y (VMX helpers 0x823b6400 /
-# 0x823b6778 not decompiled) = down to pool B's surface; the loop2 art is 336 px = gate 1568 .. B floor 1904.
+# part 5 = anim 9 "awa" foam while loop2, both at x 0x550 = 1360. Fall length and splash / foam y = pool B's current surface (CONFIRMED,
+# 0x823b6400); the loop2 art is 336 px = gate 1568 .. B floor 1904.
 const FALL_POS := Vector2(1328, 1568)
 const SPLASH_X := 1360.0
 const A_SHIBUKI := 0
