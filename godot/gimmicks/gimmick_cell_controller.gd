@@ -3,10 +3,10 @@
 # - Init: cell size 32 / 64 / 128 for p0 % 3 = 0 / 1 / 2; (x, y) rounded to the 16 px grid (remainder < 9 down, else up); cell (i, j) centre = (x0 + i size + size / 2, y0 + j size + size / 2);
 #   controller rect = (x0 - 4, y0) .. (x0 + p1 size + 4, y0 + p2 size).
 # - Update: clock += dt; the sway is a CONE VECTOR (read 2026-11-16, cellController.md "Sway vector"): a = (pi / 6) cos(pi / 2 t), b = (pi / 6) sin(pi / 2 t), vector = the z axis turned
-#   by (a about x, b about y) = (cos a sin b, -sin a, cos a cos b) (lane order / signs INFERRED: the quaternion helper's lanes are lost in the decompile), 30 deg half angle, one circle
+#   by (a about x, b about y) = (cos a sin b, -sin a, cos a cos b) (lane order / signs strong INFERRED: XNA RollPitchYaw quaternion read; the last VMX step library-matched), 30 deg half angle, one circle
 #   per 4 s. A light direction handed to the type 3..5 cells each frame.
 # - Hit relay (0x205 to the cells, packed events, 0x210 online batches): offline the Godot cells run their own hit check; online relay_hit / net_recv (bottom of the file).
-# Open: message handler 0x82389308, the release walk at +0xf8, the sway vector use in the cell draw (here: it is the normal-map light direction, INFERRED).
+# The sway vector is the light vector of the type 3..5 cells' shader (only the shader body is unread; the Godot one is a stand-in, INFERRED).
 class_name GimmickCellController extends Node2D
 
 var type := 0                  # +0x11c
@@ -57,7 +57,7 @@ func step(dt: float) -> void:   # 0x82388720 (sway)
 
 # End rule (tail of Update, cellController.md fix 5): scan the cells; all broken (+0x2858) latches +0x120, all dead (+0x2859, the burst finished) latches +0x121 and the controller
 # frees itself. A Godot cell frees itself when its burst ends (the exe's handle then no longer resolves and is skipped): a freed cell counts as broken + dead here, so the last
-# cell's burst still ends the controller (INFERRED: the exe's release order of a dead cell is not read).
+# cell's burst still ends the controller (read: the exe's dead cell releases itself and the scan skips it = counts as dead).
 func _end_rule() -> void:
 	var b := true
 	var d := true
