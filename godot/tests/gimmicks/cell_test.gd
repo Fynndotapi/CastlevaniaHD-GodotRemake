@@ -290,12 +290,21 @@ func _run() -> void:
 		var bl := cc[3].r8
 		corner_ok = corner_ok and cc[0] == Color.WHITE and (br in lv) and (bl in lv) and cc[1].r8 == mini(int(0.9 * float(br + bl)), 255) and cc[1].a8 == 255 and cc[2].g8 == br and cc[3].b8 == bl
 	th.check("fix 13: types 3..5 corners: ~12.5 % all white, else grey level(i) / level(j) / min(0.9 sum, 255), TL white", corner_ok and white > 180 and white < 330, str(white))
-	th.check("fix 13: types 0..2 white; variant 1 mirrors the colours (white top-right)", GimmickCell.roll_corners(1, 0, rnd) == PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]) and (func():
-		for k in 50:
-			var m := GimmickCell.roll_corners(4, 1, rnd)
-			if m[0] != Color.WHITE and m[1] == Color.WHITE:
-				return true
-		return false).call())
+	th.check("fix 13: types 0..2 white", GimmickCell.roll_corners(1, 0, rnd) == PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]))
+	var v_ok := true
+	var v_seen := false
+	for sd in 60:   # fix 18: the same seed gives the same bottom pair for both variants; variant 1 swaps only the top pair
+		var r0 := RandomNumberGenerator.new()
+		r0.seed = sd
+		var r1 := RandomNumberGenerator.new()
+		r1.seed = sd
+		var k0 := GimmickCell.roll_corners(4, 0, r0)
+		var k1 := GimmickCell.roll_corners(4, 1, r1)
+		if k0[0] == Color.WHITE and k0[1] == Color.WHITE:
+			continue   # the 12.5 % all-white roll
+		v_seen = true
+		v_ok = v_ok and k0[0] == Color.WHITE and k1[1] == Color.WHITE and k1[0] == k0[1] and k1[2] == k0[2] and k1[3] == k0[3]
+	th.check("fix 18: variant 1 keeps the variant-0 bottom pair (BR, BL), swaps only the top pair (white top-right)", v_ok and v_seen)
 	# fix 14: variant 1 mirrors u
 	var cm := GimmickCell.add_to(so, Vector2(1700, 400), 3)
 	cm.set_physics_process(false)
@@ -315,6 +324,17 @@ func _run() -> void:
 	_to_state(cq, 3)
 	GimmickCell.note_attack(cq, [Rect2(2000 - 10, 400 + 10, 20, 20)])   # box below the cell centre (overlaps its bottom edge): pushed up
 	th.check("fix 15: attack from below pushes up", cq.take_hit(10.0, null) and cq.dir.y < -0.99, str(cq.dir))
+	# fix 17: the knock vector of the attack region wins over the centre difference
+	var ck := GimmickCell.add_to(so, Vector2(2300, 400), 0)
+	ck.set_physics_process(false)
+	_to_state(ck, 3)
+	GimmickCell.note_attack(ck, [Rect2(2300 - 10, 400 - 90, 20, 100)], Vector2(1, 0))   # box centre above the cell centre: a swing still breaks it sideways
+	th.check("fix 17: a swing (+1, 0) breaks along (+1, 0), strength 200, whatever the box centre", ck.take_hit(10.0, null) and ck.dir.is_equal_approx(Vector2(1, 0)) and absf(ck.strength - 200.0) < 1e-3, str(ck.dir))
+	var cs := GimmickCell.add_to(so, Vector2(2400, 400), 0)
+	cs.set_physics_process(false)
+	_to_state(cs, 3)
+	GimmickCell.note_attack(cs, [Rect2(2400 - 10, 400 - 10, 20, 20)], Vector2(0, -300))   # a shot flying up
+	th.check("fix 17: a shot breaks along its velocity", cs.take_hit(10.0, null) and cs.dir.is_equal_approx(Vector2(0, -1)), str(cs.dir))
 	# fix 16: enemy-side region with a zero knock vector = no push
 	var cz := GimmickCell.add_to(so, Vector2(2100, 500), 3)
 	cz.set_physics_process(false)

@@ -68,6 +68,22 @@ func _run() -> void:
 	th.check("point stored after 0.3 s", b.cross_pt.distance_to(pt) < 1.0, str(b.cross_pt))
 	th.check("one circle: power 500, flags 0x80080804 (bit 0x80000)", e.got.size() == 1 and e.got[0][0] == 500.0 and e.got[0][1] == 0x80080804 and (e.got[0][1] & 0x80000) != 0, str(e.got))
 	th.check("sparks (5 per tick) and rings made while crossing", b.sparks >= 5 and b.sparks % 5 == 0 and b.rings > 0 and a.sparks == 0, str(b.sparks, " ", b.rings))
+	var spark_ok := true
+	var n_spark := 0
+	var n_puff := 0
+	for c in so.get_children():
+		if not c is FxSprite:
+			continue
+		var fxs := c as FxSprite
+		var m := fxs.material as ShaderMaterial
+		spark_ok = spark_ok and m != null and int(m.get_shader_parameter("palette_offset")) == 8 and fxs.fade_out
+		if fxs.animation == &"a032":
+			n_puff += 1
+			spark_ok = spark_ok and fxs.life >= 0.3 and fxs.life <= 0.5 and absf(fxs.grow * fxs.life - 4.0) < 0.001
+		else:
+			n_spark += 1
+			spark_ok = spark_ok and fxs.animation in [&"a027", &"a028", &"a030"] and fxs.life >= 0.6 and fxs.life <= 0.8
+	th.check("effects: spark anims 0x1b/0x1c/0x1e, puff 0x20, palette row 8, lives, puff grows 1 -> 5", spark_ok and n_spark > 0 and n_puff > 0, str(n_spark, " ", n_puff))
 	th.check("a glow record exists with life 1 s", b.records.size() >= 1 and not b.records[0].dead)
 	await _frames(150)
 	th.check("glow record dead after its 1 s life (records reused)", b.records[0].dead or b.records.size() >= 1)

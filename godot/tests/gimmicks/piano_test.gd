@@ -48,7 +48,10 @@ func _init() -> void:
 	so.hit.h = 120
 	so.hit.data.resize(200 * 120 * 2)
 	var g := GimmickPiano.add_to(so, {"x": 0, "y": 0, "params": [0x000E0001]})
-	th.check("solid white-key top (1840, 1552)..(2480, 1568) + 6 one-way black key boxes", g.solid_kind() and g.rect() == Rect2(1840, 1552, 640, 16) and g.boxes.size() == 6 and not g.boxes[0].solid_kind() and g.boxes[0].rect() == Rect2(1950, 1547, 20, 16), str(g.boxes[0].rect()))
+	th.check("solid white-key top (1840, 1552)..(2480, 1568) + 6 one-way black key boxes", g.solid_kind() and g.rect() == Rect2(1840, 1552, 640, 16) and g.boxes.size() == 6 and not g.boxes[0].solid_kind() and g.boxes[0].rect() == Rect2(1950, 1505, 20, 16), str(g.boxes[0].rect()))
+	g.keys[0].depth = 0.0
+	th.check("black box static: same rect when the key is pressed (no sink)", g.boxes[0].rect() == Rect2(1950, 1505, 20, 16))
+	g.keys[0].depth = 1.0
 	th.check("black key boxes at x off + 1830: 120 / 200 / 312 / 384 / 456 / 568", g.boxes.map(func(b): return int(b.rect().position.x)) == [1950, 2030, 2142, 2214, 2286, 2398])
 	th.check("not breakable (rule 9)", not g.has_method("take_player_hit") and not g.has_method("hurt_rect") and not g.harmful)
 	# press / release timing
@@ -71,13 +74,15 @@ func _init() -> void:
 	p.fx = 1840.0 + 639.0
 	th.check("the last column marks key 15", g._marks([p]) == {15: true})
 	p.fx = 2290.0
-	p.fy = 1547.0
-	th.check("on the black key 4 box (x 2286..2306, top 1547): key 4 only", g._marks([p]) == {4: true}, str(g._marks([p])))
+	p.fy = 1505.0
+	th.check("on the black key 4 box (x 2286..2306, top 1505): key 4 only", g._marks([p]) == {4: true}, str(g._marks([p])))
+	p.fx = 1960.0
+	th.check("feet y 1505 on black key 0 (C#3 0x1c2) presses key 0", g._marks([p]) == {0: true} and GimmickPiano.SE[0] == 0x1c2, str(g._marks([p])))
 	p.on_ground = false
 	th.check("an airborne body marks nothing", g._marks([p]).is_empty())
 	# StageHit sees the black key as a one-way floor
 	so.hit.movers.append(g.boxes[4])
-	th.check("StageHit.oneway_floor: black key top row 1547 at x 2290", so.hit.oneway_floor(2290, 1547) and not so.hit.oneway_floor(2290, 1548))
+	th.check("StageHit.oneway_floor: black key top row 1505 at x 2290", so.hit.oneway_floor(2290, 1505) and not so.hit.oneway_floor(2290, 1506))
 	# melody with wrong notes first
 	for k in [6, 7, 8, 10, 4, 11, 10]:   # a near miss: F3 A#3 G3 F3 then wrong
 		_play(g, k)

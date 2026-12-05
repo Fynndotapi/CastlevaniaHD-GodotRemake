@@ -384,10 +384,11 @@ func _physics_process(dt: float) -> void:
 			if is_instance_valid(p) and p.get("dead") != true and _inside(p):
 				in_range = p
 				break
-	if in_range != null and not menu_open:
+	if in_range != null and not menu_open and ActionPrompt.claim(in_range, ActionPrompt.KIND_BOOK, self):
 		prompt.show_to(in_range)                       # the player shows it (0x108 -> 0x82461918): tail tip at his head
 	else:
 		prompt.visible = false
+		ActionPrompt.release_all(self)
 	if book != null:
 		book.visible = not menu_open   # drawn all the time (0x82399b10), not only near the player
 	if _open_t > 0.0:

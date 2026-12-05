@@ -420,10 +420,11 @@ func _physics_process(dt: float) -> void:
 		1:   # idle (prompt slot 0x823aba00 + state 1)
 			var np := _near_player() if (active and not busy) else null
 			if prompt != null:
-				if np != null:
+				if np != null and ActionPrompt.claim(np, ActionPrompt.KIND_PAINTING, self):
 					prompt.show_to(np)
 				else:
 					prompt.visible = false
+					ActionPrompt.release_all(self)
 			if np != null and (prompt == null or prompt.can_confirm()) and _pressed():
 				use(np)
 			if busy:

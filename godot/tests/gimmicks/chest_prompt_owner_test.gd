@@ -43,6 +43,23 @@ func _init() -> void:
 	await physics_frame
 	t = GimmickChest.press_target(self)
 	th.check("b keeps it while both overlap (no flip-flop)", t.size() == 2 and t[0] == b)
+	# fix 15: one prompt slot per player shared by every prompt kind (lever 0 .. chest 4): a different kind does not replace the shown prompt, a lapsed one does
+	var lever := Node2D.new()
+	root.add_child(lever)
+	ActionPrompt.release_all(b)
+	th.check("a lever (kind 0) takes the empty slot", ActionPrompt.claim(p, ActionPrompt.KIND_LEVER, lever))
+	await physics_frame
+	t = GimmickChest.press_target(self)
+	th.check("fix 15: the player inside a lever box and a chest area keeps the lever prompt", t.is_empty(), str(t))
+	th.check("the lever refreshes its own prompt", ActionPrompt.claim(p, ActionPrompt.KIND_LEVER, lever))
+	for i in 3:   # nobody refreshes it: lapsed on the first update without a refresh
+		await physics_frame
+	t = GimmickChest.press_target(self)
+	th.check("lapsed lever prompt: the chest prompt appears", t.size() == 2 and t[0] == b, str(t))
+	th.check("a chest prompt (kind 4) blocks the lever", not ActionPrompt.claim(p, ActionPrompt.KIND_LEVER, lever))
+	ActionPrompt.release_all(b)
+	th.check("released: the slot is free again", ActionPrompt.claim(p, ActionPrompt.KIND_LEVER, lever))
+	ActionPrompt.release_all(lever)
 	# fix 13: burst objects
 	var host := a.get_parent()
 	var before := host.get_child_count()

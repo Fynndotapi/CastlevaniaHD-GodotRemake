@@ -271,6 +271,7 @@ func _physics_process(dt: float) -> void:
 		prompt.show_to(best[1])
 	else:
 		prompt.visible = false
+		ActionPrompt.release_all(self)
 	if not InputMap.has_action("interact"):
 		return
 	if not GameInput.held("interact"):
@@ -415,6 +416,8 @@ static func press_target(tree: SceneTree) -> Array:
 				_owner.erase(p)
 				continue
 			_owner[p] = own
+			if not ActionPrompt.claim(p, ActionPrompt.KIND_CHEST, own):   # another kind of prompt (a lever) holds the player's slot
+				continue
 			var d: float = p.position.distance_to(own.position)
 			if d < best_d:
 				best_d = d
@@ -425,6 +428,7 @@ static func press_target(tree: SceneTree) -> Array:
 func open_state(p: Node2D) -> void:
 	opened = true
 	opener = p
+	ActionPrompt.release_all(self)   # the prompt closes with the chest
 	SePlayer.play(SE_OPEN, position)
 	SePlayer.stop(_loop)
 	_loop = null

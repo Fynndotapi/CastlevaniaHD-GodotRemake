@@ -75,4 +75,18 @@ func _run() -> void:
 	th.check("failed roll: a level-1 grenade at the candle point", gr != null and gr.b == 0 and gr.position == c4.position, str(gr))
 	th.check("grenade velocity = unit(candle - attacker) x 0.5 = (0.5, 0)", gr != null and gr.vel.distance_to(Vector2(0.5, 0.0)) < 1e-4, str(gr.vel if gr else null))
 	th.check("grenade hit-flag side bits cleared", gr != null and (int(gr.get_meta("hit_flags")) & 0xc0000000) == 0)
+	# fix 3: the grenade's blast hurts players (strong hit, power 10) and never enemies
+	var nb: GimmickCandleRebirth.NeutralBlast = null
+	for b in so.bones:
+		if b is GimmickCandleRebirth.NeutralBlast and b.grenade == gr:
+			nb = b
+	th.check("fix 3: the blast is listed as a neutral attacker (stage.bones), harmless until it explodes", nb != null and not nb.harmful and nb.hit_rects().is_empty())
+	gr._explode()
+	th.check("fix 3: exploding: harmful, blast box, power 10, flags without bits 30 / 31, strong", nb.harmful and nb.hit_rects().size() == 1 and nb.atk == 10.0 and (nb.flags & 0xc0000000) == 0 and (nb.flags & 0x20000) != 0 and nb.knock_strong)
+	var hurt_box := Rect2(gr.blast_rect().get_center() - Vector2(2, 2), Vector2(4, 4))
+	th.check("fix 3: a player body inside the blast box is hit (the shared player damage walk)", HitCheck.first(nb.hit_rects(), hurt_box) != null)
+	th.check("fix 3: never an enemy: not a player-side shot (no take_player_hit, not on the enemy list)", not nb.has_method("take_player_hit") and not so.all_enemies().has(nb))
+	gr.remove()
+	await _frames(2)
+	th.check("fix 3: the blast entry leaves stage.bones when the grenade is gone", not so.bones.has(nb))
 	th.finish()

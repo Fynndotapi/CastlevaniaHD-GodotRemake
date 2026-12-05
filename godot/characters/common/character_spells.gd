@@ -263,7 +263,7 @@ func _physics_process(_dt: float) -> void:
 					continue
 				HitCheck.mark_part(e, bi)
 				var rc: Vector2 = rects[0].get_center() if rects[0] is Rect2 else s.global_position
-				HitCheck.mark_attack(e, rc, float(s.get_meta("knock_speed", 0.0)), s.vel if "vel" in s and s.vel is Vector2 else Vector2.ZERO)   # shot +0x18 = |o08| (0x82533418), region vector = velocity +0x44
+				HitCheck.mark_attack(e, rc, float(s.get_meta("knock_speed", 0.0)), _shot_vel(s))   # shot +0x18 = |o08| (0x82533418), region vector = velocity +0x44
 				var dealt: float = e.receive_hit(s.power, int(s.get_meta("hit_flags", 0)))
 				if dealt > 0.0 and is_instance_valid(player) and player.has_method("on_dealt_damage"):
 					player.on_dealt_damage()   # SO-P3 Succubus (message 0x114)
@@ -309,7 +309,7 @@ func hit_bones(s: Node2D, rects: Array, key: int) -> void:
 		if lst.get(key, 0.0) > 0.0 or not _overlaps(rects, b.shapes() if b.has_method("shapes") else [b.hurt_rect()]):
 			continue
 		var rc: Vector2 = rects[0].get_center() if rects[0] is Rect2 else s.global_position
-		HitCheck.mark_attack(b, rc, float(s.get_meta("knock_speed", 0.0)), s.vel if "vel" in s and s.vel is Vector2 else Vector2.ZERO)
+		HitCheck.mark_attack(b, rc, float(s.get_meta("knock_speed", 0.0)), _shot_vel(s))
 		b.take_player_hit(s.power, int(s.get_meta("hit_flags", 0)), s.global_position)
 		lst[key] = TargetRehit.clamp_time(s.get_meta("rehit_time", 0.0))
 		rehit[b] = lst
@@ -320,11 +320,15 @@ func hit_bones(s: Node2D, rects: Array, key: int) -> void:
 		if s is BelmontShot:   # shared fix 2 (0x82534be0, flag 8): the same +0x94 reaction as on an enemy: Knife / Kunai / Shuriken / Paper Airplane end, the piercing ones fly on
 			s._on_enemy(b)
 
+## A shot's velocity: the knock vector its attack region carries (zero for a spell without one).
+static func _shot_vel(s: Node2D) -> Vector2:
+	return s.vel if "vel" in s and s.vel is Vector2 else Vector2.ZERO
+
 ## Every live spell box breaks candles, as any player attack box does (ATTACK_AND_CANDLES.md); the spell walk had no candle test (V 2026-10-31).
 func break_candles(s: Node2D, rects: Array, candles: Array) -> void:
 	for c in candles:
 		if is_instance_valid(c) and not ("broken" in c and c.broken) and _overlaps(rects, HitCheck.rects_of(c)):
-			GimmickCell.note_attack(c, rects)
+			GimmickCell.note_attack(c, rects, _shot_vel(s))
 			if stage != null and stage.has_method("hit_candle"):
 				stage.hit_candle(c, s.power, player)
 			else:

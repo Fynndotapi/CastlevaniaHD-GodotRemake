@@ -7,8 +7,8 @@
 #   hit check; a hit: broken, tiles cleared to 0, burst setup, SE 0x119 at the centre -> 4 burst step until every piece's life is 0 -> 5 dead.
 # - Init: tile byte 3 written under every 16 x 16 cell of the block from (x - w/2 + 1, y - h/2 + 1); region = the block + 4 px each side.
 # - Strength: player-side region 200 along the attack direction; flagged enemy-side region = |knock| capped at 600.
-# INFERRED (kept open in the doc): the player attack direction (the exe's 0x82227f00 is unread: attacker -> cell centre), the enemy region knock vector / strength (Menace's regions carry no
-# knock here: region centre -> cell centre, strength 200), the border-kick parity (edge nodes with even index, side rows with even index), the UV mapping (rest-grid fraction), the
+# Player attack direction (0x82227f00, read 2026-12-05): the attack region's knock vector (swings: held x / facing +-1, 0; shots: their velocity), centre difference only for a zero vector.
+# INFERRED (kept open in the doc): the enemy region knock vector / strength (Menace's regions carry no knock here: region centre -> cell centre, strength 200), the border-kick parity (edge nodes with even index, side rows with even index), the UV mapping (rest-grid fraction), the
 # piece alpha (min(life, 1)), the mini-jelly start (rest, never kicked), the normal-map shader (n . L, as viscera), the draw layer (behind the characters), vertex colours of types 3..5 (white).
 # Online (M4/09 relays, cellController.md fix 6): a hit goes 0x205 -> the controller (GimmickCellController.relay_hit) -> net_send of the quantized event word; every console's
 # copy breaks from the broadcast (the controller's net_recv -> message_impulse); only the attacker's console (types 0..2) / the host (types 3..5) runs the hit check.
@@ -272,9 +272,13 @@ func take_hit(_power: float, by: Node2D = null) -> bool:   # a player-side regio
 	var net := _net()
 	if net != null and by != net.local_player():
 		return false   # online only the attacker's console decides (0x205 -> controller -> 0x210); the others break from the broadcast
-	var d := Vector2(1, 0)   # attack direction 0x82227f00 (fix 15): the attack region's knock vector when non-zero, else cell region centre - attack region centre
-	if has_meta("attack_centre"):
-		d = hurt_rect().get_center() - (get_meta("attack_centre") as Vector2)   # the player attack regions carry no knock vector here (INFERRED zero, roadmap M4/09)
+	var d := Vector2(1, 0)   # attack direction 0x82227f00 (fix 15, 17): the attack region's knock vector when non-zero, else cell region centre - attack region centre
+	if has_meta("attack_knock"):
+		d = get_meta("attack_knock") as Vector2
+		remove_meta("attack_knock")
+		remove_meta("attack_centre")
+	elif has_meta("attack_centre"):
+		d = hurt_rect().get_center() - (get_meta("attack_centre") as Vector2)   # a zero knock vector (effect / stage regions): the centre-difference fallback
 		remove_meta("attack_centre")
 	elif by != null and is_instance_valid(by):
 		d = position - (by.position + Vector2(0, -16))   # no attack box known (a message relay): attacker -> cell stand-in
@@ -494,8 +498,8 @@ func _draw_burst() -> void:   # 0x82386328: 8 x 8 quads; each piece = 2 x 2 quad
 
 # Corner colours (Load 0x82383e48 -> 0x823846a8, batch 5 read, fix 13): types 0..2 white; types 3..5: r = frand(0, 100); r < 12.5 all white; else i, j = rand(0, 6), level(k) = (k + 5) x 20 for
 # k = 0..4, 255 for k = 5: bottom-right (+0x27fc) = grey level(i), bottom-left (+0x2800) = grey level(j), the non-white top corner (+0x2804) = grey min(int(0.9 x (level(i) + level(j))), 255);
-# alpha 255. The other top corner is white: top-left for variant 0, top-right for variant 1 (the doc's rule for the mirrored cell). INFERRED: for variant 1 the whole quad's colours are
-# mirrored left-right with the texture (the doc only states the white corner moves to the top right; roadmap M4/09). Returns TL, TR, BR, BL.
+# alpha 255. Corner order TL, TR, BR, BL = (white, top, grey(j) = +0x2800, grey(i) = +0x27fc) for variant 0, (top, white, same BR, same BL) for variant 1: only the top pair swaps
+# (cellController.md / cell.md pass 4, 2026-12-05).
 static func level_of(k: int) -> int:
 	return 255 if k >= 5 else (k + 5) * 20
 
@@ -505,16 +509,16 @@ static func roll_corners(t: int, v: int, rnd := RandomNumberGenerator.new()) -> 
 		return PackedColorArray([w, w, w, w])
 	var li := level_of(rnd.randi_range(0, 5))
 	var lj := level_of(rnd.randi_range(0, 5))
-	var br := Color8(li, li, li)
-	var bl := Color8(lj, lj, lj)
+	var br := Color8(lj, lj, lj)   # +0x2800
+	var bl := Color8(li, li, li)   # +0x27fc
 	var tg := mini(int(0.9 * float(li + lj)), 255)
 	var top := Color8(tg, tg, tg)
 	if v == 1:
-		return PackedColorArray([top, w, bl, br])   # mirrored left-right
+		return PackedColorArray([top, w, br, bl])   # variant 1: only the top pair swaps
 	return PackedColorArray([w, top, br, bl])
 
 # The player attack that hit this cell (note_attack from the attack walks, before hit_candle): the box overlapping the cell's region; its centre is the attack region centre of 0x82227f00.
-static func note_attack(c: Object, boxes: Array) -> void:
+static func note_attack(c: Object, boxes: Array, knock := Vector2.ZERO) -> void:
 	if not (c is GimmickCell):
 		return
 	var b = HitCheck.first(boxes, c.hurt_rect())
@@ -522,3 +526,7 @@ static func note_attack(c: Object, boxes: Array) -> void:
 		return
 	var r: Rect2 = b if b is Rect2 else b.bounds()
 	c.set_meta("attack_centre", r.get_center())
+	if knock != Vector2.ZERO:   # the attack region's knock vector (swings CharacterAttack.knock_vec(), shots their velocity); zero keeps the centre fallback
+		c.set_meta("attack_knock", knock)
+	elif c.has_meta("attack_knock"):
+		c.remove_meta("attack_knock")

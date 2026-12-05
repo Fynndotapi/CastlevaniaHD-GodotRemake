@@ -61,6 +61,8 @@ func _init() -> void:
 	var c1 := ChestAppearRing.strip_color(49, 50)
 	th.check("strip colours: vertex 0 = 0xff9900ff (opaque orange), last = 0xff330080 (dark red, alpha 0x80)", c0.is_equal_approx(Color8(0xff, 0x99, 0x00, 0xff)) and c1.is_equal_approx(Color8(0xff, 0x33, 0x00, 0x80)))
 	var cm := ChestAppearRing.strip_color(1, 3)
+	var cb1 := ChestAppearRing.strip_color(1, 50)
+	th.check("fix 14: byte lerp truncates: vertex 1 of 50 = (255, 150, 0, 252)", cb1.r8 == 255 and cb1.g8 == 150 and cb1.b8 == 0 and cb1.a8 == 252, str([cb1.r8, cb1.g8, cb1.b8, cb1.a8]))
 	th.check("per-byte lerp midpoint", absf(cm.g8 - (0x99 + 0x33) / 2.0) <= 1.0 and absf(cm.a8 - (0xff + 0x80) / 2.0) <= 1.0)
 	th.check("burst: radius 8, duration = fall time + 2 s, count trunc(duration x 20)", b.burst.radius == 8.0 and absf(b.burst.duration - (sqrt(0.32) + 2.0)) < 1e-4 and b.burst.count == int((sqrt(0.32) + 2.0) * 20.0), "%s %s" % [b.burst.duration, b.burst.count])
 	# landing removes them

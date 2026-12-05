@@ -5,7 +5,7 @@
 #   target = index x 10 deg, the angle turns at 10 deg/s. Beam from L along (-sin(m a), -cos(m a)), 1280 long, 30 wide (neutral region, flags 8, power 0).
 # - The master lamp alone queries the crossing (own beam vs the other beam), makes the effects (5 sparks / 0.02 s, a ring / 0.2 s), the glow records (0.3 s) and the one
 #   circle (r 48, flags 0x80080804, power 500, re-hit 5 s) that wakes Death (flag 0x80000). No sounds. Draw: frame 0 behind, frame 1 in front, additive beam, glow records.
-# INFERRED: the contact test is the overlap of the two 30 px beam quads (the exe queries the neutral region list); effect palette = shift_all palette_offset.
+# INFERRED: the contact test is the overlap of the two 30 px beam quads (the exe queries the neutral region list); the effect anim ids / palette row 8 / lives are CONFIRMED (docs "Crossing effects re-read").
 class_name GimmickSearchLight extends Node2D
 
 const DIR := "res://assets/gimmicks/search00"
@@ -53,7 +53,8 @@ var hits := 0
 var beam_node: Node2D = null
 static var _tex_beam: Texture2D = null
 static var _tex_glow: Texture2D = null
-static var _fx_mats := {}
+static var _fx_material: Material = null
+const FX_PALETTE_ROW := 8
 
 static func add_to(so: Node, o: Dictionary) -> GimmickSearchLight:
 	var g := GimmickSearchLight.new()
@@ -218,24 +219,25 @@ func circle_hits(e: Node) -> bool:
 			return true
 	return false
 
-static func _fx_mat(pal: int) -> Material:
-	if _fx_mats.has(pal):
-		return _fx_mats[pal]
-	var base := OpdLoader.make_material(FxSprite.DIR)
-	var m: ShaderMaterial = null
-	if base != null:
-		m = ShaderMaterial.new()
-		m.shader = load("res://formats/palette_sprite_add.gdshader")
-		m.set_shader_parameter("palette", base.get_shader_parameter("palette"))
-		m.set_shader_parameter("palette_offset", pal)
-		m.set_shader_parameter("shift_all", true)
-	_fx_mats[pal] = m
-	return m
+static func _fx_mat() -> Material:   # both effect kinds: palette row 8 (sprite +0x54), additive
+	if _fx_material == null:
+		_fx_material = OpdLoader.make_material(FxSprite.DIR, OpdLoader.BLEND_ADD)
+		if _fx_material != null:
+			_fx_material.set_shader_parameter("palette_offset", FX_PALETTE_ROW)
+			_fx_material.set_shader_parameter("shift_all", true)
+	return _fx_material
 
-func _fx(anim: int, at: Vector2, pal: int) -> FxSprite:
+# One p_com00 effect (0x82233840): anim id, looped at normal speed, linear fade 1 -> 0 over `life`, freed at age >= life, layer 5, roll frand(0, pi).
+func _fx(anim: int, at: Vector2, life_s: float) -> FxSprite:
 	if FxSprite._sf == null:
 		FxSprite._sf = OpdLoader.load_object(FxSprite.DIR)
-	return FxSprite.spawn_from(get_parent(), FxSprite._sf, _fx_mat(pal), anim, at)
+	var fx := FxSprite.spawn_from(get_parent(), FxSprite._sf, _fx_mat(), anim, at, true)
+	if fx != null:
+		fx.life = life_s
+		fx.fade_out = true
+		fx.rotation = randf_range(0.0, PI)
+		fx.z_index = DrawOrder.layer_depth(5, 0.0)
+	return fx
 
 func _physics_process(dt: float) -> void:
 	dt = minf(dt, Player.DT_MAX)
@@ -272,21 +274,17 @@ func _crossing(dt: float) -> void:
 		for i in 5:
 			sparks += 1
 			var r := randi() % 4
-			var pal := 0x1b if r == 0 or r == 2 else (0x1c if r == 1 else 0x1e)
-			var fx := _fx(1, cross_pt + Vector2(randf_range(-48, 48), randf_range(-48, 48)), pal)
+			var anim := 0x1b if r == 0 or r == 2 else (0x1c if r == 1 else 0x1e)
+			var fx := _fx(anim, cross_pt + Vector2(randf_range(-48, 48), randf_range(-48, 48)), 0.6 + randf_range(0.0, 0.2))
 			if fx != null:
-				fx.speed_scale = 0.6 + randf_range(0.0, 0.2)
-				fx.rotation = randf_range(0.0, PI)
 				fx.scale = Vector2.ONE * randf_range(0.4, 0.7)
-				fx.z_index = DrawOrder.FRONT
 	if c_ring > RING_EVERY:
 		c_ring = 0.0
 		rings += 1
-		var rf := _fx(5, cross_pt, 0x20)
+		var life_s := 0.3 + randf_range(0.0, 0.2)
+		var rf := _fx(0x20, cross_pt, life_s)
 		if rf != null:
-			rf.speed_scale = 0.3 + randf_range(0.0, 0.2)
-			rf.rotation = randf_range(0.0, PI)
-			rf.z_index = DrawOrder.FRONT
+			rf.grow = 4.0 / life_s   # scale 1 + 4 x age / life (mode 5, +0x74 = 5.0)
 	if c_point > POINT_EVERY:
 		c_point = 0.0
 		var p := crossing_point()

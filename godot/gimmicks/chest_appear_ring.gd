@@ -1,7 +1,7 @@
 # Boss-chest appear ring: effect class 0x82229310 (vtable 0x821e090c), two per chest (docs/gimmicks/treasureBox.md "Appear ring + glint flag read", fix 10).
 # Ring spawner at (x, y - 16), spin +-5.65487 rad/s (+-1.8 pi), 6 children (CONFIRMED values): child i starts at angle i x 2 pi / 6, radius lerp(100, 10, age / 2.6),
 # angular speed 2 x spin / 2.6 decelerating linearly to 0 (one spin in total). Each child owns a p_com00 sprite effect (anim 0x25 = ani_kira02, palette 6, layer 5;
-# looped for the ring's life: INFERRED, the exe's end rule is "every child's sprite finished") and a position trail.
+# looped for the ring's life: CONFIRMED 2026-12-05, loop byte +0x68 = 1, no life of its own) and a position trail.
 # Trail (read 2026-11-16, fix 11, CONFIRMED): history list newest first (push_front, capped at 150 = (1 + trunc(parent +0x80 x 60)) x 50), the drawn strip = the newest <= 50 points, a 1 px
 # LINE STRIP (prim 3), vertex i colour = per-byte lerp(i / (n - 1), 0xff9900ff, 0xff330080) as R G B A bytes (low byte alpha: newest opaque orange, oldest dark red alpha 0x80) x ring alpha 1.0.
 # Depth 25065.536, layer 5 -> DrawOrder.FRONT. The chest frees the rings at the landing and when it is freed itself.
@@ -86,9 +86,17 @@ func _physics_process(dt: float) -> void:
 func strip(i: int) -> Array:
 	return (trails[i] as Array).slice(0, TRAIL_CAP)
 
-# Vertex colour of point k of n: per-byte lerp(k / (n - 1), C_NEW, C_OLD) (0x8223c638; the rounding of the byte lerp is not read).
+# Vertex colour of point k of n: per-byte lerp(k / (n - 1), C_NEW, C_OLD) = trunc(a + (b - a) x t) per R G B A byte (0x8223c638: fmadds + fctiwz, CONFIRMED 2026-12-05).
 static func strip_color(k: int, n: int) -> Color:
-	return EdgeRibbon.rgba(C_NEW).lerp(EdgeRibbon.rgba(C_OLD), float(k) / float(maxi(n - 1, 1)))
+	var a := EdgeRibbon.rgba(C_NEW)
+	var b := EdgeRibbon.rgba(C_OLD)
+	var t := clampf(float(k) / float(maxi(n - 1, 1)), 0.0, 1.0)
+	var ab := [a.r8, a.g8, a.b8, a.a8]
+	var bb := [b.r8, b.g8, b.b8, b.a8]
+	var o := []
+	for i in 4:
+		o.append(floori(float(ab[i]) + float(bb[i] - ab[i]) * t))
+	return Color8(o[0], o[1], o[2], o[3])
 
 func _draw() -> void:
 	for i in COUNT:

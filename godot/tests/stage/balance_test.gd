@@ -91,5 +91,7 @@ func _init() -> void:
 	var vr := q1.filter(func(q): return q[1].x == 1 and q[0].position.x == 1000 + 48 + 16)
 	th.check("off 40: left L = 176 (ceil(183 / 8) = 23 links), right L = 96 (ceil(103 / 8) = 13)", vl.size() == 23 and vr.size() == 13, "%d %d" % [vl.size(), vr.size()])
 	th.check("depth: chain layer 3 / 5065.536, instances layer 3 / 5000 band", dn.chain_node.z_index == DrawOrder.layer_depth(3, 5065.536) and dn.z_index == DrawOrder.layer_depth(3, 5000.0))
+	var in_order: bool = dn.chain_node.get_index() < dn.beam_node.get_index() and dn.beam_node.get_index() < dn.hook_node.get_index()   # the pans are the parent's own draw, first
+	th.check("z order pan < chain < beam < hooks (same band, tree order) < player < pan rim (layer 5)", in_order and dn.beam_node.z_index == DrawOrder.layer_depth(3, 5131.072) and dn.hook_node.z_index == DrawOrder.layer_depth(3, 5196.608) and dn.hook_node.z_index < DrawOrder.PLAYER and dn.rim_node.z_index == DrawOrder.layer_depth(5, 20000.0) and dn.rim_node.z_index > DrawOrder.PLAYER and dn.rim_node.z_index == DrawOrder.FRONT)
 	th.check("hook anim: static frame 9 / 13 idle, animated while moving", dn.anim_frame(1) == 9 and dn.anim_frame(2) == 13 and dn.anim_frame(9) in [9, 10, 11] and dn.anim_frame(10) in [13, 14, 15])
 	th.finish()

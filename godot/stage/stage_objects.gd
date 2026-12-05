@@ -330,7 +330,7 @@ func _add_candle_rebirth(o: Dictionary) -> GimmickCandleRebirth:
 
 # Failed roll of a candleRebirth (0x82383600, candleRebirth.md "Failed-roll grenade", fix 2): a level-1 Grenade (factory 1 row 11) owned by the candle at the candle
 # point, facing left when the burst x <= 0, hit-flag side bits cleared (& 0x3fffffff), velocity = unit(burst vector) x 0.5 px/s (the ctor throw velocity is overridden).
-# Open: the owner-less blast has no enemy hit path (hits run through the player's CharacterSpells); INFERRED effect of the cleared side bits (roadmap M4/09).
+# The blast is a neutral attacker (GimmickCandleRebirth.NeutralBlast in stage.bones): hurts players (power 10, strong hit), never enemies (fix 3, CONFIRMED 2026-12-05).
 func _candle_grenade(at: Vector2, left: bool, vec: Vector2) -> BelmontGrenade:
 	var gr := BelmontGrenade.new()
 	var id := BelmontSubweapons.GRENADE
@@ -343,6 +343,9 @@ func _candle_grenade(at: Vector2, left: bool, vec: Vector2) -> BelmontGrenade:
 		gr.stage_hit = h
 	add_child(gr)   # _ready runs the ctor (throw velocity), then the candle's velocity replaces it
 	gr.vel = vec.normalized() * 0.5 if vec.length_squared() > 1e-5 else Vector2.ZERO
+	var nb := GimmickCandleRebirth.NeutralBlast.make(gr, gr.power, BelmontSubweapons.flags_of(id) & 0x3fffffff)   # fix 3: the blast hurts players, never enemies
+	add_child(nb)
+	bones.append(nb)
 	return gr
 
 # ---- World events (roadmap M5/29): the inputs that change a gimmick (a player's attack on a candle-list entry, a press on a lever) go through act(),

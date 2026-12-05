@@ -4,14 +4,13 @@
 # black keys = one-way boxes (x off + 1830, y) 20 x 16. A body that starts standing on a key presses it: depth 1 - 20 t over 0.05 s -> down + note (SE at (key x + 1840, 1584)); leaving
 # releases it (depth 20 t). The last 8 notes equal F3 A#3 G3 F3 D#3 F3 A#3 G3 (keys 10, 4, 11, 10, 1, 10, 4, 11) -> solved: item at (2162, 1400) and SE 0x174 once.
 # Draw: 16 quads of pianokey (white u 0..64 sinking 34 px, black u 64..90 sinking 9 px), layer 2, depth 20262.145. Lanes read 2026-11-16 (CONFIRMED): white x = own offset .. next record's offset (key 15: + 64), y 1520 + drop .. 1584; black x -13 .. +13, y 1496 + drop .. 1542. Not breakable (no region). Nothing saved.
-# INFERRED / OPEN (roadmap M4/09): the picture-vs-collider offset (white picture 1520..1584 vs collider top 1552, black bottom 1542 vs 1547) is the exe's own (look at the render); the black key box
-# y follows the sink (1547 + (1 - depth) x 9); the player-side 0x204 contact is taken as "standing on the surface row"; online relay 0x214 / receive 0x823b8458 left to the gimmick var resync.
+# Black key boxes: static at y 1505 (read 2026-12-05), 47 px above the white top, no sink. INFERRED / OPEN (roadmap M4/09): the picture-vs-collider offset is the exe's own (look at the render); the player-side 0x204 contact is taken as "standing on the surface row"; online relay 0x214 / receive 0x823b8458 left to the gimmick var resync.
 class_name GimmickPiano extends StageMover
 const DIR := "res://assets/gimmicks/piano"
 const BASE_X := 1840.0
 const BASE_Y := 1552.0
 const BLACK_X := 1830.0
-const BLACK_Y := 1547.0
+const BLACK_Y := 1505.0   # int(1547 - 42), static (region slot 0x823b79f0, read 2026-12-05)
 const NOTE_Y := 1584.0
 const PRESS_T := 0.05
 const REWARD_AT := Vector2(2162, 1400)
@@ -33,7 +32,7 @@ class BlackBox extends StageMover:   # the one-way box of a black key
 	var key: PKey
 	var piano: GimmickPiano
 	func rect() -> Rect2:
-		return Rect2(int(XOFF[key.index] + BLACK_X), int(BLACK_Y + (1.0 - key.depth) * 9.0), 20, 16)
+		return Rect2(int(XOFF[key.index] + BLACK_X), int(BLACK_Y), 20, 16)
 
 var keys: Array = []
 var boxes: Array = []

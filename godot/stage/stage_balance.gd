@@ -14,8 +14,8 @@
 # Draw 0x8237e1b8 (read 2026-11-16, balance.md "Draw read", CONFIRMED unless tagged; `BalanceDraw`): beam frame 0 rotated off / 24 rad at (X -+ half, Y + 48); hooks anim 1 / 2 (9 / 10
 # while moving) at (X -+ half, Y); pans frame 3 + frame 8 at (X -+ (half + 24), Y + 48 + len +- off); chain = one textured item (libra_chain 2 x 2 atlas, links tile-size quads): top run
 # (ceil(p0 / 8) links from x0 = -5 - (off rem 16) - half, y Y + 16, tiles TL / BL by parity) and two vertical runs (x X - half - 32 / X + half + 16, L = len +- off, links 8 apart
-# from Y + L + 35, tiles TR / BR by parity), depth 5065.536 layer 3. INFERRED: the layer / depth of the eight OPD instances (layer 3, behind the players), the beam rotation sign
-# (the same as the gear picture: positive = counter-clockwise), the vertical link quad hanging below its anchor line Y + L + 35 - 8 i (doc wording "above" read as render y-up).
+# from Y + L + 35, tiles TR / BR by parity), depth 5065.536 layer 3. Instance layers CONFIRMED 2026-12-05: beam 5131.072, hooks 5196.608, pans 5000 (layer 3), pan rim frame 8 layer 5 depth 20000 (FRONT); the beam rotation sign and the link direction match the exe.
+# INFERRED: the vertical link quad hanging below its anchor line Y + L + 35 - 8 i (doc wording "above" read as render y-up).
 class_name GimmickBalance extends Node
 const SPEED := 40.0
 const DELAY := 0.4
@@ -210,12 +210,15 @@ class BalanceDraw extends Node2D:
 	var anims: Array = []
 	var chain_tex: Texture2D = null
 	var chain_node: Node2D = null
+	var beam_node: Node2D = null
+	var hook_node: Node2D = null
+	var rim_node: Node2D = null
 	var clock := 0.0
 
 	static func make(b: GimmickBalance) -> BalanceDraw:
 		var d := BalanceDraw.new()
 		d.bal = b
-		d.z_index = DrawOrder.layer_depth(3, 5000.0)   # the eight OPD instances: INFERRED layer 3, behind the players
+		d.z_index = DrawOrder.layer_depth(3, 5000.0)   # the pan bodies (frame 3): instance depth 5000, layer 3
 		d.z_as_relative = false
 		if FileAccess.file_exists(DIR + "/object.json"):
 			var data = JSON.parse_string(FileAccess.get_file_as_string(DIR + "/object.json"))
@@ -231,12 +234,26 @@ class BalanceDraw extends Node2D:
 		d.chain_node.z_as_relative = false
 		d.chain_node.draw.connect(d._draw_chain)
 		d.add_child(d.chain_node)
+		d.beam_node = d._layer_node(DrawOrder.layer_depth(3, 5131.072), d._draw_beam)   # tree order breaks ties inside a z band: pans < chain < beam < hooks
+		d.hook_node = d._layer_node(DrawOrder.layer_depth(3, 5196.608), d._draw_hooks)
+		d.rim_node = d._layer_node(DrawOrder.layer_depth(5, 20000.0), d._draw_rims)   # pan frame 8: layer 5, in front of the players
 		return d
+
+	func _layer_node(z: int, drawer: Callable) -> Node2D:
+		var n := Node2D.new()
+		n.z_index = z
+		n.z_as_relative = false
+		n.draw.connect(drawer)
+		add_child(n)
+		return n
 
 	func _physics_process(dt: float) -> void:
 		clock += dt
 		queue_redraw()
 		chain_node.queue_redraw()
+		beam_node.queue_redraw()
+		hook_node.queue_redraw()
+		rim_node.queue_redraw()
 
 	func half() -> int:
 		return int(bal.dist / 2.0)   # +0xf4 = p0 / 2 truncated toward 0
@@ -255,31 +272,47 @@ class BalanceDraw extends Node2D:
 				return int(st.frame)
 		return int(steps[-1].frame)
 
-	func _frame_at(f: int, pos: Vector2, rot := 0.0) -> void:
+	func _frame_at(c: CanvasItem, f: int, pos: Vector2, rot := 0.0) -> void:
 		if f < 0 or f >= frames.size() or frames[f] == null:
 			return
-		draw_set_transform(pos, rot)
-		draw_texture(frames[f], meta[f])
+		c.draw_set_transform(pos, rot)
+		c.draw_texture(frames[f], meta[f])
 
-	func _draw() -> void:
+	func _pan_points() -> Array:
+		var off := int(bal.offset)
+		var h := float(half())
+		return [Vector2(bal.origin.x - h - 24.0, bal.origin.y + 48.0 + bal.chain + off), Vector2(bal.origin.x + h + 24.0, bal.origin.y + 48.0 + bal.chain - off)]
+
+	func _draw() -> void:   # pan bodies (frame 3), instances 4 / 5
 		if frames.is_empty():
 			return
-		var x := bal.origin.x
-		var y := bal.origin.y
-		var h := float(half())
-		var off := int(bal.offset)
-		var ang := fposmod(float(off) / 24.0, TAU)   # off x 2 pi x 0.00663146
-		_frame_at(0, Vector2(x - h, y + 48.0), -ang)   # beam ends, same angle (rotation sign INFERRED = the gear picture's)
-		_frame_at(0, Vector2(x + h, y + 48.0), -ang)
-		_frame_at(anim_frame(9 if bal.moving else 1), Vector2(x - h, y))   # hooks
-		_frame_at(anim_frame(10 if bal.moving else 2), Vector2(x + h, y))
-		var pl := Vector2(x - h - 24.0, y + 48.0 + bal.chain + off)
-		var pr := Vector2(x + h + 24.0, y + 48.0 + bal.chain - off)
-		_frame_at(3, pl)
-		_frame_at(3, pr)
-		_frame_at(8, pl)   # frame 8: drawn after (rim / front layer)
-		_frame_at(8, pr)
+		for p in _pan_points():
+			_frame_at(self, 3, p)
 		draw_set_transform(Vector2.ZERO, 0.0)
+
+	func _draw_beam() -> void:   # beam ends, frame 0 rotated off / 24 rad
+		if frames.is_empty():
+			return
+		var h := float(half())
+		var ang := fposmod(float(int(bal.offset)) / 24.0, TAU)   # off x 2 pi x 0.00663146
+		_frame_at(beam_node, 0, Vector2(bal.origin.x - h, bal.origin.y + 48.0), -ang)
+		_frame_at(beam_node, 0, Vector2(bal.origin.x + h, bal.origin.y + 48.0), -ang)
+		beam_node.draw_set_transform(Vector2.ZERO, 0.0)
+
+	func _draw_hooks() -> void:   # hooks, anim 1 / 2 (9 / 10 while moving)
+		if frames.is_empty():
+			return
+		var h := float(half())
+		_frame_at(hook_node, anim_frame(9 if bal.moving else 1), Vector2(bal.origin.x - h, bal.origin.y))
+		_frame_at(hook_node, anim_frame(10 if bal.moving else 2), Vector2(bal.origin.x + h, bal.origin.y))
+		hook_node.draw_set_transform(Vector2.ZERO, 0.0)
+
+	func _draw_rims() -> void:   # pan frame 8 (instances 6 / 7): layer 5
+		if frames.is_empty():
+			return
+		for p in _pan_points():
+			_frame_at(rim_node, 8, p)
+		rim_node.draw_set_transform(Vector2.ZERO, 0.0)
 
 	func _tile(u: int, v: int) -> Rect2:   # atlas quadrant: TL (0, 0), BL (0, 1), TR (1, 0), BR (1, 1)
 		var tw := chain_tex.get_width() / 2.0
@@ -309,7 +342,7 @@ class BalanceDraw extends Node2D:
 				for i in n:
 					if (i & 1) != pass_odd:
 						continue
-					var top := y + l + 35.0 - 8.0 * i   # anchor line = the quad top (the doc "+ texH / 2 above that" is render y-up: the quad reaches texH / 2 further in the pan direction; reading INFERRED from the render, the last link then overlaps the pan ring)
+					var top := y + l + 35.0 - 8.0 * i   # anchor line = the quad top (the doc "+ texH / 2 above that" is render y-up: the quad reaches texH / 2 further in the pan direction; link direction matches the exe, CONFIRMED 2026-12-05)
 					out.append([Rect2(cx, top, tw, th), Vector2i(1, 0 if pass_odd == 1 else 1)])   # TR odd, BR even
 		return out
 

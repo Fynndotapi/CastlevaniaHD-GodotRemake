@@ -147,10 +147,11 @@ func _update_prompt() -> void:
 	if prompt == null:
 		return
 	var p: Node2D = _prompt_player() if (usable and state == 2 and locks == 0) else null
-	if p != null:
+	if p != null and ActionPrompt.claim(p, ActionPrompt.KIND_LEVER, self):
 		prompt.show_to(p)
 	else:
 		prompt.visible = false
+		ActionPrompt.release_all(self)
 
 func _act() -> void:
 	if _net_on():

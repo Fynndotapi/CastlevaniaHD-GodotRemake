@@ -40,6 +40,54 @@ func show_to(p: Node2D) -> void:
 	target = p
 	visible = true
 
+# One prompt slot per player (+0xb98, treasureBox.md "Prompt kinds + byte lerp", CONFIRMED 2026-12-05). Prompt kinds: 0 lever, 1 book, 2 painting, 3 mirror, 4 chest (7 a
+# sixth class). Every builder: the slot holds the same kind -> refresh it (the target stays); kind 5 / 6 or empty -> a new prompt; any other kind -> no new prompt. A prompt
+# lapses on the first update nobody refreshed it (a gimmick that stops asking, or `release`).
+const KIND_LEVER := 0
+const KIND_BOOK := 1
+const KIND_PAINTING := 2
+const KIND_MIRROR := 3
+const KIND_CHEST := 4
+const SLOT_META := "prompt_slot"   # on the player: {kind, who, frame}
+const HELD_META := "prompt_players"   # on the holder: the players whose slot it claimed
+
+## True when `who` may show / keep the prompt of `kind` for player `p` this frame (and refreshes the slot): the same kind and holder refresh it; another kind or holder is
+## refused while the slot lives; a lapsed / released slot is taken over.
+static func claim(p: Object, kind: int, who: Object) -> bool:
+	var now := Engine.get_physics_frames()
+	var s := _slot_of(p)
+	if _live(s, now) and (int(s.kind) != kind or s.who != who):
+		return false
+	s.kind = kind
+	s.who = who
+	s.frame = now
+	_remember(p, who)
+	return true
+
+static func _live(s: Dictionary, now: int) -> bool:   # not lapsed (refreshed last frame or now), holder alive, kind not 5 / 6 (replaceable)
+	return is_instance_valid(s.who) and now - int(s.frame) <= 1 and int(s.kind) != 5 and int(s.kind) != 6
+
+static func _slot_of(p: Object) -> Dictionary:   # the player's slot, made on first use
+	if not p.has_meta(SLOT_META):
+		p.set_meta(SLOT_META, {"kind": -1, "who": null, "frame": -10})
+	return p.get_meta(SLOT_META) as Dictionary
+
+static func _remember(p: Object, who: Object) -> void:
+	var held: Array = who.get_meta(HELD_META, [])
+	if not held.has(p):
+		held.append(p)
+	who.set_meta(HELD_META, held)
+
+## `who` stopped showing its prompt: free the slots it holds.
+static func release_all(who: Object) -> void:
+	for p in who.get_meta(HELD_META, []):
+		_free_slot(p, who)
+	who.set_meta(HELD_META, [])
+
+static func _free_slot(p: Object, who: Object) -> void:
+	if is_instance_valid(p) and _slot_of(p).who == who:
+		_slot_of(p).who = null
+
 ## The confirm button acts only while the window is fully open (0x825a0b90).
 func can_confirm() -> bool:
 	return visible and window.is_fully_open()

@@ -8,7 +8,7 @@
 # hand-off done, back to 2. Reflection (0x823ae168 / 0x823afaa0): the local player's current frame, flip and palette, when its frame rect overlaps a mirror rect,
 # at (player + (4, -4)) in that mirror and at the same offset in the paired mirror; weights: type 0 own mirror 1 / other 0, type 2 other 1 / own 0, type 1 w0 = 0 / w1 = 1
 # (then the warp cross-fade); alpha = weight. Draw (0x823aebf8, all layer 2): pass 1 texture _02 (dchd_mask) with the reflection clipped by it, then _01, then _00.
-# INFERRED: RT is the action (FACTS controls row); mirror (x, y) = bottom centre of the 102 x 87 texture, action box = that rect (exe rect 0x823af7f0 is VMX, Open);
+# INFERRED: RT is the action (FACTS controls row); mirror (x, y) = bottom centre of the 102 x 87 texture, action box = that rect (rect 0x823af7f0 = x +- (w >> 1), y - h - 8 .. y - 8; quad x +- w / 2, warpMirror.md);
 # the layer-2 depth base [0x82923940] (Open: BG_OBJECT + 1 per pass is used, order kept); camera glide mode = the current mode; the skeleton form uses the
 # player's own sprite (the exe swaps to p_skl_pl.opd).
 class_name GimmickWarpMirror extends Node2D
@@ -198,10 +198,11 @@ func _physics_process(dt: float) -> void:
 						chosen = i
 						player = p
 			if prompt != null:
-				if chosen >= 0:
+				if chosen >= 0 and ActionPrompt.claim(player, ActionPrompt.KIND_MIRROR, self):
 					prompt.show_to(player)
 				else:
 					prompt.visible = false
+					ActionPrompt.release_all(self)
 			if chosen >= 0 and (prompt == null or prompt.can_confirm()) and _pressed():
 				if prompt != null:
 					prompt.visible = false

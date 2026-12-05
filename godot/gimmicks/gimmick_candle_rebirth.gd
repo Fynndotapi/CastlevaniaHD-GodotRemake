@@ -78,3 +78,39 @@ func _physics_process(dt: float) -> void:
 		candle.breaker = null
 		candle.visible = true
 		candle.add_to_group("breakables")
+
+
+# The failed-roll grenade's blast as a neutral attacker (candleRebirth.md "Blast targets", CONFIRMED 2026-12-05): the exe registers the grenade's blast box with the flags of the
+# Grenade row minus bits 30-31 (no owner side, so it lands in the room's neutral list): it hurts every player (strong hit: 0x20000 without bit 31 = thrown back), power 10 flat
+# (the row's o0a: the candle is no player handle), and never an enemy. Listed in stage.bones like the other neutral attackers (Rock, guillotine); the player damage walk reads
+# harmful / hit_rects / atk / flags / knock_strong. Not built: the grenade's own re-hit time (the blast lasts 0.3 s and the player's hurt state covers it).
+class NeutralBlast extends Node2D:
+	var grenade: BelmontGrenade = null
+	var atk := 10.0
+	var flags := 0
+	var knock_strong := true
+	var harmful: bool:
+		get: return is_instance_valid(grenade) and grenade.exploding and not grenade.dead
+	var dead: bool:
+		get: return not is_instance_valid(grenade) or grenade.dead
+
+	static func make(g: BelmontGrenade, power: float, hit_flags: int) -> NeutralBlast:
+		var n := NeutralBlast.new()
+		n.grenade = g
+		n.atk = power
+		n.flags = hit_flags
+		n.knock_strong = (hit_flags & 0x20000) != 0 and (hit_flags & 0x80000000) == 0
+		n.position = g.position
+		return n
+
+	func hit_rects() -> Array:
+		return [grenade.blast_rect()] if harmful else []
+
+	func _physics_process(_dt: float) -> void:
+		if not is_instance_valid(grenade) or grenade.dead:
+			var host := get_parent()
+			if host != null and "bones" in host:
+				host.bones.erase(self)
+			queue_free()
+			return
+		position = grenade.position
