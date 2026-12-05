@@ -38,15 +38,19 @@ static func _blocked(a: StringName) -> bool:
 const PLAYER_ACTIONS := [&"left", &"right", &"up", &"down", &"jump", &"attack", &"attack2", &"soul", &"guardian", &"backdash", &"item", &"interact"]
 static var forced_active := false
 static var forced_side := 0
+# Scripted Jump (warpMirror state 5, poll 0x824495e8 bit 0x10 = the Jump action): held / pressed-this-frame while forced_active (the Player copies its `forced_jump`).
+static var forced_jump := 0   # 0 none, 1 pressed this tick (and held), 2 held
 
 static func held(a: StringName) -> bool:
 	if forced_active and a in PLAYER_ACTIONS:
+		if a == &"jump":
+			return forced_jump > 0
 		return (a == &"left" and forced_side < 0) or (a == &"right" and forced_side > 0)
 	return not _blocked(a) and Input.is_action_pressed(a)
 
 static func just(a: StringName) -> bool:
 	if forced_active and a in PLAYER_ACTIONS:
-		return false
+		return a == &"jump" and forced_jump == 1
 	return not _blocked(a) and Input.is_action_just_pressed(a)
 
 static func axis(neg: StringName, pos: StringName) -> float:

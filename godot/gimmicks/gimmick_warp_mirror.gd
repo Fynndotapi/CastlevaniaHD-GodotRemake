@@ -1,16 +1,16 @@
 # warpMirror (class 26, ctor 0x823add10, vtable 0x821e7908), docs/gimmicks/warpMirror.md (RE pass 1 fix list 1-4). One object = two mirrors: own (x, y) and
 # (p0, p1); p2 type 0..2 (>= 3 -> 0; Init 0x823adf68). Load 0x823adfc0: all THREE textures are layers of one mirror (not one per type);
 # slots (pointer table, batch 5): _00 golden frame, _01 glass sheen, _02 white 104 x 88 silhouette; passes: 1 the stage _bg picture through the _02 mask (+ reflection), 2 _01, 3 _00.
-# Update 0x823ae6c0: 2 idle (action box per mirror; local player inside + RT -> 0x209) -> 3 (take control 0x82449450; refused = back to 2: the player is
-# possessed, +0x93c, with scripted input +0x940) -> 4 the player's own walk (input 1 right / 2 left by the sign of mirror x - player x) until |dx| <= 2 or 3 s
-# -> 5 when |mirror y - player y| <= 5 or after 1 s: camera glide 0x82596ee8(0.5 s, the other mirror's point), SE 0x209 at the player's body point BEFORE the
-# move, release + move the player by (other mirror point - player position), type 1: weights 1 / 0 -> 6 1.0 s (type 1 cross-fade w0 = 1 - f, w1 = f) -> camera
-# hand-off done, back to 2. Reflection (0x823ae168 / 0x823afaa0): the local player's current frame, flip and palette, when its frame rect overlaps a mirror rect,
-# at (player + (4, -4)) in that mirror and at the same offset in the paired mirror; weights: type 0 own mirror 1 / other 0, type 2 other 1 / own 0, type 1 w0 = 0 / w1 = 1
-# (then the warp cross-fade); alpha = weight. Draw (0x823aebf8, all layer 2): pass 1 texture _02 (dchd_mask) with the reflection clipped by it, then _01, then _00.
-# INFERRED: RT is the action (FACTS controls row); mirror (x, y) = bottom centre of the 102 x 87 texture, action box = that rect (rect 0x823af7f0 = x +- (w >> 1), y - h - 8 .. y - 8; quad x +- w / 2, warpMirror.md);
-# the layer-2 depth base [0x82923940] (Open: BG_OBJECT + 1 per pass is used, order kept); camera glide mode = the current mode; the skeleton form uses the
-# player's own sprite (the exe swaps to p_skl_pl.opd).
+# Update 0x823ae6c0: 2 idle (action box per mirror i < type: type 0 none, 1 mirror 0 only, 2 both, 0x823ae37c; the LOCAL player inside + RT -> 0x209) -> 3 (take
+# control 0x82449450; refused = back to 2: the player is possessed, +0x93c, with scripted input +0x940) -> 4 the player's own walk (input 1 right / 2 left by the sign
+# of mirror x - body point x) until |dx| <= 2 or 3 s -> 5 scripted Jump (pressed once, then held; 0x824495e8 bit 0x10) until |body point y - mirror centre y| <= 5 or
+# after 1 s: camera glide 0x82596ee8(0.5 s, the other mirror's centre, mode -1; skipped in Full Screen), SE 0x209 at the player's body point BEFORE the move, release
+# + put the player's standing body box centre on the other mirror's centre (x, y - 51.5) with zero speed in the fall state (0x823c66d8), type 1: weights 1 / 0 -> 6 1.0 s
+# (type 1 cross-fade w0 = 1 - f, w1 = f) -> camera follow resumes (state 2 only), back to 2. Reflection (0x823ae168 / 0x823afaa0): the local player's current frame,
+# flip and palette, when its frame rect overlaps a mirror rect, at (player + (4, -4)) in that mirror and at the same offset in the paired mirror; weights: type 0 own
+# mirror 1 / other 0, type 2 other 1 / own 0, type 1 w0 = 0 / w1 = 1 (then the warp cross-fade); alpha = weight (every type). Draw (0x823aebf8, all layer 2): pass 1
+# texture _02 (dchd_mask) with the reflection clipped by it, then _01, then _00. The skeleton form's frame is the player's own sprite (SkeletonForm swaps it to skl_pl).
+# INFERRED: RT is the action (FACTS controls row).
 class_name GimmickWarpMirror extends Node2D
 const DIR := "res://assets/gimmicks/wmirror00/"
 const W := 102.0
@@ -35,9 +35,9 @@ var local_only := true       # reads the local player's input (online: StageObje
 var weights := [0.0, 1.0]    # +0x120 / +0x150 (type 1: 0 / 1)
 var refl_mirror := -1        # +0x198: the mirror the frame overlaps (the other one is its pair), -1 = no reflection
 var cam_on := false          # +0x1b0 / the camera hand-off flag
-var cam_mode := 0
+const CAM_MODE := -1                      # 0x82596ee8 mode -1: keep the zoom, no fit
 var focus_hook: Callable = Callable()     # tests: (point, mode, time)
-var release_hook: Callable = Callable()   # tests: (mode, time)
+var release_hook: Callable = Callable()   # tests: () the follow resumes
 var masks: Array = []        # per mirror: the _02 silhouette Sprite2D with clip_children
 var bgpics: Array = []       # per mirror: pass 1's stage background picture (region = rect x1 - sheen offset, rect y1, 102 x 87)
 var bg_tex: Texture2D = null # the stage _bg picture (found beside the object host; tests may set it)
@@ -152,11 +152,15 @@ func update_reflection() -> void:
 		# type 1: weights stay as set (0 / 1, then the warp cross-fade)
 	_show_reflection(p)
 
-func _local() -> Node2D:
-	for p in players:
-		if is_instance_valid(p) and not p.get("dead"):
-			return p
+func _local() -> Node2D:   # 0x82372980 / 0x823ae418: only the local player (remote copies follow the player stream)
+	var so := get_parent() as StageObjects
+	var p: Node2D = so.local_player() if so != null else (players[0] if not players.is_empty() else null)
+	if p != null and is_instance_valid(p) and not p.get("dead"):
+		return p
 	return null
+
+func centre(i: int) -> Vector2:   # 0x823c66d8: the warp target = the mirror rect's centre
+	return Vector2(mirrors[i].x, mirrors[i].y - LIFT - H * 0.5)
 
 func reflection_pos(i: int, p: Node2D) -> Vector2:   # feet position of the reflection in mirror i (mirror refl_mirror: player + (4, -4); the pair: same offset)
 	return mirrors[i] + (p.position - mirrors[refl_mirror]) + REFL_OFF
@@ -192,11 +196,12 @@ func _physics_process(dt: float) -> void:
 	match state:
 		2:
 			chosen = -1
-			for p in players:
-				for i in mirrors.size():
-					if is_instance_valid(p) and not p.get("dead") and LeverSwitch.centre_in(box(i), p):   # 0x82372980
+			var lp := _local()
+			if lp != null:
+				for i in mini(type, mirrors.size()):   # 0x823ae37c: only mirrors i < type are entrances
+					if LeverSwitch.centre_in(box(i), lp):   # 0x82372980
 						chosen = i
-						player = p
+						player = lp
 			if prompt != null:
 				if chosen >= 0 and ActionPrompt.claim(player, ActionPrompt.KIND_MIRROR, self):
 					prompt.show_to(player)
@@ -214,16 +219,17 @@ func _physics_process(dt: float) -> void:
 				t = 0.0
 		4:
 			t += dt
-			var dx: float = mirrors[chosen].x - player.fx
+			var dx: float = mirrors[chosen].x - _body_point(player).x
 			if absf(dx) <= 2.0 or t >= WALK_TIME:
 				player.forced_dir = 0   # input 0x10
+				player.forced_jump = 1  # 0x824495e8 bit 0x10: Jump pressed once, then held (the Player turns 1 into 2)
 				state = 5
 				t = 0.0
 			else:
 				player.forced_dir = 1 if dx > 0.0 else -1   # 1 = right, 2 = left: the player's own walk and anims
 		5:
 			t += dt
-			var dy := absf(mirrors[chosen].y - player.fy)
+			var dy := absf(_body_point(player).y - centre(chosen).y)
 			if dy <= 5.0 or t >= MOVE_TIME:
 				_warp()
 		6:
@@ -239,23 +245,24 @@ func _physics_process(dt: float) -> void:
 
 # State 5 -> 6: camera glide, SE 0x209 at the body point (before the move), control 3 = release and move by (other mirror point - player position).
 func _warp() -> void:
-	var to: Vector2 = mirrors[1 - chosen]
-	if not cam_on:   # unless the camera global [0x8291d9cc]+0x10 is set
+	var to := centre(1 - chosen)
+	var cam := _cam()
+	if not cam_on and not (cam != null and cam.fit):   # Full Screen (camera +0x10): no glide, no end release
 		cam_on = true
-		var cam := _cam()
 		if focus_hook.is_valid():
-			focus_hook.call(to, cam_mode, 0.5)
+			focus_hook.call(to, CAM_MODE, 0.5)
 		elif cam != null:
-			cam_mode = cam.current_mode()
-			cam.focus(to, cam_mode, 0.5)   # 0x82596ee8(0.5 s, the other mirror's point); mode INFERRED = the current one
+			cam.focus(to, CAM_MODE, 0.5)   # 0x82596ee8(0.5 s, the other mirror's centre, mode -1)
 	last_se_pos = _body_point(player)
 	SePlayer.play(SE_WARP, last_se_pos)
 	player.possessed_by = null
 	player.forced_dir = 0
-	var d: Vector2 = to - player.position
-	player.fx += d.x
-	player.fy += d.y
+	player.forced_jump = 0
+	var feet: Vector2 = to - player.stand_box().get_center()   # the standing body box centre on the target (0x823c66d8)
+	player.fx = feet.x
+	player.fy = feet.y
 	player.position = Vector2(int(floor(player.fx)), int(floor(player.fy)))
+	player.start_fall()   # velocity 0, fall state
 	warps += 1
 	if type == 1:
 		weights = [1.0, 0.0]
@@ -267,14 +274,15 @@ func _end_handoff() -> void:   # [0x8291d9cc]+4 = 2: the camera follows the play
 		cam_on = false
 		var cam := _cam()
 		if release_hook.is_valid():
-			release_hook.call(cam_mode, 0.0)
+			release_hook.call()
 		elif cam != null:
-			cam.release(cam_mode, 0.0)
+			cam.resume_follow()   # camera state 2 only: no mode switch, no zoom or view snap
 
 func _exit_tree() -> void:
 	if player != null and is_instance_valid(player) and player.get("possessed_by") == self:
 		player.possessed_by = null
 		player.forced_dir = 0
+		player.forced_jump = 0
 
 # Pass 1 colour (0x823aebf8, batch 5): u = (rect x1 - sheen offset) / bg width, v = rect y1 / bg height over a 102 x 87 quad: the region of the stage _bg picture
 # in background pixels. Sheen offset (+0x10c / +0x13c) = clamp((mirror x - view centre x) x 0.05, -50, 50) every frame (view centre 0x82596e30, CAMERA.md).

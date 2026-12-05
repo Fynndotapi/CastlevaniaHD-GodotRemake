@@ -184,6 +184,7 @@ var ailments: PlayerAilments = null   # poison / curse / stone (docs/PLAYER_AILM
 var _forcing_input := false
 var pull_acc := Vector2.ZERO    # host +0x9d8 / +0x9dc: summed message 0x205 vectors (Gergoth's vacuum), added to the position once per frame by 0x82458448 and cleared
 var forced_dir := 0             # host +0x940 forced left / right input bit (control object 0x822e9f58): -1 / +1 replaces the stick x, 0 = none
+var forced_jump := 0            # forced Jump bit (0x824495e8 bit 0x10): 0 none, 1 pressed this tick (becomes 2), 2 held (warpMirror state 5)
 # --- hurt: state 0x1c knockback hop (Enter 0x830a8c08, velocity 0x830ab498, Update 0x830a8cc8; launch dllSoma) ---
 var knock := false       # in state 0x1c: no control until landing
 var knock_vx := 0.0
@@ -819,6 +820,23 @@ func _place_sprite() -> void:
 func _stand_box() -> Rect2:
 	return def.body_box if def != null else BODY_BOX
 
+func stand_box() -> Rect2:   # the standing body box (warpMirror / ironMaiden placement)
+	return _stand_box()
+
+## Knockback hop with no speed (DLL state 0x1c entered with velocity 0, ironMaiden release 0x82395288(.., 0)): plays the hop and lands into the landing as after a hit.
+func knock_still() -> void:
+	knock = true
+	knock_vx = 0.0
+	slide_t = -1.0; dash_t = -1.0
+	start_fall()
+	gravity = GRAVITY
+
+## Airborne in the fall state with no speed (warpMirror move 0x823c66d8: the player is put into the fall state).
+func start_fall() -> void:
+	vel = Vector2.ZERO
+	on_ground = false
+	_air(Air.FALL)
+
 var stone_anim := 0x41   # DLL anim id of the running stone look
 var stone: bool:   # DLL ailment bit 2 (state 0x1e)
 	get:
@@ -1088,14 +1106,21 @@ func _body_trail_step() -> void:
 	_look._body_trail_step()
 
 
+func _sync_forced_input() -> void:
+	if possessed_by == null and not _forcing_input:
+		return
+	_forcing_input = possessed_by != null   # host +0x93c: the Imp's control object owns the input words (+0x940 forced bit, +0x944 = 0)
+	GameInput.forced_active = _forcing_input
+	GameInput.forced_side = forced_dir if _forcing_input else 0
+	GameInput.forced_jump = forced_jump if _forcing_input else 0   # 1 = pressed this tick, 2 = held
+	if forced_jump == 1:
+		forced_jump = 2   # pressed for this tick only, then held
+
 func _physics_process(delta: float) -> void:
 	_body.step(minf(delta, DT_MAX))   # the body anim walks the same fixed step as the weapon tick (not the render delta)
 	_dust_watch()
 	_body_trail_step()
-	if possessed_by != null or _forcing_input:   # host +0x93c: the Imp's control object owns the input words (+0x940 forced bit, +0x944 = 0)
-		_forcing_input = possessed_by != null
-		GameInput.forced_active = _forcing_input
-		GameInput.forced_side = forced_dir if _forcing_input else 0
+	_sync_forced_input()
 	var dt := minf(delta, DT_MAX)   # measured frame time clamped (roadmap M1/08)
 	_invis_step(dt)
 	if ailments != null:

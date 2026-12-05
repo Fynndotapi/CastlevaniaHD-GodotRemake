@@ -91,6 +91,8 @@ func _target() -> Vector2:   # 0x825929c8: the player object position (a focused
 	return get_parent().global_position
 
 func zoom_for(mode: int) -> float:   # 0x82598338 / fit 0x825989e8
+	if mode == OFF:   # mode -1 (0x82596ee8 from warpMirror): keep the current zoom, no fit
+		return z
 	if mode >= ACTUAL and mode <= X3:
 		return float(mode + 1)
 	var s := _scr()
@@ -154,6 +156,10 @@ func clamped_centre(point: Vector2, zoom: float) -> Vector2:
 func release(mode: int, time: float) -> void:
 	focus_pt = null
 	_switch(mode, time)
+
+## End of the warpMirror hand-off (0x823ae6c0 state 6 end): camera state +4 = 2 and nothing else (no mode switch, no zoom or view snap): the follow resumes.
+func resume_follow() -> void:
+	focus_pt = null
 
 ## The zoom the sound camera mode is picked from (0x82598338(mode, 0), MN-sound-settings-8): modes 0..2 -> 1 / 2 / 3, Full Screen (fit) -> 0, other modes 1.0
 func sound_zoom() -> float:
