@@ -131,7 +131,7 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	jp.load_dir(dir)
 	_place_sprite()
 	trail = AfterimageTrail.new()   # 0x823137c0: depth jnt - 0.001 (behind the body), layer 3, normal blend
-	trail.z_index = -1
+	trail.z_index = jp.z_index + jp.min_draw_z() - 1   # behind every joint
 	add_child(trail)
 	move_child(trail, 0)
 	if not jp.sprites.is_empty():

@@ -70,7 +70,7 @@ func _init() -> void:
 	th.check("neck flame + head ring + piece smoke spawn on death", fx_seen and m.fx_n >= 1, "fx_n=%d removed=%s" % [m.fx_n, str(m.removed)])
 	# flame start 0x823097f0: anim 0x3b (not 0x97), palette row 0x97, additive, behind the body parts
 	th.check("flame object: com00 anim 0x3b, palette 0x97, additive", flame_ok)
-	th.check("flame object: z just behind the enemy parts", flame_z == DrawOrder.ENEMY - 1, str(flame_z))
+	th.check("flame object: z just behind the enemy parts", flame_z == m.z_index + m.jp.z_index + m.jp.min_draw_z() - 1, str(flame_z))   # one below the rearmost body joint (joint_overlay_depth_test)
 	th.check("ring emitter turns pi rad/s (0x82309b20 / 0x82103530)", is_equal_approx(ring_turn, PI / 60.0), "%f" % ring_turn)
 	th.check("neck emitter follows pts4 record 8 (one update behind the pose)", neck_follow and neck_d < 4.0, "%f" % neck_d)
 	# 5 s after the body is gone: every effect freed itself (smoke life 2.5 s, flame anim, bursts)

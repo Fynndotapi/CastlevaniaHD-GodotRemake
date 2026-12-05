@@ -619,6 +619,7 @@ func contact_boxes() -> Array:   # EnemyBase.contact_damage ignores a dead enemy
 func _pts_box(r: Array) -> Rect2:
 	return jp.attachment_box(r, position)
 
+# pts4 record (0x823cf310): u16 angle, distance, joint (INFERRED layout, as pts8 without the size bytes)
 func _pts4_point(r: Array) -> Vector2:
 	var j := int(r[3])
 	var jpos := jp.joint_pos(j)

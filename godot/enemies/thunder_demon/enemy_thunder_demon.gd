@@ -105,6 +105,7 @@ func setup(dir: String, enemy_json: Dictionary, p_target: Node2D = null, is_hard
 	jp.load_dir(dir)
 	jp.use_pivot = true   # 0x823d01a0 -> 0x823d2648: each joint frame's pivot on its joint point (frdm.md "Draw")
 	jp.position = BODY
+	spr.z_index = jp.z_index + jp.min_draw_z() - 1   # wings: depth jnt - 0.001, behind every joint
 	husk.setup(sf.get_meta("frames")[30] if sf.has_meta("frames") else {}, dir, spr.material)
 	husk.visible = false
 	add_child(husk)
@@ -520,6 +521,8 @@ func contact_boxes() -> Array:
 func _pts_box(r: Array) -> Rect2:
 	return jp.attachment_box(r, jnt_point())
 
+# Hit handler 0x8235f2d8 (after the base 0x82246df0): a player attack (box flag bit 8) in idle (visible or hidden) takes that player as the
+# target (+0xf3e0) and wakes it (pointer, timer 0 and the enter flag). Godot's receive_hit has no attacker: the base target stands in.
 func _on_hit_alive() -> void:
 	if state == S_IDLE or state == S_HIDDEN:
 		lock = target

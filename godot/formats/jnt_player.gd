@@ -94,6 +94,11 @@ func joint_draw_z(j: int) -> int:
 	var rank := order.find(j)
 	return rank - (order.size() - 1) if rank >= 0 else 0
 
+# Lowest z the player assigns to its joints (the rearmost one, draw list[0]); an overlay
+# the exe draws at "joint depth - 0.001" goes at min_draw_z() - 1 in the owner's space.
+func min_draw_z() -> int:
+	return 1 - maxi(sk.draw.size(), 1)
+
 func anim_count() -> int:
 	return sk.anims.size()
 
