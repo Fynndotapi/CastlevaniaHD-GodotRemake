@@ -6,6 +6,10 @@ class_name PlayerBodyAnim extends RefCounted
 ## walks it. `speed_scale` keeps its meaning (0 holds, 1.5 = faster). A non-looping anim holds at the native clock endpoint, total ticks minus one.
 
 var spr: AnimatedSprite2D
+var _pending := false
+var _pending_anim: StringName
+var _pending_frame := 0
+var _pending_progress := 0.0
 var playing := false   # the walk is running (the engine's own play flag stays false: the sprite is paused)
 
 func _init(s: AnimatedSprite2D) -> void:
@@ -13,6 +17,7 @@ func _init(s: AnimatedSprite2D) -> void:
 
 ## Starts anim `n`; the anim already running keeps its frame (AnimatedSprite2D.play semantics).
 func play(n: StringName) -> void:
+	_pending = false
 	if not (playing and spr.animation == n):
 		spr.play(n)
 	spr.pause()
@@ -20,6 +25,10 @@ func play(n: StringName) -> void:
 
 ## One game frame of `dt` seconds.
 func step(dt: float) -> void:
+	_pending = false
+	_advance(dt, true)
+
+func _advance(dt: float, publish: bool) -> void:
 	var sf := spr.sprite_frames
 	if not playing or sf == null or not sf.has_animation(spr.animation) or spr.speed_scale <= 0.0:
 		return
@@ -50,4 +59,23 @@ func step(dt: float) -> void:
 			prog = clampf(clock / duration, 0.0, 1.0) if duration > 0.0 else 0.0
 			break
 		clock -= duration
-	spr.set_frame_and_progress(frame, prog)
+	if publish:
+		spr.set_frame_and_progress(frame, prog)
+	else:
+		_pending_frame = frame
+		_pending_progress = prog
+
+# The host draws the current frame first (0x823d31c8), then advances its clock
+# (0x823d3330) and dispatches completion. Keep that advanced clock separate from
+# the displayed sprite until the next update, rather than drawing one tick ahead.
+func begin_frame() -> void:
+	if _pending and spr.animation == _pending_anim:
+		spr.set_frame_and_progress(_pending_frame, _pending_progress)
+	_pending = false
+
+func end_frame(dt: float) -> void:
+	_pending_anim = spr.animation
+	_pending_frame = spr.frame
+	_pending_progress = spr.frame_progress
+	_advance(dt, false)
+	_pending = true
