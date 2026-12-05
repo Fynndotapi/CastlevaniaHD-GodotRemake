@@ -200,6 +200,7 @@ func _terrain_frame(dt: float) -> void:
 		_terr_prev = o
 	exe_terrain.pos = o
 	exe_terrain.vel = vel
+	exe_terrain.movable = active   # 0x82241f10 gates the capped mover on +0x117.
 	exe_terrain.move(dt)
 	position = exe_terrain.pos - exe_pt
 	_think_gated(dt)
