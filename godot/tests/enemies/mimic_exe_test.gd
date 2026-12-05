@@ -79,7 +79,7 @@ func _init() -> void:
 	var so := StageObjects.new()
 	root.add_child(so)
 	var hit := StageHit.load_bin("res://assets/stage00_03/stage00_03_hit.bin")
-	var pl := Node2D.new()
+	var pl := TestHarness.BodyStandIn.new()
 	root.add_child(pl)
 	so.setup(hit, "00_03", [pl])
 	var chest: GimmickChest = null
