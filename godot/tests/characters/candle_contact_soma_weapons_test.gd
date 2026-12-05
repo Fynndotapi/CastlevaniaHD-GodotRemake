@@ -38,7 +38,6 @@ func _knight(target: Node2D, at: Vector2) -> EnemyAxeKnight:
 	var k := EnemyAxeKnight.new()
 	k.position = at
 	k.facing = -1
-	k.on_ground = func() -> bool: return true
 	k.is_solid = func(p: Vector2) -> bool: return p.y >= at.y
 	k.spawn_bone = func(_b) -> void: pass
 	k.on_se = func(_id: int, _p: Vector2) -> void: pass
