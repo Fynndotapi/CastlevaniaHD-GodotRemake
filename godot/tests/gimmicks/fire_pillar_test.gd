@@ -7,6 +7,31 @@ func _run(g: GimmickFirePillar, secs: float) -> void:
 	for i in int(secs * 60.0 + 0.5):
 		g.step(1.0 / 60.0)
 
+# fixes 4 and 6: the exe box corners (0x82390eb0) and the length scan's tile test
+func _box_and_scan(so: StageObjects) -> void:
+	var b := GimmickFirePillar.new()
+	b.state = 3
+	b.origin = Vector2(100, 200)
+	b.lo = 10.0
+	b.hi = 50.0
+	th.check("box up = Rect2(86, 150, 28, 40)", b.hit_rects()[0] == Rect2(86, 150, 28, 40), str(b.hit_rects()))
+	b.d = GimmickFirePillar.DIRS[3]
+	th.check("box right = Rect2(110, 186, 40, 28)", b.hit_rects()[0] == Rect2(110, 186, 40, 28), str(b.hit_rects()))
+	b.free()
+	var h := StageHit.new()
+	h.w = 40
+	h.h = 40
+	h.data.resize(40 * 40 * 2)
+	var keep := so.hit
+	so.hit = h
+	for type_byte in [0x21, 0x08]:   # one-way, water: the 6th tile above the origin tile (400, 392)
+		h.set_grid_type(25, 18, type_byte)
+		var p := GimmickFirePillar.add_to(so, {"x": 400, "y": 400, "params": [0, 0, 0, 1, 0, 0]})
+		th.check("length scan stops on tile type 0x%02x" % type_byte, p.length == 8 + 5 * 16, str(p.length))
+		so.bones.erase(p)
+		p.free()
+	so.hit = keep
+
 func _init() -> void:
 	GameInput.setup()
 	var hit := StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")
@@ -26,7 +51,8 @@ func _init() -> void:
 	_run(g, 0.1)
 	th.check("ON after start; zone from 10 px to the full length", g.state == 3 and g.on and g.lo == 10.0 and absf(g.hi - g.length) < 70.0, "lo=%.1f hi=%.1f len=%d" % [g.lo, g.hi, g.length])
 	var r: Rect2 = g.hit_rects()[0]
-	th.check("zone is 56 px wide, rises from the base", r.size.x == 56.0 and r.end.y <= 1928.0 - 9.0 and r.position.x == 3552.0 - 28.0, str(r))
+	th.check("zone is 28 px wide, rises from the base", r.size.x == 28.0 and r.end.y <= 1928.0 - 9.0 and r.position.x == 3552.0 - 14.0, str(r))
+	_box_and_scan(so)
 	th.check("percent attack 10, flags 0x30101", g.atk == 10.0 and g.flags == 0x30101 and g.harmful)
 	_run(g, 5.0)
 	th.check("off after 5 s on", g.state == 4 and not g.on, "state=%d t=%.2f" % [g.state, g.timer])
@@ -54,7 +80,7 @@ func _init() -> void:
 	g.message(true)
 	th.check("mode 0 ignores messages", g.want == true)
 	# draw layers: the base in FRONT, the particles in the layer-3 band in index order
-	th.check("base frame 0 in layer 5 FRONT, particles in the layer-3 band", g.base_spr.z_index == DrawOrder.FRONT and g.segs[0].spr.z_index == DrawOrder.EFFECT_ORTHO and g.segs[0].spr.get_index() < g.segs[1].spr.get_index())
+	th.check("base frame 0 in layer 5 FRONT, particles in layer 3 / depth 20000", g.base_spr.z_index == DrawOrder.FRONT and g.segs[0].spr.z_index == DrawOrder.layer_depth(3, 20000.0) and g.segs[0].spr.get_index() < g.segs[1].spr.get_index())
 	# SE loop 0x114 while ON, refreshed every 1.0 s, stopped when OFF
 	var q := GimmickFirePillar.add_to(so, {"x": 600, "y": 400, "params": [0, 160, 0, 1, 1077936128, 1065353216]})
 	q.set_physics_process(false)

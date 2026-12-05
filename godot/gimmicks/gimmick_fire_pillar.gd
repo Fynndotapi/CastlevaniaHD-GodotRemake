@@ -1,27 +1,27 @@
 # firePillar (class 17, vtable 0x821e6270, ctor 0x8238ffc0), docs/gimmicks/firePillar.md. Exe 0.0.2.4, CONFIRMED unless tagged.
 # set.dat params: p0 type 0..3 = flame direction up/down/left/right (table 0x821d6c74, else 0), p1 length px (0 = scan for the first
-# solid 16 px tile, max ~512), p2 mode 0..3 (0 timed on/off, 1 timed on + switch off, 2 switch pulse, 3 follows the switch, else 0),
+# non-empty 16 px tile, max ~512), p2 mode 0..3 (0 timed on/off, 1 timed on + switch off, 2 switch pulse, 3 follows the switch, else 0),
 # p3 starts on, p4 (float) on time s, p5 (float) off/delay s. Defaults: p4 <= 0 -> 1.0 s in mode 0/2, p5 <= 0 -> 1.0 s in mode 0/1.
 # States (+0xe4): 0 load, 1 set up, 2 ready, 3 ON, 4 OFF, 5 switching on (after p5), 6 switching off (after p4). Messages 0x20a(byte).
 # Flame = particles of 20 px spacing that stream outward at 300 px/s and respawn at the base; the damage zone spans the visible
-# particles (lo = 10 px while on, else the trailing particle; hi = leading edge), half width 28 (INFERRED from the 28.0 splat in the
-# polygon builder 0x82390eb0), attack power 10, flags 0x30101 (bit 0x10000 = percent attack, damage.gd), registered every frame.
-# Draw (0x82390850 / placement 0x82390bf0): the base = still frame 0 in layer 5 FRONT; every particle its own instance in layer 3 (ORTHO2D) at depth [0x829223f0]
-# + i x 65.536, so later particles draw on top: same z (the layer-3 effect band) in index order. The depth global is a runtime value (open): the band is INFERRED.
+# particles (lo = 10 px while on, else the trailing particle; hi = leading edge), 28 px wide (0x82390eb0: the 28.0 splat 0x821f9140 halved
+# by 0x82583368), attack power 10, flags 0x30101 (bit 0x10000 = percent attack, damage.gd), registered every frame.
+# Draw (0x82390850 / placement 0x82390bf0): the base = still frame 0 in layer 5 FRONT; every particle its own instance in layer 3 (ORTHO2D) at depth
+# [0x829223f0] = 20000 + i x 65.536, so later particles draw on top (same z, index order): in front of the players, behind shots.
 # SE loop 0x114 SE_GM_HIBASIRA_FIRE at the origin while ON, refreshed every 1.0 s, stopped when OFF / freed.
-# Gaps: the layer-3 depth base [0x829223f0], solid probe 0x823c31d8 = StageHit.solid.
+# Length scan 0x8239031c: stops on any non-zero tile type (0x823c31d8), movers ignored.
 class_name GimmickFirePillar extends Node2D
 const DIR := "res://assets/gimmicks/fire00"
 const DIRS := [Vector2(0, -1), Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0)]
 const SPEED := 300.0          # particle speed px/s (0x821d9470)
 const SPACING := 20.0         # 0x820f8cdc
 const FADE := 64.0            # tip fade length (0x821d6c94)
-const HALF_W := 28.0
+const HALF_W := 14.0          # 28 px wide box: 0x821f9140 28 splat halved by 0x82583368
 const LO_MIN := 10.0          # 0x82103b00
 const SE_LOOP := 0x114        # SE_GM_HIBASIRA_FIRE
 const LOOP_REFRESH := 1.0
 const Z_BASE := DrawOrder.FRONT        # layer 5: the pedestal
-const Z_FLAME := DrawOrder.EFFECT_ORTHO  # layer 3: the particles (depth [0x829223f0] + i x 65.536 = tree order); the band is INFERRED
+const Z_FLAME := DrawOrder.WEAPON + 1  # layer_depth(3, 20000.0): the particles (depth 20000 + i x 65.536 = tree order)
 var _loop: AudioStreamPlayer2D = null
 var _loop_t := 0.0
 var type := 0
@@ -96,7 +96,7 @@ static func add_to(so: Node, o: Dictionary) -> GimmickFirePillar:
 	g.build()
 	return g
 
-# 0x8239031c: first solid 16 px tile along the direction, counted from the tile boundary; stays 0 -> 16.
+# 0x8239031c: first tile with a non-zero type along the direction, counted from the tile boundary; stays 0 -> 16.
 func setup_length() -> void:
 	if length == 0:
 		var x := int(origin.x)
@@ -113,7 +113,7 @@ func setup_length() -> void:
 			while true:
 				px += int(d.x) * 16
 				py += int(d.y) * 16
-				if hit != null and hit.solid(px, py):
+				if hit != null and (hit.tile_px(px, py) & 0xff) != 0:   # any type (one-way, water, slope too)
 					break
 				r += 16
 				if r >= 0x200:
