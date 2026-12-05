@@ -6,8 +6,7 @@
 # Pass 2 (hammer.md "RE pass 2", fix list 6-11): frame world = pivot + (lx cos a + ly sin a, -lx sin a + ly cos a) (= Godot rotated(-a); rest: heavy end left, spike right),
 # exact corners: strike (272, 864)..(320, 976), spike (-16, -272)..(23, -208); draw = the 8 items of 0x823b9ce0 from hummer00 (layer 2 depth 20000, submission order = draw order,
 # INFERRED: std::sort is not stable); gear spins 5.655 / 2.513 / -3.770 rad/s while cranking (clock <= 0.8); the lever is locked (0x20b / 0x20c) from the release to the reset.
-# INFERRED: the latch slide k (+0x100) is written only by state 2 (1 - 5 t); state 5 writes an unset register (a game bug in a draw-only value), here k returns to 1.0 when the
-# hammer is ready again (state 1) so the latch is not left retracted.
+# Latch slide k (+0x100): 1 - 5 t in the release (0 at its end), 5 t in the settle (state 5), then 1 (0x823b9910).
 # Menace takes the strike through EnemyMenace.hammer_hit(head, part) on a weak-region overlap (part 0 = face = head).
 class_name GimmickHammer extends Node2D
 const A0 := -1.5707963          # 0x82923fdc
@@ -139,6 +138,7 @@ func step(dt: float) -> void:   # 0x823b9668
 			clock += dt
 			latch_k = 1.0 - 5.0 * clock
 			if 5.0 * clock >= 1.0:
+				latch_k = 0.0
 				speed = 0.0
 				clock = 0.0
 				strike_on = true
@@ -166,7 +166,9 @@ func step(dt: float) -> void:   # 0x823b9668
 				state = 5
 		5:
 			clock += dt
+			latch_k = 5.0 * clock   # the latch slides back
 			if 5.0 * clock >= 1.0:
+				latch_k = 1.0
 				clock = 0.0
 				state = 6
 		6:
@@ -203,7 +205,6 @@ func step(dt: float) -> void:   # 0x823b9668
 			if lever != null and lever.has_method("unlock"):
 				lever.unlock()
 			clock = 0.0
-			latch_k = 1.0   # INFERRED (see header)
 			state = 1
 
 func lever_message_byte0() -> void:   # 0x20a byte 0: flips the lever back
