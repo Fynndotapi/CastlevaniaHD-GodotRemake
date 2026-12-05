@@ -265,7 +265,7 @@ func _dead_step(dt: float) -> void:
 						on_ground = true; ty = ny
 						break
 				else:
-					if _blocked(x, ny - 1):
+					if _ceiling_blocked(x, ny - 1):
 						vel.y = 0.0; ty = ny
 						break
 					ny -= 1
@@ -1352,7 +1352,7 @@ func _physics_process(delta: float) -> void:
 					vel.y = 0
 					break
 			else:
-				if _blocked(x, ny - 1):
+				if _ceiling_blocked(x, ny - 1):
 					vel.y = 0; ty = ny
 					if air == Air.CUT:   # a ceiling ends 0xe too
 						gravity = CUT_FALL_GRAVITY
@@ -1475,3 +1475,27 @@ func _physics_process(delta: float) -> void:
 	else:
 		_play("a%03d" % A_IDLE)
 	_place_sprite()
+
+func _ceiling_blocked(x: int, y: int) -> bool:
+	var b := col_box()
+	var xx := x + int(b.position.x) + 1
+	var right := x + int(b.end.x) - 1
+	var top := y + int(b.position.y) - 1
+	while xx <= right:
+		var t := hit.tile_px(xx, top)
+		if (t & 2) != 0:
+			if (t & 0xc0) == 0 or hit.ceil_ofs(xx, top) != 0:
+				return true
+		elif (t & 1) == 0 and hit.ceil_ofs(xx, top) != 0:
+			return true
+		# Preserve dynamic solid ceilings; their region-query reconstruction is separate.
+		if not hit.movers.is_empty() and hit.mover_solid(xx, top):
+			return true
+		if xx == right:
+			break
+		xx = mini(xx + 16, right)
+	return false
+
+# Wall test of the ground mover 0x82455ad0 (CONFIRMED): only the leading body edge column counts. The floor there may rise up to |edge| + 2 = 6 px above
+# the body bottom row (a slope or a small step is climbed); more is a wall. Otherwise the column from the body top to the bottom, shifted up by that rise,
+# is a wall at a solid cell. (Room objects: line probe 0x823c37d0, not modelled.)
