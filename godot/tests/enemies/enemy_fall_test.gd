@@ -12,6 +12,10 @@ func _init() -> void:
 	for drop in DROPS:
 		hit = StageHit.load_bin("res://assets/stage00/stage00_00_hit.bin")   # fresh map: movers of the previous run are freed
 		var p := Node2D.new()
+		var stand_in := GDScript.new()   # gimmicks read the player's body_rect(): a bare Node2D raised SCRIPT ERRORs
+		stand_in.source_code = "extends Node2D\nfunc body_rect() -> Rect2:\n\treturn Rect2(position + Vector2(-4, -39), Vector2(8, 39))\n"
+		stand_in.reload()
+		p.set_script(stand_in)
 		p.position = Vector2(-5000, -5000)
 		root.add_child(p)
 		var so := StageObjects.new()
